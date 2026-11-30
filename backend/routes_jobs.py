@@ -318,7 +318,8 @@ def get_jobs():
                c.first_name as creator_first, c.last_name as creator_last, c.username as creator_username,
                (SELECT ji.url FROM job_images ji WHERE ji.job_id = j.id ORDER BY ji.position, ji.id LIMIT 1) as image_url,
                (SELECT COUNT(*) FROM job_images ji WHERE ji.job_id = j.id) as image_count,
-               j.edited_at, j.deadline
+               j.edited_at, j.deadline,
+               EXISTS(SELECT 1 FROM ratings rt WHERE rt.job_id = j.id AND rt.from_user = ?) as rated_by_me
         FROM jobs j
         LEFT JOIN users w ON j.worker_id = w.id
         LEFT JOIN users c ON j.user_id = c.id
@@ -333,7 +334,7 @@ def get_jobs():
            )
         ORDER BY j.id DESC
     """,
-        (_today_iso(), request.uid, request.uid, request.uid),
+        (request.uid, _today_iso(), request.uid, request.uid, request.uid),
     ).fetchall()
 
     jobs = rows(
@@ -364,6 +365,7 @@ def get_jobs():
             "image_count",
             "edited_at",
             "deadline",
+            "rated_by_me",
         ],
     )
 
@@ -384,6 +386,7 @@ def get_jobs():
         job["images"] = [sign_job_image_url(url) for url in images_by_job.get(job["id"], [])]
         job["image_url"] = sign_job_image_url(job["image_url"]) if job["image_url"] else job["image_url"]
         job["is_expired"] = job["status"] == "active" and _deadline_passed(job["deadline"])
+        job["rated_by_me"] = bool(job["rated_by_me"])
 
     return jsonify(jobs)
 

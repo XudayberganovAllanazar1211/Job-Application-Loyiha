@@ -1,917 +1,354 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { Link, useNavigate } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import { api } from "../api"
-import { ImageViewer, JobCardImage, JobImageGallery } from "../components/JobImages"
-import { revealOnNarrowScreen } from "../mobile"
-import EditedChip from "../components/EditedChip"
-import DeadlineChip from "../components/DeadlineChip"
+import JobCard from "../jobs/JobCard"
+import { formatMoney, formatTimeAgo } from "../jobs/jobFormat"
+import { useConversations } from "../chat/useConversations"
+import { Avatar } from "../chat/ConversationList"
+import { formatListTime, messagePreview } from "../chat/chatUtils"
+import { buildTodos, greeting, groupMyJobs, profileCompleteness, suggestedJobs, todayLabel } from "../dashboard/dashboardData"
 
-function formatTimeAgo(dateString) {
-    if (!dateString) return "Vaqt noma'lum"
+const TABS = [
+    { key: "all", label: "Barchasi" },
+    { key: "posted", label: "E’lonlarim" },
+    { key: "inProgress", label: "Jarayonda" },
+    { key: "finished", label: "Yakunlangan" }
+]
+const EMPTY_TEXT = {
+    all: ["Hali ishlaringiz yo‘q", "E’lon joylang yoki ochiq ishlarga taklif yuboring."],
+    posted: ["Faol e’lonlaringiz yo‘q", "Yangi ish e’lon qiling — mutaxassislar takliflarini yuborishadi."],
+    inProgress: ["Jarayondagi ish yo‘q", "Qabul qilingan va to‘lov kutilayotgan ishlar shu yerda ko‘rinadi."],
+    finished: ["Yakunlangan ish yo‘q", "Tugallangan ishlar va baholar shu yerda saqlanadi."]
+}
+const TODO_LIMIT = 5
+const JOBS_LIMIT = 5
 
-    const created = new Date(String(dateString).replace(" ", "T"))
-    if (Number.isNaN(created.getTime())) return "Vaqt noma'lum"
-
-    const seconds = Math.max(0, Math.floor((Date.now() - created.getTime()) / 1000))
-    if (seconds < 60) return "Hozirgina"
-
-    const minutes = Math.floor(seconds / 60)
-    if (minutes < 60) return `${minutes} daqiqa oldin`
-
-    const hours = Math.floor(minutes / 60)
-    if (hours < 24) return `${hours} soat oldin`
-
-    const days = Math.floor(hours / 24)
-    if (days < 7) return `${days} kun oldin`
-
-    const weeks = Math.floor(days / 7)
-    if (days < 30) return `${weeks} hafta oldin`
-
-    const months = Math.floor(days / 30)
-    if (days < 365) return `${months} oy oldin`
-
-    const years = Math.floor(days / 365)
-    return `${years} yil oldin`
+function splitSkills(value) {
+    return String(value || "").split(",").map((item) => item.trim()).filter(Boolean)
 }
 
 export default function Dashboard() {
-    const [jobs, setJobs] = useState([])
-    const [services, setServices] = useState([])
-    // Messages are stored with the job id they belong to (never shown for another job).
-    const [messageState, setMessageState] = useState({ jobId: null, items: [] })
-    // The job the user picked; until then the first job is shown.
-    const [pickedJob, setPickedJob] = useState(null)
-    // Bumped after each reload so the open job's messages are fetched again.
-    const [refreshKey, setRefreshKey] = useState(0)
-    const [search, setSearch] = useState("")
-    const [notice, setNotice] = useState("")
-    const [noticeType, setNoticeType] = useState("ok")
-    const [pageSize, setPageSize] = useState(10)
-    const [currentPage, setCurrentPage] = useState(1)
-    const [reportJobId, setReportJobId] = useState(null)
-    const [reportReason, setReportReason] = useState("")
-    const [reportDetails, setReportDetails] = useState("")
-    const [proposalModalJob, setProposalModalJob] = useState(null)
-    const [proposalModalExisting, setProposalModalExisting] = useState(null)
-    const [proposalPrice, setProposalPrice] = useState("")
-    const [proposalDeadline, setProposalDeadline] = useState("")
-    const [proposalMessage, setProposalMessage] = useState("")
-    const [proposalSubmitting, setProposalSubmitting] = useState(false)
-    const [proposalModalLoading, setProposalModalLoading] = useState(false)
-    const token = localStorage.getItem("token") || ""
-    const user = JSON.parse(localStorage.getItem("user") || localStorage.getItem("foydalanuvchi") || "null")
     const navigate = useNavigate()
-    const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "")
+    const token = localStorage.getItem("token") || ""
+    const [profile, setProfile] = useState(() => JSON.parse(localStorage.getItem("user") || "null"))
+    const [jobs, setJobs] = useState([])
+    const [loading, setLoading] = useState(true)
+    const [notice, setNotice] = useState(null)
+    const [tab, setTab] = useState("all")
+    const [search, setSearch] = useState("")
+    const [showAllTodos, setShowAllTodos] = useState(false)
+    const [showAllJobs, setShowAllJobs] = useState(false)
+    const [acceptingId, setAcceptingId] = useState(null)
+    const conversations = useConversations(token)
 
-
-    const serviceMap = useMemo(
-        () => Object.fromEntries(services.map((service) => [String(service.id), service.name])),
-        [services]
-    )
-
-    // Only sets state after the requests finish, so it is safe to call from an effect.
     const load = useCallback(async () => {
-        const [jobResult, serviceResult, profileResult] = await Promise.all([
-            api("/jobs", { token }),
-            api("/services", { token }),
-            api("/profile", { token })
-        ])
-
+        const [jobResult, profileResult] = await Promise.all([api("/jobs", { token }), api("/profile", { token })])
         if (Array.isArray(jobResult)) setJobs(jobResult)
-        if (Array.isArray(serviceResult)) setServices(serviceResult)
-
+        else setNotice({ tone: "warn", text: jobResult?.msg || "Ma’lumotlarni yuklab bo‘lmadi." })
         if (profileResult?.id) {
-            localStorage.setItem("foydalanuvchi", JSON.stringify(profileResult))
+            setProfile(profileResult)
+            localStorage.setItem("user", JSON.stringify(profileResult))
         }
-        setRefreshKey((key) => key + 1)
+        setLoading(false)
     }, [token])
 
-    const openChatAttachment = async (url) => {
-        try {
-            const response = await fetch(API_BASE + url, {
-                headers: { Authorization: `Bearer ${token}` }
-            })
-            if (!response.ok) throw new Error("Faylni ochib bo‘lmadi")
-            const blob = await response.blob()
-            const objectUrl = URL.createObjectURL(blob)
-            window.open(objectUrl, "_blank", "noopener,noreferrer")
-            setTimeout(() => URL.revokeObjectURL(objectUrl), 60000)
-        } catch (error) {
-            setNoticeType("warn")
-            setNotice(error.message || "Faylni ochib bo‘lmadi")
-        }
-    }
-
     useEffect(() => {
-        const loadOnMount = async () => {
+        const first = async () => {
             await load()
         }
-        loadOnMount()
+        first()
     }, [load])
 
-    // Prefer the fresh copy from the latest list so status changes show immediately.
-    const selectedJob = pickedJob
-        ? jobs.find((job) => Number(job.id) === Number(pickedJob.id)) || pickedJob
-        : jobs[0] || null
-    const selectedJobId = selectedJob?.id ?? null
-    const isParticipant = Boolean(selectedJob) && (
-        String(selectedJob.user_id) === String(user?.id) ||
-        String(selectedJob.worker_id) === String(user?.id)
-    )
-    const messages = isParticipant && messageState.jobId === selectedJobId ? messageState.items : []
+    const userId = String(profile?.id ?? "")
+    const skillsKey = Array.isArray(profile?.skills) ? profile.skills.join(",") : String(profile?.skills || "")
+    const skills = splitSkills(skillsKey)
+    const groups = useMemo(() => groupMyJobs(jobs, userId), [jobs, userId])
+    const todos = useMemo(() => buildTodos(jobs, userId, conversations.items), [jobs, userId, conversations.items])
+    const suggestions = useMemo(() => suggestedJobs(jobs, userId, splitSkills(skillsKey)), [jobs, userId, skillsKey])
+    const completeness = profileCompleteness(profile)
+    const unreadTotal = conversations.items.reduce((sum, item) => sum + Number(item.unread || 0), 0)
+    const fullName = `${profile?.first_name || ""} ${profile?.last_name || ""}`.trim() || profile?.username || "Profil"
+    const firstName = profile?.first_name || profile?.username || "do‘stim"
+    const rating = Number(profile?.avg_rating ?? profile?.average_rating ?? 0)
+    const openForOthers = jobs.filter((job) => String(job.status).toLowerCase() === "active" && String(job.user_id) !== userId && job.worker_id == null).length
 
-    useEffect(() => {
-        if (selectedJobId === null || !isParticipant) return undefined
-        let cancelled = false
-        const loadMessages = async () => {
-            const result = await api(`/messages/${selectedJobId}`, { token })
-            if (!cancelled) setMessageState({ jobId: selectedJobId, items: Array.isArray(result) ? result : [] })
-        }
-        loadMessages()
-        return () => {
-            cancelled = true
-        }
-    }, [selectedJobId, isParticipant, token, refreshKey])
-
-    const selectJob = (job) => {
-        setPickedJob(job)
-        revealOnNarrowScreen(".dashboard-job-details", 700)
-    }
-
-    const openProposalModal = async (job) => {
-        if (!job?.id || String(job.user_id) === String(user?.id) || job.worker_id != null || String(job.status).toLowerCase() !== "active") return
-        setProposalModalJob(job)
-        setProposalModalExisting(null)
-        setProposalPrice(String(job.price ?? ""))
-        setProposalDeadline("")
-        setProposalMessage("")
-        setProposalModalLoading(true)
-
-        const result = await api(`/jobs/${job.id}/proposals`, { token })
-        const ownProposal = Array.isArray(result)
-            ? result.find((item) => String(item.worker_id) === String(user?.id) && item.status === "pending")
-            : null
-        if (ownProposal) {
-            setProposalModalExisting(ownProposal)
-            setProposalPrice(String(ownProposal.price ?? job.price ?? ""))
-            setProposalDeadline(ownProposal.deadline || "")
-            setProposalMessage(ownProposal.message || "")
-        }
-        setProposalModalLoading(false)
-    }
-
-    const submitProposal = async (event) => {
-        event.preventDefault()
-        if (!proposalModalJob || proposalSubmitting) return
-
-        const price = Number(proposalPrice)
-        if (!Number.isFinite(price) || price <= 0) {
-            setNoticeType("warn")
-            setNotice("Taklif narxini to‘g‘ri kiriting.")
-            return
-        }
-        if (!proposalDeadline.trim()) {
-            setNoticeType("warn")
-            setNotice("Taklif muddatini kiriting.")
-            return
-        }
-
-        setProposalSubmitting(true)
-        try {
-            const result = proposalModalExisting
-                ? await api(`/proposals/${proposalModalExisting.id}`, {
-                    method: "PATCH",
-                    token,
-                    body: { action: "edit", price, deadline: proposalDeadline.trim(), message: proposalMessage.trim() }
-                })
-                : await api(`/jobs/${proposalModalJob.id}/proposals`, {
-                    method: "POST",
-                    token,
-                    body: { price, deadline: proposalDeadline.trim(), message: proposalMessage.trim() }
-                })
-
-            if (result?.ok) {
-                setNoticeType("ok")
-                setNotice(proposalModalExisting ? "Taklif yangilandi." : "Taklif muvaffaqiyatli yuborildi.")
-                setProposalModalJob(null)
-                setProposalModalExisting(null)
-                await load()
-            } else {
-                setNoticeType("warn")
-                setNotice(result?.msg || "Taklif yuborilmadi.")
-            }
-        } finally {
-            setProposalSubmitting(false)
-        }
-    }
-
-    const acceptJob = async (job) => {
-        const result = await api("/accept_job", {
-            method: "POST",
-            body: { job_id: job.id },
-            token
+    const tabJobs = useMemo(() => {
+        const list = groups[tab] || []
+        const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
+        return list.filter((job) => {
+            const text = `${job.title || ""} ${job.description || ""} ${job.location || ""} ${job.service_name || ""}`.toLowerCase()
+            return words.every((word) => text.includes(word))
         })
-        const accepted = result?.msg === "ok"
-        setNoticeType(accepted ? "ok" : "warn")
-        setNotice(accepted ? "Ish qabul qilindi" : (result?.msg || "Xato"))
-        load()
-    }
+    }, [groups, tab, search])
+    const visibleJobs = showAllJobs ? tabJobs : tabJobs.slice(0, JOBS_LIMIT)
+    const visibleTodos = showAllTodos ? todos : todos.slice(0, TODO_LIMIT)
 
-    // Ish beruvchi uchun finish funksiyasi
-    const finishJobSeeker = async (job) => {
-        const result = await api("/finish_job", {
-            method: "POST",
-            body: { job_id: job.id },
-            token
-        })
-        const waiting = result?.msg === "waiting"
-        const completed = result?.msg === "ok"
-        setNoticeType((waiting || completed) ? "ok" : "warn")
-        setNotice(
-            completed
-                ? "Ish yakunlandi. To‘lov bajaruvchiga o‘tkazildi."
-                : waiting
-                    ? "Siz ishni yakunladingiz. Ikkinchi tomonning ham «Yakunlash» tugmasini bosishini kuting."
-                    : (result?.msg || "Xato")
-        )
-        load()
-    }
+    const summary = loading
+        ? "Ma’lumotlar yuklanmoqda..."
+        : todos.length
+            ? `E’tiboringizni kutayotgan ${todos.length} ta ish bor.`
+            : "Hammasi joyida — kutilayotgan vazifa yo‘q."
 
-    const cancelWorker = async (job) => {
-        const workerName = ((job.worker_first || "") + " " + (job.worker_last || "")).trim() || job.worker_username || "bajaruvchi"
-        const confirmed = window.confirm(
-            '"' + job.title + '" ishidan "' + workerName + '"ni olib tashlamoqchimisiz? Ish yana barcha foydalanuvchilar uchun ochiladi.'
-        )
+    const quickAccept = async (job) => {
+        const confirmed = window.confirm(`“${job.title}” ishini ${formatMoney(job.price, job.currency)} narxida darhol qabul qilasizmi? Shundan so‘ng ish egasi to‘lov qiladi.`)
         if (!confirmed) return
-
-        const result = await api("/cancel_worker", {
-            method: "POST",
-            body: { job_id: job.id },
-            token
-        })
-        const cancelled = result?.msg === "ok"
-        setNoticeType(cancelled ? "ok" : "warn")
-        setNotice(
-            cancelled
-                ? "Bajaruvchi bekor qilindi. Ish yana barcha uchun ochiq."
-                : (result?.msg || "Xatolik yuz berdi")
-        )
-        load()
+        setAcceptingId(job.id)
+        const result = await api("/accept_job", { method: "POST", body: { job_id: job.id }, token })
+        setAcceptingId(null)
+        const ok = result?.msg === "ok"
+        setNotice({ tone: ok ? "ok" : "warn", text: ok ? "Ish qabul qilindi. Ish egasining to‘lovi kutilmoqda." : result?.msg || "Ishni qabul qilib bo‘lmadi." })
+        await load()
     }
 
-    const filtered = useMemo(() => {
-        return jobs.filter((job) => {
-            const text = `${job.title || ""} ${job.description || ""} ${job.location || ""}`.toLowerCase()
-            return text.includes(search.toLowerCase())
-        })
-    }, [jobs, search])
-
-    // Changing the search or page size goes back to page 1 (adjusting state during render).
-    const filterKey = JSON.stringify([search, pageSize])
-    const [pageFilterKey, setPageFilterKey] = useState(filterKey)
-    if (pageFilterKey !== filterKey) {
-        setPageFilterKey(filterKey)
-        setCurrentPage(1)
+    const openJob = (job) => navigate(`/jobs?job=${job.id}`)
+    const showTab = (key) => {
+        setTab(key)
+        setShowAllJobs(false)
     }
 
-    const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
-    const page = Math.min(currentPage, totalPages)
-    const pagedJobs = useMemo(() => {
-        const start = (page - 1) * pageSize
-        return filtered.slice(start, start + pageSize)
-    }, [filtered, page, pageSize])
+    const stats = [
+        { key: "posted", label: "Faol e’lonlarim", value: groups.posted.length, hint: `${groups.posted.reduce((sum, job) => sum + Number(job.proposal_count || 0), 0)} ta taklif` },
+        { key: "inProgress", label: "Jarayonda", value: groups.inProgress.length, hint: `${groups.inProgress.filter((job) => String(job.status).toLowerCase() === "payment_pending").length} ta to‘lov kutilmoqda` },
+        { key: "finished", label: "Yakunlangan", value: groups.finished.length, hint: `${groups.finished.filter((job) => job.rated_by_me === false).length} ta baho kutilmoqda` },
+        { key: "rating", label: "Reytingim", value: rating ? rating.toFixed(1) : "—", hint: rating ? "o‘rtacha baho" : "hali baho yo‘q" }
+    ]
 
-    const submitReport = async (job) => {
-        const reportedUserId = String(job.user_id) === String(user?.id) ? job.worker_id : job.user_id
-        if (!reportedUserId) {
-            setNoticeType("warn")
-            setNotice("Shikoyat qilish uchun ishda boshqa ishtirokchi bo‘lishi kerak.")
-            return
-        }
-        if (!reportReason) {
-            setNoticeType("warn")
-            setNotice("Shikoyat sababini tanlang.")
-            return
-        }
-        const result = await api("/report", {
-            method: "POST",
-            body: { job_id: job.id, reported_user_id: Number(reportedUserId), reason: reportReason, details: reportDetails.trim() },
-            token
-        })
-        if (result?.msg === "Shikoyatingiz qabul qilindi.") {
-            setNoticeType("ok")
-            setNotice("Shikoyatingiz yuborildi.")
-            setReportJobId(null)
-            setReportReason("")
-            setReportDetails("")
-        } else {
-            setNoticeType("warn")
-            setNotice(result?.msg || "Shikoyat yuborishda xatolik yuz berdi.")
-        }
-    }
-
-    
     return (
-        <AppLayout
-            title="Boshqaruv paneli"
-            subtitle={`Xush kelibsiz, ${user?.first_name || user?.username || "foydalanuvchi"}!`}
-        >
-            {notice && <div className={`notice ${noticeType === "ok" ? "ok" : "warn"}`} style={{ marginBottom: 16 }}>{notice}</div>}
+        <AppLayout title={`${greeting(new Date().getHours())}, ${firstName}!`} subtitle={`${todayLabel()} · ${summary}`}>
+            {notice && (
+                <div className={`notice ${notice.tone} db-notice`} role="status">
+                    <span>{notice.text}</span>
+                    <button type="button" onClick={() => setNotice(null)} aria-label="Yopish">×</button>
+                </div>
+            )}
 
-            <div className="stat-grid" style={{ marginBottom: 18 }}>
-                <div className="stat-card">
-                    <div className="stat-card-icon">01</div>
-                    <div className="stat-card-kicker">Ish maydoni</div>
-                    <div className="stat-label">Faol ishlar</div>
-                    <div className="stat-value">{jobs.filter((job) => String(job.status || "").trim().toLowerCase() === "active").length}</div>
-                </div>
-                <div className="stat-card">
-                    <div className="stat-card-icon">02</div>
-                    <div className="stat-card-kicker">Katalog</div>
-                    <div className="stat-label">Xizmatlar</div>
-                    <div className="stat-value">{services.length}</div>
-                </div>
-                <div className="stat-card">
-                    <div className="stat-card-icon">03</div>
-                    <div className="stat-card-kicker">Platform</div>
-                    <div className="stat-label">Tizim rejimi</div>
-                    <div className="stat-value" style={{ fontSize: 22 }}>
-                        Ko‘p yo‘nalishli bitta profil
-                    </div>
-                </div>
+            <nav className="db-quick" aria-label="Tezkor amallar">
+                <Link to="/create" className="db-quick-item primary">
+                    <span className="db-quick-icon" aria-hidden="true">＋</span>
+                    <span className="db-quick-text"><strong>Ish e’lon qilish</strong><small>Mutaxassis toping</small></span>
+                </Link>
+                <Link to="/jobs" className="db-quick-item">
+                    <span className="db-quick-icon" aria-hidden="true">🔎</span>
+                    <span className="db-quick-text"><strong>Ish topish</strong><small>{openForOthers} ta ochiq e’lon</small></span>
+                </Link>
+                <Link to="/conversations" className="db-quick-item">
+                    <span className="db-quick-icon" aria-hidden="true">💬</span>
+                    <span className="db-quick-text"><strong>Suhbatlar</strong><small>{unreadTotal ? `${unreadTotal} ta o‘qilmagan` : "Yangi xabar yo‘q"}</small></span>
+                    {unreadTotal > 0 && <b className="db-dot">{unreadTotal > 99 ? "99+" : unreadTotal}</b>}
+                </Link>
+                <Link to="/payments" className="db-quick-item">
+                    <span className="db-quick-icon" aria-hidden="true">👛</span>
+                    <span className="db-quick-text"><strong>Hamyon</strong><small>{formatMoney(profile?.balance ?? 0)}</small></span>
+                </Link>
+            </nav>
+
+            <div className="db-stats">
+                {stats.map((item) => (
+                    <button
+                        type="button"
+                        key={item.key}
+                        className={`db-stat ${tab === item.key ? "active" : ""}`}
+                        onClick={() => {
+                            if (item.key === "rating") {
+                                navigate("/profile")
+                                return
+                            }
+                            showTab(item.key)
+                            document.getElementById("db-my-jobs")?.scrollIntoView({ behavior: "smooth", block: "start" })
+                        }}
+                    >
+                        <span className="db-stat-label">{item.label}</span>
+                        <strong className="db-stat-value">{loading ? "…" : item.value}</strong>
+                        <small>{loading ? " " : item.hint}</small>
+                    </button>
+                ))}
             </div>
 
-            <div className="dashboard-workspace">
-                <section className="card">
-                    <div className="section-toolbar" style={{ marginBottom: 16 }}>
-                        <div className="page-head">
-                            <h2 style={{ margin: 0 }}>Mening ish maydonim</h2>
-                            <p className="muted" style={{ margin: 0 }}>
-                                Faol e’lonlar hamda siz yaratgan yoki qabul qilgan ishlar shu yerda ko‘rinadi.
-                            </p>
-                        </div>
-                        <div className="actions">
-                            <input
-                                className="input"
-                                style={{ minWidth: 220 }}
-                                placeholder="Qidirish..."
-                                value={search}
-                                onChange={(e) => setSearch(e.target.value)}
-                            />
-                            <button className="btn btn-primary" onClick={() => navigate("/create")}>
-                                Ish yaratish
-                            </button>
-                        </div>
-                    </div>
-
-                    <div className="job-grid dashboard-job-grid">
-                        {pagedJobs.map((job) => {
-                            const status = String(job.status || "").trim().toLowerCase()
-                            const isMyJob = String(job.user_id) === String(user?.id)
-                            const isIAccepted = String(job.worker_id) === String(user?.id)
-                            const isParticipant = isMyJob || isIAccepted
-                            const canAccept = status === "active" && !isMyJob && job.worker_id == null
-                            const canBid = canAccept
-                            const canFinish = status === "accepted" && ((isMyJob && !job.owner_finished) || (isIAccepted && !job.worker_finished))
-                            const statusLabel = {
-                                active: "Faol",
-                                payment_pending: "To‘lov kutilmoqda",
-                                accepted: "Qabul qilingan",
-                                pending_finish: "Tasdiqlash kutilmoqda",
-                                finished: "Yakunlangan"
-                            }[status] || status
-
-                            return (
-                                <article
-                                    key={job.id}
-                                     className={`card job-card ${selectedJob?.id === job.id ? "selected" : ""}`}
-                                    style={{ cursor: "pointer" }}
-                                    onClick={() => selectJob(job)}
-                                >
-                                    <JobCardImage job={job} />
-                                    <h3 className="job-title">{job.title}</h3>
-                                    <p className="job-desc">{job.description || "Tavsif kiritilmagan"}</p>
-                                    <div className="meta" style={{ marginBottom: 12 }}>
-                                        <span className="chip job-time-chip">{formatTimeAgo(job.created_at)}</span>
-                                        <DeadlineChip deadline={job.deadline} />
-                                        <EditedChip editedAt={job.edited_at} />
-                                        <span className="chip">Narx: {job.price != null ? Number(job.price).toLocaleString("uz-UZ") : "-"} {job.currency || "UZS"}</span>
-                                        <span className="chip">Manzil: {job.location || "-"}</span>
-                                        <span className="chip job-service-chip">Xizmat: {job.service_name || serviceMap[String(job.service_id)] || job.service_id || "Noma’lum"}</span>
-                                        <span className={`chip status-chip status-${status}`}><span className="status-dot" />{statusLabel}</span>
-                                        <span className="chip">{job.created_at || "Sana noma’lum"}</span>
-                                        <span className="chip job-worker-chip">Bajaruvchi: {job.worker_id ? (
-                                            <button type="button" className="profile-link-button" onClick={(e) => { e.stopPropagation(); navigate(`/profiles/${job.worker_username}`) }}>
-                                                {((job.worker_first || "") + " " + (job.worker_last || "")).trim() || job.worker_username}
-                                            </button>
-                                        ) : "Hali qabul qilinmagan"}</span>
-                                    </div>
-
-                                    <div className="actions">
-                                        {isParticipant && (
-                                            <button
-                                                className="btn btn-secondary"
-                                                onClick={(e) => {
-                                                    e.stopPropagation()
-                                                    navigate(`/chat/${job.id}`, { state: { job } })
-                                                }}
-                                            >
-                                                Suhbat
-                                            </button>
-                                        )}
-                                        {isParticipant && status === "finished" && (
-                                            <button
-                                                className="btn btn-secondary"
-                                                onClick={(e) => {
-                                                    e.stopPropagation()
-                                                    navigate(`/rating/${job.id}`, { state: { job } })
-                                                }}
-                                            >
-                                                Baho
-                                            </button>
-                                        )}
-
-                                        {/* --- ACCEPT TUGMASI (Mening ishim bo'lmaganda hamma uchun) --- */}
-                                        {canBid && (
-                                            <>
-                                                <button
-                                                    className="btn btn-primary"
-                                                    onClick={(e) => {
-                                                        e.stopPropagation()
-                                                        openProposalModal(job)
-                                                    }}
-                                                >
-                                                    Taklif yuborish
-                                                </button>
-                                                {Number(job.proposal_count || 0) > 0 && <span className="muted" style={{ alignSelf: "center" }}>{job.proposal_count} ta taklif mavjud</span>}
-                                                <button
-                                                    className="btn btn-secondary"
-                                                    onClick={(e) => {
-                                                        e.stopPropagation()
-                                                        acceptJob(job)
-                                                    }}
-                                                >
-                                                    Tezkor qabul qilish
-                                                </button>
-                                            </>
-                                        )}
-
-                                        {isParticipant && job.worker_id != null && ["accepted", "pending_finish"].includes(status) && (
-                                            <button className="btn btn-secondary" onClick={(e) => { e.stopPropagation(); setReportJobId(reportJobId === job.id ? null : job.id) }}>⚑ Shikoyat</button>
-                                        )}
-                                        {isMyJob && status === "payment_pending" && (
-                                            <button className="btn btn-primary" onClick={(e) => { e.stopPropagation(); navigate(`/payments/job/${job.id}`) }}>To‘lovni amalga oshirish</button>
-                                        )}
-
-                                        {reportJobId === job.id && (
-                                            <div className="report-panel">
-                                                <strong>{isMyJob ? "Ishchi haqida shikoyat" : "Ish egasi haqida shikoyat"}</strong>
-                                                <select className="select" value={reportReason} onChange={(e) => setReportReason(e.target.value)}>
-                                                    <option value="">Sababni tanlang</option>
-                                                    <option value="Firibgarlik yoki aldov">Firibgarlik yoki aldov</option>
-                                                    <option value="Noto‘g‘ri yoki yolg‘on e’lon">Noto‘g‘ri yoki yolg‘on e’lon</option>
-                                                    <option value="Haqorat yoki nomaqbul xatti-harakat">Haqorat yoki nomaqbul xatti-harakat</option>
-                                                    <option value="Spam">Spam</option>
-                                                    <option value="Boshqa">Boshqa</option>
-                                                </select>
-                                                <textarea className="textarea" maxLength={2000} placeholder="Qo‘shimcha tafsilot..." value={reportDetails} onChange={(e) => setReportDetails(e.target.value)} />
-                                                <div className="actions">
-                                                    <button type="button" className="btn btn-danger" disabled={!reportReason} onClick={(e) => { e.stopPropagation(); submitReport(job) }}>Yuborish</button>
-                                                    <button type="button" className="btn btn-secondary" onClick={(e) => { e.stopPropagation(); setReportJobId(null) }}>Bekor qilish</button>
-                                                </div>
-                                            </div>
-                                        )}
-                                        {/* --- SIZ QABUL QILGANSIS CHIP --- */}
-                                        {isIAccepted && status === "accepted" && (
-                                            <span className="chip" style={{ background: "rgba(34, 197, 94, 0.2)", color: "#4ade80" }}>
-                                                Qabul qilgansiz
-                                            </span>
-                                        )}
-
-                                        {/* --- ISHCHINI BEKOR QILISH (Ish beruvchi uchun) --- */}
-                                        {isMyJob && canFinish && (
-                                            <button
-                                                className="btn btn-warn"
-                                                onClick={(e) => {
-                                                    e.stopPropagation()
-                                                    cancelWorker(job)
-                                                }}
-                                            >
-                                                Ishchini almashtirish
-                                            </button>
-                                        )}
-
-                                        {/* --- FINISH TUGMASI (Ish beruvchi uchun) --- */}
-                                        {isMyJob && canFinish && (
-                                            <button
-                                                className="btn btn-success"
-                                                onClick={(e) => {
-                                                    e.stopPropagation()
-                                                    finishJobSeeker(job)
-                                                }}
-                                            >
-                                                Yakunlash
-                                            </button>
-                                        )}
-
-                                        {/* --- FINISH TUGMASI (Bajaruvchi uchun) --- */}
-                                        {isIAccepted && canFinish && (
-                                            <button
-                                                className="btn btn-success"
-                                                onClick={(e) => {
-                                                    e.stopPropagation()
-                                                    finishJobSeeker(job)
-                                                }}
-                                            >
-                                                Yakunlash
-                                            </button>
-                                        )}
-
-                                        {isParticipant && status === "accepted" && (job.owner_finished || job.worker_finished) && (
-                                            <span className="chip">
-                                                Ikkinchi tomonning yakunlashini kutmoqda
-                                            </span>
-                                        )}
-                                    </div>
-                                </article>
-                            )
-                        })}
-
-                        {!filtered.length && <div className="empty-state">Hozircha ishlar yo‘q.</div>}
-                    </div>
-
-                    {filtered.length > 0 && (
-                        <div className="jobs-pagination">
-                            <div className="jobs-page-size">
-                                <span>Bir sahifada</span>
-                                <select className="input" value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>
-                                    <option value="5">5 ta</option>
-                                    <option value="10">10 ta</option>
-                                    <option value="20">20 ta</option>
-                                    <option value="50">50 ta</option>
-                                </select>
-                                <span>job</span>
-                            </div>
-                            <div className="jobs-page-controls">
-                                <button className="btn btn-secondary" disabled={page === 1} onClick={() => setCurrentPage(Math.max(1, page - 1))}>‹</button>
-                                <input
-                                    className="input jobs-page-number"
-                                    type="number"
-                                    min="1"
-                                    max={totalPages}
-                                    value={page}
-                                    aria-label="Sahifa raqami"
-                                    onChange={(e) => {
-                                        const next = Number(e.target.value)
-                                        if (Number.isFinite(next)) setCurrentPage(Math.min(totalPages, Math.max(1, next)))
-                                    }}
-                                />
-                                <span className="jobs-page-total">/ {totalPages}</span>
-                                <button className="btn btn-secondary" disabled={page === totalPages} onClick={() => setCurrentPage(Math.min(totalPages, page + 1))}>›</button>
-                            </div>
-                        </div>
-                    )}
-                </section>
-
-                <div className="dashboard-side">
-                <aside className="card dashboard-job-details">
-                    <div className="dashboard-panel-head">
-                        <div>
-                            <span className="profile-eyebrow">ISH MA'LUMOTI</span>
-                            <h2>To‘liq ma’lumot</h2>
-                            <p>Tanlangan jobning barcha asosiy ma’lumotlari.</p>
-                        </div>
-                    </div>
-
-                    {selectedJob ? (
-                        <div className="dashboard-job-detail-body">
+            <div className="db-grid">
+                <div className="db-main">
+                    <section className="db-card">
+                        <header className="db-card-head">
                             <div>
-                                <span className="helper">NOMI</span>
-                                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
-                                    <h2 className="dashboard-job-detail-title" style={{ marginBottom: 0 }}>{selectedJob.title}</h2>
-                                    {String(selectedJob.user_id) === String(user?.id) && String(selectedJob.status || "").toLowerCase() === "active" && (
-                                        <button type="button" className="btn btn-secondary" onClick={() => navigate(`/jobs/${selectedJob.id}/edit`)}>
-                                            ✎ Tahrirlash
-                                        </button>
-                                    )}
+                                <h2>Sizdan kutilmoqda</h2>
+                                <p>Javob, to‘lov yoki tasdiq kutayotgan ishlar.</p>
+                            </div>
+                            {todos.length > 0 && <span className="jobs-count-pill">{todos.length}</span>}
+                        </header>
+                        {loading ? (
+                            <div className="db-skeleton-list">{[0, 1, 2].map((index) => <span key={index} className="skeleton" />)}</div>
+                        ) : todos.length === 0 ? (
+                            <div className="db-allclear">
+                                <span aria-hidden="true">✓</span>
+                                <div>
+                                    <strong>Hammasi joyida</strong>
+                                    <p>Hozircha sizning harakatingizni kutayotgan narsa yo‘q.</p>
                                 </div>
                             </div>
-                            <div className="dashboard-job-detail-section">
-                                <span className="helper">TAVSIF</span>
-                                <p>{selectedJob.description || "Tavsif kiritilmagan."}</p>
-                                <JobImageGallery images={selectedJob.images} />
-                            </div>
-                            <div className="dashboard-job-detail-facts">
-                                <div><span>Narx</span><strong>{selectedJob.price != null ? Number(selectedJob.price).toLocaleString("uz-UZ") : "-"} {selectedJob.currency || "UZS"}</strong></div>
-                                <div><span>Joylashuv</span><strong>{selectedJob.location || "—"}</strong></div>
-                                <div><span>Soha</span><strong>{selectedJob.service_name || serviceMap[String(selectedJob.service_id)] || "Noma’lum"}</strong></div>
-                                <div><span>Yaratilgan</span><strong>{selectedJob.created_at || "—"}</strong></div>
-                                {selectedJob.deadline && <div><span>Muddat</span><strong>{selectedJob.deadline} <DeadlineChip deadline={selectedJob.deadline} /></strong></div>}
-                                {selectedJob.edited_at && <div><span>Tahrirlangan</span><strong>{selectedJob.edited_at}</strong></div>}
-                                <div><span>Holat</span><strong>{({ active: "Faol", payment_pending: "To‘lov kutilmoqda", accepted: "Qabul qilingan", pending_finish: "Tasdiqlash kutilmoqda", finished: "Yakunlangan" }[String(selectedJob.status || "").toLowerCase()] || selectedJob.status || "—")}</strong></div>
-                                <div>
-                                    <span>Yaratuvchi</span>
-                                    <strong>
-                                        {selectedJob.creator_username ? (
-                                            <button
-                                                type="button"
-                                                className="profile-link-button"
-                                                onClick={() => navigate(`/profiles/${selectedJob.creator_username}`)}
-                                            >
-                                                {((selectedJob.creator_first || "") + " " + (selectedJob.creator_last || "")).trim() || selectedJob.creator_username}
-                                            </button>
-                                        ) : "Noma’lum"}
-                                    </strong>
-                                </div>
-                                <div>
-                                    <span>Bajaruvchi</span>
-                                    <strong>
-                                        {selectedJob.worker_id ? (
-                                            <button
-                                                type="button"
-                                                className="profile-link-button"
-                                                onClick={() => selectedJob.worker_username && navigate(`/profiles/${selectedJob.worker_username}`)}
-                                            >
-                                                {((selectedJob.worker_first || "") + " " + (selectedJob.worker_last || "")).trim() || selectedJob.worker_username}
-                                            </button>
-                                        ) : "Hali qabul qilinmagan"}
-                                    </strong>
-                                </div>
-                                {String(selectedJob.status || "").toLowerCase() === "accepted" && (
-                                    <>
-                                        <div>
-                                            <span>Yaratuvchi yakunladi</span>
-                                            <strong>{selectedJob.owner_finished ? "Ha" : "Yo‘q"}</strong>
-                                        </div>
-                                        <div>
-                                            <span>Bajaruvchi yakunladi</span>
-                                            <strong>{selectedJob.worker_finished ? "Ha" : "Yo‘q"}</strong>
-                                        </div>
-                                    </>
+                        ) : (
+                            <>
+                                <ul className="db-todos">
+                                    {visibleTodos.map((todo) => (
+                                        <li key={todo.key} className={`db-todo tone-${todo.tone}`}>
+                                            <span className="db-todo-icon" aria-hidden="true">{todo.icon}</span>
+                                            <span className="db-todo-text">
+                                                <strong>{todo.text}</strong>
+                                                {todo.hint && <small>{todo.hint}</small>}
+                                            </span>
+                                            <Link className="db-todo-action" to={todo.to}>{todo.action} →</Link>
+                                        </li>
+                                    ))}
+                                </ul>
+                                {todos.length > TODO_LIMIT && (
+                                    <button type="button" className="db-more" onClick={() => setShowAllTodos((value) => !value)}>
+                                        {showAllTodos ? "Kamroq ko‘rsatish" : `Yana ${todos.length - TODO_LIMIT} ta`}
+                                    </button>
                                 )}
+                            </>
+                        )}
+                    </section>
+
+                    <section className="db-card" id="db-my-jobs">
+                        <header className="db-card-head">
+                            <div>
+                                <h2>Mening ishlarim</h2>
+                                <p>Siz joylagan va bajarayotgan ishlar.</p>
+                            </div>
+                            <input
+                                className="input db-search"
+                                type="search"
+                                placeholder="Ishlarim ichidan qidirish"
+                                value={search}
+                                onChange={(event) => setSearch(event.target.value)}
+                                aria-label="Ishlarim ichidan qidirish"
+                            />
+                        </header>
+                        <div className="db-tabs" role="tablist" aria-label="Ishlar guruhi">
+                            {TABS.map((item) => (
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    key={item.key}
+                                    aria-selected={tab === item.key}
+                                    className={tab === item.key ? "active" : ""}
+                                    onClick={() => showTab(item.key)}
+                                >
+                                    {item.label} <span>{groups[item.key].length}</span>
+                                </button>
+                            ))}
+                        </div>
+                        {loading ? (
+                            <div className="db-skeleton-list tall">{[0, 1].map((index) => <span key={index} className="skeleton" />)}</div>
+                        ) : visibleJobs.length ? (
+                            <>
+                                <div className="jc-grid list db-jobs">
+                                    {visibleJobs.map((job) => (
+                                        <JobCard key={job.id} job={job} layout="list" isMine={String(job.user_id) === userId} onSelect={openJob} />
+                                    ))}
+                                </div>
+                                {tabJobs.length > JOBS_LIMIT && (
+                                    <button type="button" className="db-more" onClick={() => setShowAllJobs((value) => !value)}>
+                                        {showAllJobs ? "Kamroq ko‘rsatish" : `Yana ${tabJobs.length - JOBS_LIMIT} ta ish`}
+                                    </button>
+                                )}
+                            </>
+                        ) : (
+                            <div className="db-empty">
+                                <strong>{search.trim() ? "Hech narsa topilmadi" : EMPTY_TEXT[tab][0]}</strong>
+                                <span>{search.trim() ? "Boshqa so‘z bilan qidirib ko‘ring." : EMPTY_TEXT[tab][1]}</span>
+                                {!search.trim() && (tab === "posted" || tab === "all") && <Link className="btn btn-primary" to="/create">Ish e’lon qilish</Link>}
+                                {!search.trim() && tab === "inProgress" && <Link className="btn btn-secondary" to="/jobs">Ochiq ishlarni ko‘rish</Link>}
+                            </div>
+                        )}
+                    </section>
+                </div>
+
+                <aside className="db-side">
+                    <section className="db-card db-profile">
+                        <div className="db-profile-head">
+                            <Avatar url={profile?.avatar_url} name={fullName} />
+                            <div>
+                                <strong>{fullName}</strong>
+                                <small>@{profile?.username || "—"}{rating ? ` · ${rating.toFixed(1)} ★` : ""}</small>
                             </div>
                         </div>
-                    ) : (
-                        <div className="empty-state">To‘liq ma’lumotni ko‘rish uchun job tanlang.</div>
-                    )}
-                </aside>
-
-                <aside className="card chat-wrap">
-                    <div className="section-toolbar" style={{ marginBottom: 0 }}>
-                        <div className="page-head">
-                            <h2 style={{ margin: 0 }}>Suhbat ko‘rinishi</h2>
-                            <p className="muted" style={{ margin: 0 }}>
-                                Tanlangan ish bo‘yicha oxirgi xabarlar.
-                            </p>
+                        <div className="db-profile-meter">
+                            <div className="db-profile-meter-top">
+                                <span>Profil to‘liqligi</span>
+                                <strong>{completeness.percent}%</strong>
+                            </div>
+                            <div className="cj-progress" role="progressbar" aria-valuenow={completeness.percent} aria-valuemin={0} aria-valuemax={100}>
+                                <span style={{ width: `${completeness.percent}%` }} />
+                            </div>
                         </div>
-                        <button
-                            className="btn btn-secondary"
-                            disabled={!selectedJob}
-                            onClick={() => selectedJob && navigate(`/chat/${selectedJob.id}`, { state: { job: selectedJob } })}
-                        >
-                            Suhbatni ochish
-                        </button>
-                    </div>
+                        {completeness.missing.length > 0 ? (
+                            <>
+                                <p className="db-soft">To‘liq profil ko‘proq ishonch va taklif olib keladi. Qo‘shing:</p>
+                                <ul className="db-missing">
+                                    {completeness.missing.map((item) => <li key={item.key}>{item.label}</li>)}
+                                </ul>
+                            </>
+                        ) : <p className="db-soft">Ajoyib! Profilingiz to‘liq.</p>}
+                        <Link className="btn btn-secondary db-block-btn" to="/profile">Profilni tahrirlash</Link>
+                    </section>
 
-                    {selectedJob ? (
-                        <>
-
-                            <div className="message-list">
-                                {messages.map((message, index) => {
-                                    const mine = String(message.sender_id) === String(user?.id)
-                                    const messageDate = getMessageDateKey(message.sent_at)
-                                    const previousDate = index > 0 ? getMessageDateKey(messages[index - 1].sent_at) : null
-                                    const showDate = messageDate !== previousDate
-
+                    <section className="db-card">
+                        <header className="db-card-head compact">
+                            <h2>So‘nggi suhbatlar</h2>
+                            <Link to="/conversations" className="db-link">Barchasi</Link>
+                        </header>
+                        {conversations.loading && !conversations.items.length ? (
+                            <div className="db-skeleton-list">{[0, 1].map((index) => <span key={index} className="skeleton" />)}</div>
+                        ) : conversations.items.length ? (
+                            <div className="db-convos">
+                                {conversations.items.slice(0, 4).map((item) => {
+                                    const name = item.other_name || (item.other_username ? `@${item.other_username}` : "Foydalanuvchi")
+                                    const unread = Number(item.unread || 0)
                                     return (
-                                        <div key={message.id || index}>
-                                            {showDate && (
-                                                <div className="chat-date-divider">
-                                                    <span>{formatMessageDate(message.sent_at)}</span>
-                                                </div>
-                                            )}
-                                            <div className={`dashboard-chat-message-row ${mine ? "mine" : "theirs"}`}>
-                                                {!mine && (
-                                                    message.sender_avatar_url ? (
-                                                        <img
-                                                            className="chat-avatar"
-                                                            src={getAvatarSrc(message.sender_avatar_url, API_BASE)}
-                                                            alt=""
-                                                        />
-                                                    ) : (
-                                                        <div className="chat-avatar chat-avatar-fallback">
-                                                            {getInitials(message.sender_name || "Foydalanuvchi")}
-                                                        </div>
-                                                    )
-                                                )}
-                                                <div className={`message ${mine ? "me" : "them"}`}>
-                                                    <div className="message-meta">
-                                                        {mine ? "Siz" : (message.sender_name || "Foydalanuvchi")} • {formatMessageTime(message.sent_at)}
-                                                    </div>
-                                                    {message.deleted && <div className="message-deleted">Xabar o‘chirildi</div>}
-                                                    {message.message && <div>{message.message}</div>}
-                                                    {message.attachment_url && (
-                                                        <DashboardChatAttachment
-                                                            url={message.attachment_url}
-                                                            name={message.attachment_name || "Fayl"}
-                                                            type={message.attachment_type || ""}
-                                                            apiBase={API_BASE}
-                                                            token={token}
-                                                            onOpen={openChatAttachment}
-                                                        />
-                                                    )}
-                                                </div>
-                                                {mine && (
-                                                    message.sender_avatar_url ? (
-                                                        <img
-                                                            className="chat-avatar"
-                                                            src={getAvatarSrc(message.sender_avatar_url, API_BASE)}
-                                                            alt=""
-                                                        />
-                                                    ) : (
-                                                        <div className="chat-avatar chat-avatar-fallback">
-                                                            {getInitials(user?.first_name && user?.last_name
-                                                                ? `${user.first_name} ${user.last_name}`
-                                                                : user?.username || "Siz")}
-                                                        </div>
-                                                    )
-                                                )}
-                                            </div>
-                                        </div>
+                                        <Link key={item.job_id} to={`/chat/${item.job_id}`} className={`db-convo ${unread ? "unread" : ""}`}>
+                                            <Avatar url={item.other_avatar_url} name={name} size="sm" />
+                                            <span className="db-convo-body">
+                                                <span className="db-convo-top"><strong>{name}</strong><time>{formatListTime(item.sent_at)}</time></span>
+                                                <span className="db-convo-preview">{messagePreview(item, userId)}</span>
+                                            </span>
+                                            {unread > 0 && <b className="msgr-count">{unread}</b>}
+                                        </Link>
                                     )
                                 })}
-                                {!messages.length && <div className="empty-state">Hozircha xabar yo‘q.</div>}
                             </div>
-                        </>
-                    ) : (
-                        <div className="empty-state">Suhbatni ko‘rish uchun ish tanlang.</div>
-                    )}
+                        ) : <p className="db-soft">Ish qabul qilingach, bu yerda suhbatlar paydo bo‘ladi.</p>}
+                    </section>
+
+                    <section className="db-card">
+                        <header className="db-card-head compact">
+                            <h2>{skills.length ? "Sizga mos ishlar" : "Yangi ishlar"}</h2>
+                            <Link to="/jobs" className="db-link">Barchasi</Link>
+                        </header>
+                        {loading ? (
+                            <div className="db-skeleton-list">{[0, 1].map((index) => <span key={index} className="skeleton" />)}</div>
+                        ) : suggestions.length ? (
+                            <div className="db-suggest">
+                                {suggestions.map(({ job, score }) => (
+                                    <div key={job.id} className="db-suggest-item">
+                                        <button type="button" className="db-suggest-open" onClick={() => openJob(job)}>
+                                            <span className="db-suggest-title">{job.title}</span>
+                                            <span className="db-suggest-meta">
+                                                {score > 0 && <em>★ mos · </em>}
+                                                {formatMoney(job.price, job.currency)}{job.location ? ` · ${job.location}` : ""} · {formatTimeAgo(job.created_at)}
+                                            </span>
+                                        </button>
+                                        <button type="button" className="db-suggest-accept" disabled={acceptingId === job.id} onClick={() => quickAccept(job)} title="Taklifsiz, e’lon narxida darhol qabul qilish">
+                                            {acceptingId === job.id ? "..." : "Qabul qilish"}
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        ) : (
+                            <p className="db-soft">Hozircha boshqalardan ochiq e’lon yo‘q.{skills.length ? "" : " Profilingizga ko‘nikmalar qo‘shsangiz, mos ishlar shu yerda chiqadi."}</p>
+                        )}
+                    </section>
                 </aside>
-                </div>
             </div>
-        {proposalModalJob && (
-            <div
-                style={{
-                    position: "fixed",
-                    inset: 0,
-                    zIndex: 1200,
-                    background: "rgba(15, 23, 42, 0.58)",
-                    display: "grid",
-                    placeItems: "center",
-                    padding: 18
-                }}
-                onMouseDown={(event) => {
-                    if (event.target === event.currentTarget) setProposalModalJob(null)
-                }}
-            >
-                <div className="card" style={{ width: "min(560px, 100%)", margin: 0, maxHeight: "90vh", overflow: "auto" }}>
-                    <div className="section-toolbar">
-                        <div className="page-head">
-                            <span className="profile-eyebrow">{proposalModalExisting ? "TAKLIFNI TAHRIRLASH" : "TAKLIF YUBORISH"}</span>
-                            <h2>{proposalModalJob.title}</h2>
-                            <p className="muted">{proposalModalExisting ? "Taklifingizdagi ma’lumotlarni yangilang." : "Narx, muddat va qisqa izohni kiriting."}</p>
-                        </div>
-                        <button className="btn btn-secondary" type="button" onClick={() => setProposalModalJob(null)}>×</button>
-                    </div>
-                    {proposalModalLoading ? (
-                        <div className="empty-state" style={{ padding: 24 }}>Taklif ma’lumotlari yuklanmoqda...</div>
-                    ) : (
-                        <form onSubmit={submitProposal} className="form">
-                            <label className="field">
-                                <span>Taklif narxi (UZS)</span>
-                                <input className="input" type="number" min="1" step="1" value={proposalPrice} onChange={(e) => setProposalPrice(e.target.value)} required />
-                            </label>
-                            <label className="field">
-                                <span>Bajarish muddati</span>
-                                <input className="input" type="date" value={proposalDeadline} onChange={(e) => setProposalDeadline(e.target.value)} required />
-                            </label>
-                            <label className="field">
-                                <span>Taklif izohi</span>
-                                <textarea className="textarea" maxLength={3000} rows={5} placeholder="Nima qilishingizni va qachon topshirishingizni yozing..." value={proposalMessage} onChange={(e) => setProposalMessage(e.target.value)} />
-                            </label>
-                            <div className="actions">
-                                <button className="btn btn-secondary" type="button" onClick={() => setProposalModalJob(null)}>Bekor qilish</button>
-                                <button className="btn btn-primary" type="submit" disabled={proposalSubmitting}>
-                                    {proposalSubmitting ? "Saqlanmoqda..." : proposalModalExisting ? "Taklifni yangilash" : "Taklifni yuborish"}
-                                </button>
-                            </div>
-                        </form>
-                    )}
-                </div>
-            </div>
-        )}
         </AppLayout>
-    )
-}
-
-function getAvatarSrc(url, apiBase) {
-    if (!url) return ""
-    return url.startsWith("http://") || url.startsWith("https://") ? url : apiBase + url
-}
-
-function getInitials(name) {
-    const parts = String(name || "").trim().split(/\\s+/).filter(Boolean)
-    return parts.slice(0, 2).map((part) => part[0].toUpperCase()).join("") || "?"
-}
-
-function getMessageDateKey(value) {
-    const date = new Date(value)
-    if (Number.isNaN(date.getTime())) return ""
-    const year = date.getFullYear()
-    const month = String(date.getMonth() + 1).padStart(2, "0")
-    const day = String(date.getDate()).padStart(2, "0")
-    return `${year}-${month}-${day}`
-}
-
-function formatMessageTime(value) {
-    const date = new Date(value)
-    if (Number.isNaN(date.getTime())) return "--:--"
-    return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })
-}
-
-function formatMessageDate(value) {
-    const date = new Date(value)
-    if (Number.isNaN(date.getTime())) return "Sana noma'lum"
-
-    const today = new Date()
-    const yesterday = new Date()
-    yesterday.setDate(today.getDate() - 1)
-
-    if (getMessageDateKey(date) === getMessageDateKey(today)) return "Bugun"
-    if (getMessageDateKey(date) === getMessageDateKey(yesterday)) return "Kecha"
-
-    return date.toLocaleDateString("uz-UZ", {
-        day: "2-digit",
-        month: "long",
-        year: "numeric"
-    })
-}
-
-function DashboardChatAttachment({ url, name, type, apiBase, token, onOpen }) {
-    const [src, setSrc] = useState("")
-    const [error, setError] = useState(false)
-    const [viewerOpen, setViewerOpen] = useState(false)
-    const isImage = type === "image"
-
-    useEffect(() => {
-        if (!isImage) return undefined
-        let objectUrl = ""
-        let cancelled = false
-
-        const load = async () => {
-            try {
-                const response = await fetch(apiBase + url, {
-                    headers: { Authorization: `Bearer ${token}` }
-                })
-                if (!response.ok) throw new Error("Rasmni yuklab bo‘lmadi")
-                const blob = await response.blob()
-                if (cancelled) return
-                objectUrl = URL.createObjectURL(blob)
-                setSrc(objectUrl)
-            } catch {
-                if (!cancelled) setError(true)
-            }
-        }
-
-        load()
-        return () => {
-            cancelled = true
-            if (objectUrl) URL.revokeObjectURL(objectUrl)
-        }
-    }, [apiBase, token, url, isImage])
-
-    if (isImage && src && !error) {
-        return (
-            <>
-                <button
-                    type="button"
-                    className="chat-image-thumb"
-                    style={{ marginTop: 8 }}
-                    onClick={() => setViewerOpen(true)}
-                    aria-label={`Rasmni kattalashtirish: ${name}`}
-                >
-                    <img src={src} alt={name} />
-                </button>
-                {viewerOpen && (
-                    <ImageViewer images={[src]} index={0} onClose={() => setViewerOpen(false)} onNavigate={() => {}} />
-                )}
-            </>
-        )
-    }
-
-    if (isImage && !error && !src) {
-        return <div className="notice" style={{ display: "inline-block", marginTop: 8 }}>Rasm yuklanmoqda...</div>
-    }
-
-    return (
-        <button
-            type="button"
-            className="btn btn-secondary"
-            style={{ marginTop: 8 }}
-            onClick={() => onOpen(url)}
-        >
-            {isImage ? `Rasmni ochish: ${name}` : `Fayl: ${name}`}
-        </button>
     )
 }

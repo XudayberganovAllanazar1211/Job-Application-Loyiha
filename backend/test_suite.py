@@ -367,6 +367,12 @@ class JobPlatformTestCase(unittest.TestCase):
         self.assertEqual(res_rate.status_code, 200)
         self.assertEqual(res_rate.get_json()["msg"], "ok")
 
+        # The jobs list tells each side whether they already rated this job.
+        creator_view = next(j for j in self.client.get("/jobs", headers={"Authorization": f"Bearer {token_creator}"}).get_json() if j["id"] == job_id)
+        worker_view = next(j for j in self.client.get("/jobs", headers={"Authorization": f"Bearer {token_worker}"}).get_json() if j["id"] == job_id)
+        self.assertIs(creator_view["rated_by_me"], True)
+        self.assertIs(worker_view["rated_by_me"], False)
+
         # Check worker updated rating & completed jobs count in profile
         updated_w = self.client.get("/profile", headers={"Authorization": f"Bearer {token_worker}"}).get_json()
         self.assertEqual(updated_w["avg_rating"], 10.0)
