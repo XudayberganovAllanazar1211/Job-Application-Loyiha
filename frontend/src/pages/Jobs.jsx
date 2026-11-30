@@ -37,22 +37,68 @@ function formatTimeAgo(dateString) {
     return `${years} yil oldin`
 }
 
+const FILTER_STORAGE_KEY = "finjob-job-filters"
+
+const PRICE_PRESETS = [
+    { label: "100 000 gacha", min: "", max: "100000" },
+    { label: "100 000 – 500 000", min: "100000", max: "500000" },
+    { label: "500 000 – 1 mln", min: "500000", max: "1000000" },
+    { label: "1 mln dan ortiq", min: "1000000", max: "" }
+]
+
+const SORT_OPTIONS = [
+    { value: "match", label: "Menga mosligi" },
+    { value: "newest", label: "Eng yangilari" },
+    { value: "oldest", label: "Eng eskilari" },
+    { value: "price_desc", label: "Narx: qimmatdan arzonga" },
+    { value: "price_asc", label: "Narx: arzondan qimmatga" },
+    { value: "deadline", label: "Muddati yaqinlari" },
+    { value: "competition", label: "Kam taklif berilganlar" }
+]
+
+const TIME_LABELS = { today: "Bugun qo‘shilgan", three_days: "Oxirgi 3 kun", week: "Oxirgi hafta", month: "Oxirgi oy" }
+const DEADLINE_LABELS = { three_days: "3 kunda tugaydi", week: "7 kunda tugaydi", none: "Muddatsiz" }
+const OWNER_LABELS = { others: "Boshqalarning e’lonlari", mine: "Mening e’lonlarim", working: "Men bajarayotganlar" }
+const PROPOSAL_LABELS = { none: "Taklifsiz", few: "5 tadan kam taklif" }
+
+function loadSavedFilters() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(FILTER_STORAGE_KEY) || "{}")
+        return saved && typeof saved === "object" ? saved : {}
+    } catch {
+        return {}
+    }
+}
+
+function createdTime(job) {
+    const time = new Date(String(job.created_at || "").replace(" ", "T")).getTime()
+    return Number.isNaN(time) ? 0 : time
+}
+
+function formatAmount(value) {
+    return Number(value).toLocaleString("uz-UZ")
+}
+
 export default function Jobs() {
+    const [savedFilters] = useState(loadSavedFilters)
     const [jobs, setJobs] = useState([])
     const [services, setServices] = useState([])
     const [search, setSearch] = useState("")
     const [serviceSearch, setServiceSearch] = useState("")
-    const [selectedServices, setSelectedServices] = useState([])
+    const [selectedServices, setSelectedServices] = useState(() => Array.isArray(savedFilters.selectedServices) ? savedFilters.selectedServices.map(String) : [])
     const [favoriteJobIds, setFavoriteJobIds] = useState([])
-    const [savedOnly, setSavedOnly] = useState(false)
+    const [savedOnly, setSavedOnly] = useState(savedFilters.savedOnly === true)
     const [showServiceMenu, setShowServiceMenu] = useState(false)
     const [showFilters, setShowFilters] = useState(false)
-    const [minPrice, setMinPrice] = useState("")
-    const [maxPrice, setMaxPrice] = useState("")
-    const [timeFilter, setTimeFilter] = useState("all")
-    const [deadlineFilter, setDeadlineFilter] = useState("all")
-    const [sortBy, setSortBy] = useState("match")
-    const [locationFilter, setLocationFilter] = useState("")
+    const [minPrice, setMinPrice] = useState(String(savedFilters.minPrice ?? ""))
+    const [maxPrice, setMaxPrice] = useState(String(savedFilters.maxPrice ?? ""))
+    const [timeFilter, setTimeFilter] = useState(TIME_LABELS[savedFilters.timeFilter] ? savedFilters.timeFilter : "all")
+    const [deadlineFilter, setDeadlineFilter] = useState(DEADLINE_LABELS[savedFilters.deadlineFilter] ? savedFilters.deadlineFilter : "all")
+    const [sortBy, setSortBy] = useState(SORT_OPTIONS.some((option) => option.value === savedFilters.sortBy) ? savedFilters.sortBy : "match")
+    const [locationFilter, setLocationFilter] = useState(String(savedFilters.locationFilter ?? ""))
+    const [ownerFilter, setOwnerFilter] = useState(OWNER_LABELS[savedFilters.ownerFilter] ? savedFilters.ownerFilter : "all")
+    const [proposalFilter, setProposalFilter] = useState(PROPOSAL_LABELS[savedFilters.proposalFilter] ? savedFilters.proposalFilter : "all")
+    const [photosOnly, setPhotosOnly] = useState(savedFilters.photosOnly === true)
     const [profileSkills, setProfileSkills] = useState([])
     const [notice, setNotice] = useState("")
     const [noticeType, setNoticeType] = useState("ok")
@@ -165,19 +211,31 @@ export default function Jobs() {
     }, [availableServices, serviceSearch, selectedServices])
 
     const now = useNow(60000)
+    const userId = user?.id != null ? String(user.id) : ""
+
+    const availableLocations = useMemo(() => {
+        const seen = new Map()
+        jobs.forEach((job) => {
+            const location = String(job.location || "").trim()
+            if (location && !seen.has(location.toLowerCase())) seen.set(location.toLowerCase(), location)
+        })
+        return [...seen.values()].sort((a, b) => a.localeCompare(b, "uz"))
+    }, [jobs])
+
     const filtered = useMemo(() => {
-        const query = search.trim().toLowerCase()
+        // Every word must appear somewhere (title, description, location or service), in any order.
+        const queryWords = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
         const locationQuery = locationFilter.trim().toLowerCase()
         const min = minPrice === "" ? null : Number(minPrice)
         const max = maxPrice === "" ? null : Number(maxPrice)
         const timeLimits = { today: 1, three_days: 3, week: 7, month: 30 }
 
         return jobs.filter((job) => {
-            const text = `${job.title || ""} ${job.description || ""} ${job.location || ""}`.toLowerCase()
             const jobServices = String(job.service_name || serviceMap[String(job.service_id)] || "")
                 .split(",")
                 .map((name) => name.trim())
                 .filter(Boolean)
+            const text = `${job.title || ""} ${job.description || ""} ${job.location || ""} ${jobServices.join(" ")}`.toLowerCase()
 
             const price = Number(job.price)
             const priceMatches = (min === null || (!Number.isNaN(price) && price >= min)) && (max === null || (!Number.isNaN(price) && price <= max))
@@ -185,7 +243,7 @@ export default function Jobs() {
             const days = timeLimits[timeFilter]
             const created = new Date(String(job.created_at || "").replace(" ", "T")).getTime()
             const timeMatches = !days || (!Number.isNaN(created) && created <= now && now - created <= days * 24 * 60 * 60 * 1000)
-            const textMatches = !query || text.includes(query)
+            const textMatches = queryWords.every((word) => text.includes(word))
             const serviceMatches = !selectedServices.length || selectedServices.some((service) => jobServices.includes(service))
             const savedMatches = !savedOnly || favoriteJobIds.includes(Number(job.id))
             const daysLeft = daysUntil(job.deadline)
@@ -195,9 +253,23 @@ export default function Jobs() {
                 (deadlineFilter === "three_days" && daysLeft !== null && daysLeft >= 0 && daysLeft <= 3) ||
                 (deadlineFilter === "week" && daysLeft !== null && daysLeft >= 0 && daysLeft <= 7)
 
-            return textMatches && serviceMatches && priceMatches && timeMatches && locationMatches && savedMatches && deadlineMatches
+            const isMine = userId !== "" && String(job.user_id) === userId
+            const isWorking = userId !== "" && String(job.worker_id) === userId
+            const ownerMatches =
+                ownerFilter === "all" ||
+                (ownerFilter === "mine" && isMine) ||
+                (ownerFilter === "working" && isWorking) ||
+                (ownerFilter === "others" && !isMine && !isWorking)
+            const proposals = Number(job.proposal_count || 0)
+            const proposalMatches =
+                proposalFilter === "all" ||
+                (proposalFilter === "none" && proposals === 0) ||
+                (proposalFilter === "few" && proposals < 5)
+            const photoMatches = !photosOnly || Number(job.image_count || 0) > 0
+
+            return textMatches && serviceMatches && priceMatches && timeMatches && locationMatches && savedMatches && deadlineMatches && ownerMatches && proposalMatches && photoMatches
         })
-    }, [jobs, search, selectedServices, serviceMap, minPrice, maxPrice, timeFilter, locationFilter, savedOnly, favoriteJobIds, deadlineFilter, now])
+    }, [jobs, search, selectedServices, serviceMap, minPrice, maxPrice, timeFilter, locationFilter, savedOnly, favoriteJobIds, deadlineFilter, ownerFilter, proposalFilter, photosOnly, userId, now])
 
     const recommendationData = useMemo(() => {
         const normalizedSkills = profileSkills.map((skill) => skill.toLowerCase().trim()).filter(Boolean)
@@ -223,8 +295,20 @@ export default function Jobs() {
             })
             return { job, score, matchedSkills }
         })
-        scored.sort((a, b) => b.score - a.score || new Date(String(b.job.created_at || "").replace(" ", "T")).getTime() - new Date(String(a.job.created_at || "").replace(" ", "T")).getTime())
+        const newestFirst = (a, b) => createdTime(b.job) - createdTime(a.job)
+        scored.sort((a, b) => b.score - a.score || newestFirst(a, b))
         const recommended = scored.filter((item) => item.score > 0).slice(0, 6)
+        // Jobs without a usable price sort last in both price directions.
+        const priceOf = (item) => {
+            const price = Number(item.job.price)
+            return item.job.price == null || Number.isNaN(price) ? null : price
+        }
+        const byPrice = (direction) => (a, b) => {
+            const pa = priceOf(a)
+            const pb = priceOf(b)
+            if (pa === null || pb === null) return (pa === null) - (pb === null)
+            return direction * (pa - pb) || newestFirst(a, b)
+        }
         if (sortBy === "deadline") {
             // Nearest upcoming deadline first; jobs without a deadline (or already expired) go last.
             const rank = (item) => {
@@ -232,12 +316,33 @@ export default function Jobs() {
                 return days === null || days < 0 ? Number.POSITIVE_INFINITY : days
             }
             scored.sort((a, b) => rank(a) - rank(b))
+        } else if (sortBy === "newest") {
+            scored.sort(newestFirst)
+        } else if (sortBy === "oldest") {
+            scored.sort((a, b) => newestFirst(b, a))
+        } else if (sortBy === "price_desc") {
+            scored.sort(byPrice(-1))
+        } else if (sortBy === "price_asc") {
+            scored.sort(byPrice(1))
+        } else if (sortBy === "competition") {
+            scored.sort((a, b) => Number(a.job.proposal_count || 0) - Number(b.job.proposal_count || 0) || newestFirst(a, b))
         }
         return { recommended, ranked: scored }
     }, [filtered, profileSkills, serviceMap, sortBy])
 
+    // Remember the chosen filters between visits.
+    useEffect(() => {
+        try {
+            localStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify({
+                selectedServices, savedOnly, minPrice, maxPrice, timeFilter, deadlineFilter, sortBy, locationFilter, ownerFilter, proposalFilter, photosOnly
+            }))
+        } catch {
+            // Storage can be unavailable (private mode); filters then just reset on reload.
+        }
+    }, [selectedServices, savedOnly, minPrice, maxPrice, timeFilter, deadlineFilter, sortBy, locationFilter, ownerFilter, proposalFilter, photosOnly])
+
     // Changing any filter goes back to page 1 (adjusting state during render, as React recommends).
-    const filterKey = JSON.stringify([search, selectedServices, minPrice, maxPrice, timeFilter, locationFilter, savedOnly, pageSize, deadlineFilter, sortBy])
+    const filterKey = JSON.stringify([search, selectedServices, minPrice, maxPrice, timeFilter, locationFilter, savedOnly, pageSize, deadlineFilter, sortBy, ownerFilter, proposalFilter, photosOnly])
     const [pageFilterKey, setPageFilterKey] = useState(filterKey)
     if (pageFilterKey !== filterKey) {
         setPageFilterKey(filterKey)
@@ -352,8 +457,16 @@ export default function Jobs() {
         setSortBy("match")
         setLocationFilter("")
         setSavedOnly(false)
+        setOwnerFilter("all")
+        setProposalFilter("all")
+        setPhotosOnly(false)
         setShowServiceMenu(false)
         setShowFilters(false)
+    }
+
+    const setPriceRange = (min, max) => {
+        setMinPrice(min)
+        setMaxPrice(max)
     }
 
     const clearServiceFilters = () => {
@@ -362,17 +475,38 @@ export default function Jobs() {
         setShowServiceMenu(false)
     }
 
-    const activeFilterCount =
-        selectedServices.length +
-        (minPrice !== "" ? 1 : 0) +
-        (maxPrice !== "" ? 1 : 0) +
-        (timeFilter !== "all" ? 1 : 0) +
-        (deadlineFilter !== "all" ? 1 : 0) +
-        (sortBy !== "match" ? 1 : 0) +
-        (locationFilter.trim() ? 1 : 0) +
-        (savedOnly ? 1 : 0)
+    // One removable chip per active filter (sorting is not a filter, so it is not listed).
+    const activeFilters = [
+        ...selectedServices.map((service) => ({ key: `service-${service}`, label: service, clear: () => removeServiceFilter(service) })),
+        (minPrice !== "" || maxPrice !== "") && {
+            key: "price",
+            label: minPrice !== "" && maxPrice !== ""
+                ? `${formatAmount(minPrice)} – ${formatAmount(maxPrice)}`
+                : minPrice !== "" ? `${formatAmount(minPrice)} dan` : `${formatAmount(maxPrice)} gacha`,
+            clear: () => setPriceRange("", "")
+        },
+        locationFilter.trim() && { key: "location", label: `📍 ${locationFilter.trim()}`, clear: () => setLocationFilter("") },
+        timeFilter !== "all" && { key: "time", label: TIME_LABELS[timeFilter], clear: () => setTimeFilter("all") },
+        deadlineFilter !== "all" && { key: "deadline", label: DEADLINE_LABELS[deadlineFilter], clear: () => setDeadlineFilter("all") },
+        ownerFilter !== "all" && { key: "owner", label: OWNER_LABELS[ownerFilter], clear: () => setOwnerFilter("all") },
+        proposalFilter !== "all" && { key: "proposals", label: PROPOSAL_LABELS[proposalFilter], clear: () => setProposalFilter("all") },
+        photosOnly && { key: "photos", label: "Rasmli", clear: () => setPhotosOnly(false) },
+        savedOnly && { key: "saved", label: "★ Saqlanganlar", clear: () => setSavedOnly(false) }
+    ].filter(Boolean)
 
-    const hasSearchOrFilters = Boolean(search.trim() || serviceSearch.trim() || activeFilterCount)
+    const activeFilterCount = activeFilters.length
+
+    const hasSearchOrFilters = Boolean(search.trim() || serviceSearch.trim() || activeFilterCount || sortBy !== "match")
+
+    // Always-visible one-click toggles for the most common filters.
+    const quickFilters = [
+        { key: "saved", label: "★ Saqlanganlar", active: savedOnly, toggle: () => setSavedOnly(!savedOnly) },
+        { key: "today", label: "Bugun qo‘shilgan", active: timeFilter === "today", toggle: () => setTimeFilter(timeFilter === "today" ? "all" : "today") },
+        { key: "urgent", label: "3 kunda tugaydi", active: deadlineFilter === "three_days", toggle: () => setDeadlineFilter(deadlineFilter === "three_days" ? "all" : "three_days") },
+        { key: "noproposals", label: "Taklifsiz", active: proposalFilter === "none", toggle: () => setProposalFilter(proposalFilter === "none" ? "all" : "none") },
+        { key: "photos", label: "Rasmli", active: photosOnly, toggle: () => setPhotosOnly(!photosOnly) },
+        { key: "mine", label: "Mening e’lonlarim", active: ownerFilter === "mine", toggle: () => setOwnerFilter(ownerFilter === "mine" ? "all" : "mine") }
+    ]
     
     const toggleFavoriteJob = async (jobId) => {
         const id = Number(jobId)
@@ -690,16 +824,51 @@ export default function Jobs() {
                             {showFilters && (
                                 <div className="jobs-filter-panel">
                                     <div className="jobs-filter-title">Ishlarni filtrlash</div>
+                                    <div className="jobs-filter-section">
+                                        <span className="jobs-filter-label">Narx oralig‘i</span>
+                                        <div className="jobs-price-presets">
+                                            {PRICE_PRESETS.map((preset) => {
+                                                const active = minPrice === preset.min && maxPrice === preset.max
+                                                return (
+                                                    <button
+                                                        type="button"
+                                                        key={preset.label}
+                                                        className={`jobs-preset ${active ? "active" : ""}`}
+                                                        aria-pressed={active}
+                                                        onClick={() => active ? setPriceRange("", "") : setPriceRange(preset.min, preset.max)}
+                                                    >
+                                                        {preset.label}
+                                                    </button>
+                                                )
+                                            })}
+                                        </div>
+                                    </div>
                                     <div className="jobs-filter-grid">
-                                        <label><span>Minimal narx</span><input className="input" type="number" min="0" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} /></label>
-                                        <label><span>Maksimal narx</span><input className="input" type="number" min="0" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} /></label>
-                                        <label><span>Joylashuv</span><input className="input" placeholder="Masalan: Toshkent" value={locationFilter} onChange={(e) => setLocationFilter(e.target.value)} /></label>
+                                        <label><span>Minimal narx</span><input className="input" type="number" min="0" placeholder="0" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} /></label>
+                                        <label><span>Maksimal narx</span><input className="input" type="number" min="0" placeholder="Cheklovsiz" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} /></label>
                                         <label style={{ gridColumn: "1 / -1" }}>
-                                            <span>Saqlangan ishlar</span>
-                                            <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
-                                                <input type="checkbox" checked={savedOnly} onChange={(e) => setSavedOnly(e.target.checked)} />
-                                                <span>Faqat ★ bilan saqlangan ishlarni ko‘rsatish</span>
-                                            </label>
+                                            <span>Joylashuv</span>
+                                            <input className="input" list="jobs-location-options" placeholder="Masalan: Toshkent" value={locationFilter} onChange={(e) => setLocationFilter(e.target.value)} />
+                                            <datalist id="jobs-location-options">
+                                                {availableLocations.map((location) => <option key={location} value={location} />)}
+                                            </datalist>
+                                        </label>
+                                        <label>
+                                            <span>E’lon egasi</span>
+                                            <select className="input" value={ownerFilter} onChange={(e) => setOwnerFilter(e.target.value)}>
+                                                <option value="all">Barchasi</option>
+                                                <option value="others">Boshqalarning e’lonlari</option>
+                                                <option value="mine">Mening e’lonlarim</option>
+                                                <option value="working">Men bajarayotganlar</option>
+                                            </select>
+                                        </label>
+                                        <label>
+                                            <span>Takliflar soni</span>
+                                            <select className="input" value={proposalFilter} onChange={(e) => setProposalFilter(e.target.value)}>
+                                                <option value="all">Farqi yo‘q</option>
+                                                <option value="none">Hali taklif yo‘q</option>
+                                                <option value="few">5 tadan kam</option>
+                                            </select>
                                         </label>
                                         <label>
                                             <span>Vaqt</span>
@@ -720,15 +889,19 @@ export default function Jobs() {
                                                 <option value="none">Muddatsiz</option>
                                             </select>
                                         </label>
-                                        <label>
-                                            <span>Saralash</span>
-                                            <select className="input" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
-                                                <option value="match">Menga mosligi bo‘yicha</option>
-                                                <option value="deadline">Muddati yaqinlari birinchi</option>
-                                            </select>
+                                        <label className="jobs-filter-check">
+                                            <input type="checkbox" checked={photosOnly} onChange={(e) => setPhotosOnly(e.target.checked)} />
+                                            <span>Faqat rasmli e’lonlar</span>
+                                        </label>
+                                        <label className="jobs-filter-check">
+                                            <input type="checkbox" checked={savedOnly} onChange={(e) => setSavedOnly(e.target.checked)} />
+                                            <span>Faqat ★ saqlanganlar</span>
                                         </label>
                                     </div>
-                                    <button className="btn btn-secondary" type="button" onClick={clearAllFilters}>Filtrlarni tozalash</button>
+                                    <div className="jobs-filter-actions">
+                                        <button className="btn btn-secondary" type="button" onClick={clearAllFilters}>Tozalash</button>
+                                        <button className="btn btn-primary" type="button" onClick={() => setShowFilters(false)}>{filtered.length} ta ishni ko‘rsatish</button>
+                                    </div>
                                 </div>
                             )}
                         </div>
@@ -736,10 +909,33 @@ export default function Jobs() {
                         <button className="btn btn-primary" onClick={() => navigate("/create")}>Ish yaratish</button>
                     </div>
                 </div>
+                <div className="jobs-quick-filters" role="group" aria-label="Tezkor filtrlar">
+                    {quickFilters.map((item) => (
+                        <button
+                            type="button"
+                            key={item.key}
+                            className={`jobs-quick-chip ${item.active ? "active" : ""}`}
+                            aria-pressed={item.active}
+                            onClick={item.toggle}
+                        >
+                            {item.label}
+                        </button>
+                    ))}
+                </div>
                 <div className="jobs-filter-note">
-                    <span><strong>{filtered.length}</strong> ta ish ko‘rsatilmoqda</span>
-                    {activeFilterCount > 0 && <span className="jobs-active-filter-label">{activeFilterCount} ta filtr faol</span>}
-                    {hasSearchOrFilters && <button type="button" className="jobs-clear-inline" onClick={clearAllFilters}>Hammasini tozalash</button>}
+                    <span><strong>{filtered.length}</strong> / {jobs.length} ta ish</span>
+                    {activeFilters.map((item) => (
+                        <button type="button" key={item.key} className="jobs-active-chip" onClick={item.clear} aria-label={`${item.label} filtrini olib tashlash`}>
+                            {item.label} <span aria-hidden="true">×</span>
+                        </button>
+                    ))}
+                    {hasSearchOrFilters && <button type="button" className="jobs-clear-inline" onClick={() => { clearAllFilters(); setSearch("") }}>Hammasini tozalash</button>}
+                    <label className="jobs-sort">
+                        <span>Saralash:</span>
+                        <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+                            {SORT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                        </select>
+                    </label>
                 </div>
                 {notice && <div className={`notice ${noticeType === "ok" ? "ok" : "warn"}`} style={{ marginTop: 14 }}>{notice}</div>}
             </div>
