@@ -4,6 +4,7 @@ The application lives in focused modules:
   database.py          SQLite wrapper, schema and migrations
   core.py              Flask app, config, rate limits, e-mail, auth, notifications
   job_helpers.py       job validation, images and deadlines
+  reminders.py         deadline reminders and expiry notices
   routes_*.py          HTTP routes grouped by area
   payments.py/payme.py payment routes (registered below)
 
@@ -48,4 +49,7 @@ import routes_profile  # noqa: E402,F401
 
 
 if __name__ == "__main__":
+    from reminders import start_reminder_thread
+
+    start_reminder_thread()
     app.run(debug=False, host="0.0.0.0", port=5000)

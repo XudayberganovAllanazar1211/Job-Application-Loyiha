@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { NavLink, useLocation, useNavigate } from "react-router-dom"
 import { api } from "../api"
 import Icon from "./Icon"
+import { useNow } from "../useNow"
 
 const navItems = [
     ["/", "Bosh sahifa", "home"],
@@ -72,11 +73,12 @@ export default function AppLayout({ title, subtitle, children }) {
         return () => { alive = false }
     }, [token])
 
+    const now = useNow(60000)
     const formatNotificationTime = (dateString) => {
         if (!dateString) return "Vaqt noma'lum"
         const value = new Date(String(dateString).replace(" ", "T"))
         if (Number.isNaN(value.getTime())) return "Vaqt noma'lum"
-        const seconds = Math.max(0, Math.floor((Date.now() - value.getTime()) / 1000))
+        const seconds = Math.max(0, Math.floor((now - value.getTime()) / 1000))
         if (seconds < 60) return "Hozirgina"
         const minutes = Math.floor(seconds / 60)
         if (minutes < 60) return `${minutes} daqiqa oldin`
@@ -109,9 +111,12 @@ export default function AppLayout({ title, subtitle, children }) {
         return () => { alive = false }
     }, [token])
 
-    useEffect(() => {
+    // Close the mobile menu whenever the page changes (adjusting state during render).
+    const [menuPath, setMenuPath] = useState(location.pathname)
+    if (menuPath !== location.pathname) {
+        setMenuPath(location.pathname)
         setShowMobileMenu(false)
-    }, [location.pathname])
+    }
 
     useEffect(() => {
         if (!showNotifications) return
@@ -131,13 +136,27 @@ export default function AppLayout({ title, subtitle, children }) {
         }
     }, [showNotifications])
 
-    const openNotifications = async () => {
+    // Opening the panel no longer marks everything as read; each notification is
+    // marked when it is opened, or all at once with "Hammasini o‘qildi".
+    const openNotifications = () => {
         setShowNotifications((value) => !value)
-        if (unreadNotifications > 0) {
-            setUnreadNotifications(0)
-            await api("/notifications/read", { method: "POST", token })
-            setNotifications((items) => items.map((item) => ({ ...item, is_read: 1 })))
+    }
+
+    const openNotification = async (item) => {
+        setShowNotifications(false)
+        if (!item.is_read) {
+            setNotifications((items) => items.map((entry) => (entry.id === item.id ? { ...entry, is_read: 1 } : entry)))
+            setUnreadNotifications((count) => Math.max(0, count - 1))
+            const result = await api(`/notifications/${item.id}/read`, { method: "POST", token })
+            if (result?.ok && Number.isFinite(Number(result.unread))) setUnreadNotifications(Number(result.unread))
         }
+        if (item.link) navigate(item.link)
+    }
+
+    const markAllNotificationsRead = async () => {
+        setUnreadNotifications(0)
+        setNotifications((items) => items.map((item) => ({ ...item, is_read: 1 })))
+        await api("/notifications/read", { method: "POST", token })
     }
 
     const logout = () => {
@@ -274,11 +293,19 @@ export default function AppLayout({ title, subtitle, children }) {
                             </button>
                             {showNotifications && (
                                 <div className="notification-panel">
-                                    <div className="notification-head"><div><strong>Bildirishnomalar</strong><span>{unreadNotifications > 0 ? `${unreadNotifications} ta yangi` : "Hammasi ko‘rilgan"}</span></div><button aria-label="Yopish" onClick={() => setShowNotifications(false)}>×</button></div>
+                                    <div className="notification-head">
+                                        <div><strong>Bildirishnomalar</strong><span>{unreadNotifications > 0 ? `${unreadNotifications} ta yangi` : "Hammasi ko‘rilgan"}</span></div>
+                                        <div className="notification-head-actions">
+                                            {unreadNotifications > 0 && (
+                                                <button type="button" className="notification-mark-all" onClick={markAllNotificationsRead}>Hammasini o‘qildi</button>
+                                            )}
+                                            <button type="button" aria-label="Yopish" onClick={() => setShowNotifications(false)}>×</button>
+                                        </div>
+                                    </div>
                                     <div className="notification-list">
-                                        {notifications.length ? notifications.slice(0, 8).map((item) => (
-                                            <button key={item.id} className={item.is_read ? "notification-item" : "notification-item unread"} onClick={() => { setShowNotifications(false); if (item.link) navigate(item.link) }}>
-                                                <strong>{item.title}</strong><span>{item.message}</span><small>{formatNotificationTime(item.created_at)}</small>
+                                        {notifications.length ? notifications.slice(0, 20).map((item) => (
+                                            <button key={item.id} type="button" className={item.is_read ? "notification-item" : "notification-item unread"} onClick={() => openNotification(item)}>
+                                                <strong>{!item.is_read && <span className="notification-dot" aria-label="O‘qilmagan" />}{item.title}</strong><span>{item.message}</span><small>{formatNotificationTime(item.created_at)}</small>
                                             </button>
                                         )) : <div className="notification-empty">Hozircha yangi bildirishnoma yo‘q.</div>}
                                     </div>

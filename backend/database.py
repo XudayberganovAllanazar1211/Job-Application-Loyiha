@@ -373,6 +373,15 @@ class DB:
             except Exception:
                 pass
 
+        # The deadline value a reminder / expiry notice was last sent for, so each is sent once
+        # per deadline (extending the deadline allows a fresh reminder).
+        for column in ("deadline_reminder_for", "deadline_expired_notice_for"):
+            if column not in existing_job_cols:
+                try:
+                    cursor.execute(f"ALTER TABLE jobs ADD COLUMN {column} TEXT")
+                except Exception:
+                    pass
+
         # Active ish hech qachon biriktirilgan bajaruvchiga ega bo‘lmasligi kerak.
         # Eski bazadagi active + worker_id holatini avtomatik tiklaymiz.
         try:

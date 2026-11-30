@@ -14,10 +14,12 @@ from core import (
     auth,
     create_notification,
 )
+from reminders import maybe_run_deadline_sweep
 
 @app.route("/notifications")
 @auth
 def get_notifications():
+    maybe_run_deadline_sweep()
     items = db.q(
         """SELECT id,type,title,message,link,is_read,created_at
            FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 50""",
@@ -32,6 +34,21 @@ def get_notifications():
 def read_notifications():
     db.q("UPDATE notifications SET is_read=1 WHERE user_id=?", (request.uid,)).close()
     return jsonify({"msg":"ok"})
+
+
+@app.route("/notifications/<int:notification_id>/read", methods=["POST"])
+@auth
+def read_notification(notification_id):
+    result = db.q(
+        "UPDATE notifications SET is_read=1 WHERE id=? AND user_id=?",
+        (notification_id, request.uid),
+    )
+    updated = result.rowcount
+    result.close()
+    if updated != 1:
+        return jsonify({"msg": "Bildirishnoma topilmadi"}), 404
+    unread = db.q("SELECT COUNT(*) FROM notifications WHERE user_id=? AND is_read=0", (request.uid,)).fetchone()[0]
+    return jsonify({"msg": "ok", "unread": unread})
 
 
 @app.route("/report", methods=["POST"])

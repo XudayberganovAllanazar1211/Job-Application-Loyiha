@@ -955,8 +955,11 @@ class JobPlatformTestCase(unittest.TestCase):
             buffer.seek(0)
             return buffer
 
+        def bare(url):
+            return url.split("?", 1)[0]
+
         def stored_path(url):
-            return os.path.join(main.JOB_UPLOAD_DIR, url.rsplit("/", 1)[-1])
+            return os.path.join(main.JOB_UPLOAD_DIR, bare(url).rsplit("/", 1)[-1])
 
         owner = main.db.q(
             "SELECT id, role, COALESCE(token_version,0) FROM users WHERE username=?", ("tester_creator",)
@@ -1019,17 +1022,26 @@ class JobPlatformTestCase(unittest.TestCase):
 
         # List and detail expose images; detail also exposes services for the edit form.
         listed = next(job for job in self.client.get("/jobs", headers=worker_headers).get_json() if job["id"] == job_id)
-        self.assertEqual(listed["image_url"], body["images"][0])
+        self.assertEqual(bare(listed["image_url"]), bare(body["images"][0]))
         self.assertEqual(listed["image_count"], 2)
-        self.assertEqual(listed["images"], body["images"])
+        self.assertEqual([bare(u) for u in listed["images"]], [bare(u) for u in body["images"]])
         detail = self.client.get(f"/jobs/{job_id}", headers=owner_headers).get_json()
         self.assertEqual(detail["status"], "active")
-        self.assertEqual(detail["images"], body["images"])
+        self.assertEqual([bare(u) for u in detail["images"]], [bare(u) for u in body["images"]])
         self.assertEqual(detail["service_ids"], [service_id])
         served = self.client.get(body["images"][0])
         self.assertEqual(served.status_code, 200)
         self.assertEqual(served.mimetype, "image/webp")
         served.close()
+        # Job images are private: unsigned, tampered and expired links are refused.
+        self.assertEqual(self.client.get(bare(body["images"][0])).status_code, 403)
+        self.assertEqual(self.client.get(body["images"][0][:-4] + "0000").status_code, 403)
+        expired_exp = 1000
+        import job_helpers
+        expired_sig = job_helpers._job_image_signature(bare(body["images"][0]), expired_exp)
+        self.assertEqual(
+            self.client.get(f"{bare(body['images'][0])}?exp={expired_exp}&sig={expired_sig}").status_code, 403
+        )
 
         # Owner edit: change fields, drop the first image, keep the second, add a new one.
         first, second = body["images"]
@@ -1046,7 +1058,7 @@ class JobPlatformTestCase(unittest.TestCase):
         self.assertEqual(edited.status_code, 200)
         edited_images = edited.get_json()["images"]
         self.assertEqual(len(edited_images), 2)
-        self.assertEqual(edited_images[0], second)
+        self.assertEqual(bare(edited_images[0]), bare(second))
         self.assertFalse(os.path.exists(stored_path(first)))
         detail = self.client.get(f"/jobs/{job_id}", headers=owner_headers).get_json()
         self.assertEqual(detail["title"], "Yangilangan ish")
@@ -1056,7 +1068,7 @@ class JobPlatformTestCase(unittest.TestCase):
         # A JSON edit without keep_images leaves the images alone.
         json_edit = self.client.patch(f"/job/{job_id}", headers=owner_headers, json=dict(payload, title="JSON edit"))
         self.assertEqual(json_edit.status_code, 200)
-        self.assertEqual(json_edit.get_json()["images"], edited_images)
+        self.assertEqual([bare(u) for u in json_edit.get_json()["images"]], [bare(u) for u in edited_images])
 
         # Too many images in total on edit.
         over_limit = self.client.patch(
@@ -1251,6 +1263,78 @@ class JobPlatformTestCase(unittest.TestCase):
 
         for created in main.db.q("SELECT id FROM jobs WHERE title LIKE 'Muddatli ish%'").fetchall():
             self.assertEqual(self.client.delete(f"/admin/job/{created[0]}", headers=owner).status_code, 200)
+
+    def test_10i_notification_read_and_deadline_reminders(self):
+        import datetime as dt
+        import reminders
+
+        def user_headers(username):
+            row = main.db.q(
+                "SELECT id, role, COALESCE(token_version,0) FROM users WHERE username=?", (username,)
+            ).fetchone()
+            return row[0], {"Authorization": f"Bearer {main.token(row[0], row[1] or 'user', row[2])}"}
+
+        owner_id, owner = user_headers("tester_creator")
+        worker_id, worker = user_headers("tester_worker")
+
+        # Marking a single notification as read leaves the others unread.
+        main.create_notification(worker_id, "test", "Birinchi", "1", "")
+        main.create_notification(worker_id, "test", "Ikkinchi", "2", "")
+        listed = self.client.get("/notifications", headers=worker).get_json()
+        unread_before = listed["unread"]
+        first_id = next(item["id"] for item in listed["items"] if item["title"] == "Birinchi")
+        marked = self.client.post(f"/notifications/{first_id}/read", headers=worker)
+        self.assertEqual(marked.status_code, 200)
+        self.assertEqual(marked.get_json()["unread"], unread_before - 1)
+        items = {item["title"]: item for item in self.client.get("/notifications", headers=worker).get_json()["items"]}
+        self.assertEqual(items["Birinchi"]["is_read"], 1)
+        self.assertEqual(items["Ikkinchi"]["is_read"], 0)
+        # Someone else's notification cannot be marked.
+        self.assertEqual(self.client.post(f"/notifications/{items['Ikkinchi']['id']}/read", headers=owner).status_code, 404)
+
+        # Deadline reminder: due tomorrow, one pending proposal.
+        today = dt.date.today()
+        tomorrow = today + dt.timedelta(days=1)
+        service_id = main.db.q("SELECT id FROM services ORDER BY id LIMIT 1").fetchone()[0]
+        job_id = self.client.post("/job", headers=owner, json={
+            "title": "Eslatma testi", "description": "d", "location": "Termiz", "price": 100000,
+            "service_ids": [service_id], "deadline": tomorrow.isoformat(),
+        }).get_json()["id"]
+        self.assertEqual(self.client.post(f"/jobs/{job_id}/proposals", headers=worker,
+                                          json={"price": 90000, "deadline": "1 kun"}).status_code, 201)
+        link = f"/jobs?job={job_id}"
+
+        def sent(user_id, kind):
+            return main.db.q(
+                "SELECT message FROM notifications WHERE user_id=? AND type=? AND link=?", (user_id, kind, link)
+            ).fetchall()
+
+        reminders.run_deadline_sweep(today=today)
+        reminders.run_deadline_sweep(today=today)  # running again must not duplicate
+        owner_reminders = sent(owner_id, "deadline_reminder")
+        self.assertEqual(len(owner_reminders), 1)
+        self.assertIn("ertaga", owner_reminders[0][0])
+        self.assertIn("1 ta taklif", owner_reminders[0][0])
+
+        # After the deadline: owner and waiting bidder are told once.
+        day_after = tomorrow + dt.timedelta(days=1)
+        reminders.run_deadline_sweep(today=day_after)
+        reminders.run_deadline_sweep(today=day_after)
+        self.assertEqual(len(sent(owner_id, "deadline_expired")), 1)
+        self.assertEqual(len(sent(worker_id, "deadline_expired")), 1)
+
+        # Extending the deadline allows a fresh reminder for the new date.
+        new_deadline = today + dt.timedelta(days=5)
+        main.db.q("UPDATE jobs SET deadline=? WHERE id=?", (new_deadline.isoformat(), job_id)).close()
+        reminders.run_deadline_sweep(today=new_deadline - dt.timedelta(days=1))
+        self.assertEqual(len(sent(owner_id, "deadline_reminder")), 2)
+
+        # Jobs without a deadline or already taken are ignored.
+        before = main.db.q("SELECT COUNT(*) FROM notifications").fetchone()[0]
+        reminders.run_deadline_sweep(today=new_deadline - dt.timedelta(days=1))
+        self.assertEqual(main.db.q("SELECT COUNT(*) FROM notifications").fetchone()[0], before)
+
+        self.assertEqual(self.client.delete(f"/admin/job/{job_id}", headers=owner).status_code, 200)
 
     def test_10d_chat_v2_flow(self):
         owner_login = self.client.post(

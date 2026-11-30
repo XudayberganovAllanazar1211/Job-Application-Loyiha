@@ -278,6 +278,7 @@ def auth(f):
                     request.path == "/appeals"
                     or request.path == "/notifications"
                     or request.path == "/notifications/read"
+                    or (request.path.startswith("/notifications/") and request.path.endswith("/read"))
                     or (request.path == "/profile" and request.method == "GET")
                     or request.path == "/logout"
                 )

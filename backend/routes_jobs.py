@@ -34,7 +34,11 @@ from job_helpers import (
     _store_job_images,
     _today_iso,
     _validate_job_fields,
+    job_image_link_is_valid,
+    sign_job_image_url,
+    strip_job_image_signature,
 )
+from reminders import maybe_run_deadline_sweep
 
 # -------- SERVICES (ADMIN AUTHORIZATION REQUIRED) --------
 @app.route("/services")
@@ -93,7 +97,12 @@ def reverse_geocode():
 
 @app.route("/uploads/jobs/<path:filename>")
 def job_image_file(filename):
-    return send_from_directory(JOB_UPLOAD_DIR, filename)
+    # Job images are private: only links signed for users who can see the job work.
+    if not job_image_link_is_valid(f"/uploads/jobs/{filename}", request.args.get("exp"), request.args.get("sig")):
+        return jsonify({"msg": "Rasm havolasi yaroqsiz yoki muddati o‘tgan"}), 403
+    response = send_from_directory(JOB_UPLOAD_DIR, filename)
+    response.headers["Cache-Control"] = "private, max-age=3600"
+    return response
 
 
 @app.route("/job", methods=["POST"])
@@ -147,7 +156,7 @@ def add_job():
     image_urls = _store_job_images(job_id, prepared_images, 0, now_time)
 
     notify_matching_users(job_id, fields["title"], request.uid)
-    return jsonify({"msg": "ok", "id": job_id, "images": image_urls})
+    return jsonify({"msg": "ok", "id": job_id, "images": [sign_job_image_url(url) for url in image_urls]})
 
 
 @app.route("/job/<int:job_id>", methods=["PATCH"])
@@ -187,7 +196,7 @@ def update_job(job_id):
     if not isinstance(keep_images, list):
         return jsonify({"msg": "Rasmlar ro‘yxati noto‘g‘ri yuborildi"}), 400
     kept = []
-    for url in keep_images:
+    for url in (strip_job_image_signature(item) for item in keep_images):
         if url in current_images and url not in kept:
             kept.append(url)
 
@@ -275,7 +284,7 @@ def update_job(job_id):
     return jsonify({
         "msg": "ok",
         "id": job_id,
-        "images": _job_image_urls(job_id),
+        "images": [sign_job_image_url(url) for url in _job_image_urls(job_id)],
         "edited": content_changed,
         "notified_bidders": notified,
     })
@@ -286,6 +295,7 @@ def update_job(job_id):
 def get_jobs():
     block_response=enforce_block("full")
     if block_response: return block_response
+    maybe_run_deadline_sweep()
 
     
     r = db.q(
@@ -371,7 +381,8 @@ def get_jobs():
     ).fetchall():
         images_by_job.setdefault(image_job_id, []).append(image_url)
     for job in jobs:
-        job["images"] = images_by_job.get(job["id"], [])
+        job["images"] = [sign_job_image_url(url) for url in images_by_job.get(job["id"], [])]
+        job["image_url"] = sign_job_image_url(job["image_url"]) if job["image_url"] else job["image_url"]
         job["is_expired"] = job["status"] == "active" and _deadline_passed(job["deadline"])
 
     return jsonify(jobs)
@@ -436,7 +447,7 @@ def get_job_detail(job_id):
         "edited_at": r[21],
         "deadline": r[22],
         "is_expired": r[5] == "active" and _deadline_passed(r[22]),
-        "images": _job_image_urls(r[0]),
+        "images": [sign_job_image_url(url) for url in _job_image_urls(r[0])],
         "service_ids": [
             row[0]
             for row in db.q(

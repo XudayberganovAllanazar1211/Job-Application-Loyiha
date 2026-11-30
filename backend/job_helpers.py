@@ -1,16 +1,19 @@
 """Job helpers shared by job and admin routes: validation, images, deadlines."""
 
 import datetime
+import hashlib
+import hmac
 import io
 import json
 import math
 import os
+import time
 import uuid
 from PIL import Image, ImageOps, UnidentifiedImageError
 from flask import jsonify, request
 
 from database import db
-from core import JOB_UPLOAD_DIR
+from core import JOB_UPLOAD_DIR, app
 
 JOB_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
 MAX_JOB_IMAGES = 5
@@ -59,6 +62,42 @@ def _prepare_job_images(files):
             return None, "Yuklangan fayl haqiqiy rasm emas"
 
     return prepared, None
+
+
+JOB_IMAGE_LINK_HOURS = 12
+
+
+def _job_image_signature(path, expires):
+    key = str(app.config["SECRET_KEY"]).encode()
+    return hmac.new(key, f"{path}|{expires}".encode(), hashlib.sha256).hexdigest()[:40]
+
+
+def sign_job_image_url(url):
+    """Return a time-limited link for a stored job image URL.
+
+    Images are only handed out (signed) to users who can see the job; the file
+    route rejects unsigned, tampered or expired links. The expiry is rounded to
+    the hour so the same link is reused for an hour and browsers can cache it.
+    """
+    path = strip_job_image_signature(url)
+    if not path:
+        return path
+    expires = (int(time.time()) // 3600 + JOB_IMAGE_LINK_HOURS + 1) * 3600
+    return f"{path}?exp={expires}&sig={_job_image_signature(path, expires)}"
+
+
+def strip_job_image_signature(url):
+    return str(url or "").split("?", 1)[0]
+
+
+def job_image_link_is_valid(path, expires, signature):
+    try:
+        expires = int(expires)
+    except (TypeError, ValueError):
+        return False
+    if expires < time.time():
+        return False
+    return hmac.compare_digest(_job_image_signature(path, expires), str(signature or ""))
 
 
 def _job_image_urls(job_id):

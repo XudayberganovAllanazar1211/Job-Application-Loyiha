@@ -2583,3 +2583,11 @@ html[data-theme="dark"] .job-deadline-chip.expired{background:#450a0a;border-col
 .deadline-input-row{display:flex;gap:8px;align-items:center}
 .deadline-input-row .input{flex:1;min-width:0}
 .deadline-hint{font-size:12px}
+
+/* Notifications: unread items are bold with a dot; read ones are muted. */
+.notification-head>.notification-head-actions{display:flex;align-items:center;gap:6px}
+.notification-head .notification-mark-all{width:auto;padding:0 10px;font-size:12px;font-weight:700;color:var(--primary,#2563eb)}
+.notification-item.unread strong{font-weight:800}
+.notification-item:not(.unread) strong{font-weight:600;color:#475569}
+.notification-item .notification-dot{display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:999px;background:var(--primary,#2563eb);vertical-align:middle}
+html[data-theme="dark"] .notification-item:not(.unread) strong{color:#cbd5e1}
