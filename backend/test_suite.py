@@ -4,6 +4,7 @@ import unittest
 from io import BytesIO
 from main import app, DB, pending_verifications
 import main
+import routes_auth  # send_email_code is patched where the registration route uses it
 
 class JobPlatformTestCase(unittest.TestCase):
     @classmethod
@@ -16,15 +17,15 @@ class JobPlatformTestCase(unittest.TestCase):
         DB(cls.test_db_name)
         cls.original_db.db_name = cls.test_db_name
         main.db = cls.original_db
-        cls.original_send_email_code = main.send_email_code
-        main.send_email_code = lambda to_email, code: True
+        cls.original_send_email_code = routes_auth.send_email_code
+        routes_auth.send_email_code = lambda to_email, code: True
         app.config["TESTING"] = True
         cls.client = app.test_client()
 
     @classmethod
     def tearDownClass(cls):
         cls.original_db.db_name = cls.original_db_name
-        main.send_email_code = cls.original_send_email_code
+        routes_auth.send_email_code = cls.original_send_email_code
         if os.path.exists(cls.test_db_name):
             try:
                 os.remove(cls.test_db_name)
@@ -1940,8 +1941,8 @@ class PaymeWalletTopUpTests(unittest.TestCase):
                 os.remove(cls.test_db_name + suffix)
         DB(cls.test_db_name)
         cls.original_db.db_name = cls.test_db_name
-        cls.original_send_email_code = main.send_email_code
-        main.send_email_code = lambda to_email, code: True
+        cls.original_send_email_code = routes_auth.send_email_code
+        routes_auth.send_email_code = lambda to_email, code: True
         app.config["TESTING"] = True
         cls.client = app.test_client()
         cls.make_user("payme_first_admin")
@@ -1950,7 +1951,7 @@ class PaymeWalletTopUpTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.original_db.db_name = cls.original_db_name
-        main.send_email_code = cls.original_send_email_code
+        routes_auth.send_email_code = cls.original_send_email_code
         for suffix in ("", "-wal", "-shm"):
             try:
                 os.remove(cls.test_db_name + suffix)

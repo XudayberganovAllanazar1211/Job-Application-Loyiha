@@ -1,0 +1,968 @@
+"""Services, reverse geocoding, jobs, proposals and the job lifecycle."""
+
+import datetime
+import json
+import math
+import sqlite3
+from flask import jsonify, request, send_from_directory
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request as URLRequest, urlopen
+
+from database import db
+from core import (
+    CHAT_UPLOAD_DIR,
+    JOB_UPLOAD_DIR,
+    _remove_stored_upload,
+    app,
+    auth,
+    create_notification,
+    enforce_block,
+    job_link,
+    notify_matching_users,
+    rows,
+)
+from job_helpers import (
+    MAX_JOB_IMAGES,
+    _deadline_passed,
+    _job_image_urls,
+    _job_service_labels,
+    _parse_deadline,
+    _prepare_job_images,
+    _read_job_request,
+    _save_job_services,
+    _store_job_images,
+    _today_iso,
+    _validate_job_fields,
+)
+
+# -------- SERVICES (ADMIN AUTHORIZATION REQUIRED) --------
+@app.route("/services")
+def get_services():
+    r = db.q("SELECT id,name,parent_id FROM services").fetchall()
+    return jsonify(rows(r, ["id", "name", "parent_id"]))
+
+
+# -------- REVERSE GEOCODING --------
+@app.route("/reverse-geocode")
+@auth
+def reverse_geocode():
+    try:
+        latitude = float(request.args.get("lat", ""))
+        longitude = float(request.args.get("lon", ""))
+    except (TypeError, ValueError):
+        return jsonify({"msg": "Joylashuv koordinatalari noto'g'ri"}), 400
+
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        return jsonify({"msg": "Joylashuv koordinatalari noto'g'ri"}), 400
+
+    query = urlencode({
+        "format": "jsonv2",
+        "lat": latitude,
+        "lon": longitude,
+        "zoom": 18,
+        "addressdetails": 1,
+        "accept-language": "uz,ru,en",
+    })
+    geocoder_url = f"https://nominatim.openstreetmap.org/reverse?{query}"
+
+    try:
+        geocoder_request = URLRequest(
+            geocoder_url,
+            headers={
+                "User-Agent": "FinJob/1.0 (+https://github.com/XudayberganovAllanazar1211/Job-Application-Loyiha)",
+                "Accept": "application/json",
+            },
+        )
+        with urlopen(geocoder_request, timeout=6) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except (HTTPError, URLError, TimeoutError, ValueError):
+        return jsonify({"msg": "Joylashuv manzilini aniqlab bo'lmadi"}), 502
+
+    location = str(data.get("display_name", "")).strip()
+    if not location:
+        return jsonify({"msg": "Bu joy uchun manzil topilmadi"}), 404
+
+    return jsonify({
+        "msg": "ok",
+        "location": location,
+        "latitude": latitude,
+        "longitude": longitude,
+    })
+
+
+@app.route("/uploads/jobs/<path:filename>")
+def job_image_file(filename):
+    return send_from_directory(JOB_UPLOAD_DIR, filename)
+
+
+@app.route("/job", methods=["POST"])
+@auth
+def add_job():
+    block_response=enforce_block("job_creation")
+    if block_response: return block_response
+
+    d, image_files, error = _read_job_request()
+    if error:
+        return error
+    fields, error = _validate_job_fields(d)
+    if error:
+        return error
+    deadline, error = _parse_deadline(d.get("deadline"))
+    if error:
+        return error
+
+    prepared_images, image_error = _prepare_job_images(image_files)
+    if image_error:
+        return jsonify({"msg": image_error}), 400
+
+    service_ids = fields["service_ids"]
+    primary_service_id = service_ids[0] if service_ids else None
+    custom_service_text = ", ".join(fields["custom_services"])
+    now_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    insert_result = db.q(
+        """INSERT INTO jobs(user_id,service_id,custom_service,title,description,price,location,worker_id,status,created_at,currency,agreed_price,deadline)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (
+            request.uid,
+            primary_service_id,
+            custom_service_text,
+            fields["title"],
+            fields["description"],
+            fields["price"],
+            fields["location"],
+            None,
+            "active",
+            now_time,
+            fields["currency"],
+            None,
+            deadline,
+        ),
+    )
+    job_id = insert_result.lastrowid
+    insert_result.close()
+
+    _save_job_services(job_id, service_ids, fields["custom_services"])
+    image_urls = _store_job_images(job_id, prepared_images, 0, now_time)
+
+    notify_matching_users(job_id, fields["title"], request.uid)
+    return jsonify({"msg": "ok", "id": job_id, "images": image_urls})
+
+
+@app.route("/job/<int:job_id>", methods=["PATCH"])
+@auth
+def update_job(job_id):
+    block_response=enforce_block("job_creation")
+    if block_response: return block_response
+
+    job = db.q(
+        "SELECT user_id, status, title, description, price, location, deadline FROM jobs WHERE id=?",
+        (job_id,),
+    ).fetchone()
+    if not job or job[0] != request.uid:
+        return jsonify({"msg": "Ish topilmadi"}), 404
+    if job[1] != "active":
+        return jsonify({"msg": "Faqat faol (hali qabul qilinmagan) ishni tahrirlash mumkin"}), 409
+    old_title, old_description, old_price, old_location = job[2], job[3], job[4], job[5]
+    old_deadline = job[6] or None
+    old_services = _job_service_labels(job_id)
+
+    d, image_files, error = _read_job_request()
+    if error:
+        return error
+    fields, error = _validate_job_fields(d)
+    if error:
+        return error
+    # Omitting "deadline" keeps the current one; an empty value clears it.
+    if "deadline" in d:
+        deadline, error = _parse_deadline(d.get("deadline"), current=old_deadline)
+        if error:
+            return error
+    else:
+        deadline = old_deadline
+
+    current_images = _job_image_urls(job_id)
+    keep_images = d.get("keep_images", current_images)
+    if not isinstance(keep_images, list):
+        return jsonify({"msg": "Rasmlar ro‘yxati noto‘g‘ri yuborildi"}), 400
+    kept = []
+    for url in keep_images:
+        if url in current_images and url not in kept:
+            kept.append(url)
+
+    image_files = [f for f in image_files if f and f.filename]
+    if len(kept) + len(image_files) > MAX_JOB_IMAGES:
+        return jsonify({"msg": f"Ko‘pi bilan {MAX_JOB_IMAGES} ta rasm bo‘lishi mumkin"}), 400
+    prepared_images, image_error = _prepare_job_images(image_files)
+    if image_error:
+        return jsonify({"msg": image_error}), 400
+
+    service_ids = fields["service_ids"]
+    removed = [url for url in current_images if url not in kept]
+    price_changed = float(old_price or 0) != float(fields["price"])
+    deadline_changed = (old_deadline or None) != (deadline or None)
+    content_changed = (
+        price_changed
+        or deadline_changed
+        or (old_title or "") != fields["title"]
+        or (old_description or "") != fields["description"]
+        or (old_location or "") != fields["location"]
+        or bool(removed)
+        or bool(prepared_images)
+        or kept != current_images
+    )
+    now_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    result = db.q(
+        """UPDATE jobs SET service_id=?, custom_service=?, title=?, description=?, price=?, location=?, currency=?,
+                  deadline=?, edited_at=CASE WHEN ? THEN ? ELSE edited_at END
+           WHERE id=? AND user_id=? AND status='active'""",
+        (
+            service_ids[0] if service_ids else None,
+            ", ".join(fields["custom_services"]),
+            fields["title"],
+            fields["description"],
+            fields["price"],
+            fields["location"],
+            fields["currency"],
+            deadline,
+            1 if content_changed else 0,
+            now_time,
+            job_id,
+            request.uid,
+        ),
+    )
+    updated = result.rowcount
+    result.close()
+    if updated != 1:
+        # The job was taken (or changed) between the check above and this update.
+        return jsonify({"msg": "Ish holati o‘zgardi. Faqat faol ishni tahrirlash mumkin"}), 409
+
+    _save_job_services(job_id, service_ids, fields["custom_services"])
+    if _job_service_labels(job_id) != old_services:
+        content_changed = True
+        db.q("UPDATE jobs SET edited_at=? WHERE id=?", (now_time, job_id)).close()
+
+    for url in removed:
+        db.q("DELETE FROM job_images WHERE job_id=? AND url=?", (job_id, url)).close()
+    for position, url in enumerate(kept):
+        db.q("UPDATE job_images SET position=? WHERE job_id=? AND url=?", (position, job_id, url)).close()
+    _store_job_images(job_id, prepared_images, len(kept), now_time)
+    for url in removed:
+        _remove_stored_upload(url, "/uploads/jobs/", JOB_UPLOAD_DIR)
+
+    notified = 0
+    if content_changed:
+        changes = []
+        if price_changed:
+            changes.append(f"Narx {float(old_price or 0):,.0f} UZS dan {float(fields['price']):,.0f} UZS ga o‘zgardi.")
+        if deadline_changed:
+            changes.append(f"Muddat: {old_deadline or 'belgilanmagan'} → {deadline or 'belgilanmagan'}.")
+        detail = " ".join(changes) or "Ish tavsifi yoki shartlari yangilandi."
+        message = (
+            f"Siz taklif yuborgan «{fields['title']}» ishi tahrirlandi. {detail} "
+            "Taklifingiz hali ham mos kelishini tekshiring."
+        )
+        bidders = db.q(
+            "SELECT DISTINCT worker_id FROM job_proposals WHERE job_id=? AND status='pending'",
+            (job_id,),
+        ).fetchall()
+        for (bidder_id,) in bidders:
+            create_notification(bidder_id, "job_edited", "Ish tahrirlandi", message, job_link(job_id))
+            notified += 1
+
+    return jsonify({
+        "msg": "ok",
+        "id": job_id,
+        "images": _job_image_urls(job_id),
+        "edited": content_changed,
+        "notified_bidders": notified,
+    })
+
+
+@app.route("/jobs")
+@auth
+def get_jobs():
+    block_response=enforce_block("full")
+    if block_response: return block_response
+
+    
+    r = db.q(
+        """
+        SELECT j.id, j.title, COALESCE(j.agreed_price, j.price) as price, j.currency, j.location, j.status, j.user_id, j.worker_id,
+               w.first_name, w.last_name, w.username,
+               j.description, j.service_id,
+               (SELECT COUNT(*) FROM job_proposals jp WHERE jp.job_id=j.id AND jp.status='pending') as proposal_count,
+               COALESCE(
+                   (SELECT GROUP_CONCAT(
+                       CASE WHEN js.service_id IS NOT NULL THEN ss.name ELSE js.custom_service END,
+                       ', '
+                   )
+                    FROM job_services js
+                    LEFT JOIN services ss ON js.service_id = ss.id
+                    WHERE js.job_id = j.id),
+                   COALESCE(NULLIF(s.name, ''), j.custom_service)
+               ) as service_name,
+               j.created_at, j.owner_finished, j.worker_finished,
+               c.first_name as creator_first, c.last_name as creator_last, c.username as creator_username,
+               (SELECT ji.url FROM job_images ji WHERE ji.job_id = j.id ORDER BY ji.position, ji.id LIMIT 1) as image_url,
+               (SELECT COUNT(*) FROM job_images ji WHERE ji.job_id = j.id) as image_count,
+               j.edited_at, j.deadline
+        FROM jobs j
+        LEFT JOIN users w ON j.worker_id = w.id
+        LEFT JOIN users c ON j.user_id = c.id
+        LEFT JOIN services s ON j.service_id = s.id
+        WHERE (
+               j.status = 'active'
+               AND (j.deadline IS NULL OR j.deadline = '' OR j.deadline >= ? OR j.user_id = ?)
+           )
+           OR (
+               j.status IN ('payment_pending', 'accepted', 'pending_finish', 'finished')
+               AND (j.user_id = ? OR j.worker_id = ?)
+           )
+        ORDER BY j.id DESC
+    """,
+        (_today_iso(), request.uid, request.uid, request.uid),
+    ).fetchall()
+
+    jobs = rows(
+        r,
+        [
+            "id",
+            "title",
+            "price",
+            "currency",
+            "location",
+            "status",
+            "user_id",
+            "worker_id",
+            "worker_first",
+            "worker_last",
+            "worker_username",
+            "description",
+            "service_id",
+            "proposal_count",
+            "service_name",
+            "created_at",
+            "owner_finished",
+            "worker_finished",
+            "creator_first",
+            "creator_last",
+            "creator_username",
+            "image_url",
+            "image_count",
+            "edited_at",
+            "deadline",
+        ],
+    )
+
+    images_by_job = {}
+    for image_job_id, image_url in db.q(
+        """SELECT ji.job_id, ji.url FROM job_images ji
+           JOIN jobs j ON j.id = ji.job_id
+           WHERE j.status = 'active'
+              OR (
+                  j.status IN ('payment_pending', 'accepted', 'pending_finish', 'finished')
+                  AND (j.user_id = ? OR j.worker_id = ?)
+              )
+           ORDER BY ji.job_id, ji.position, ji.id""",
+        (request.uid, request.uid),
+    ).fetchall():
+        images_by_job.setdefault(image_job_id, []).append(image_url)
+    for job in jobs:
+        job["images"] = images_by_job.get(job["id"], [])
+        job["is_expired"] = job["status"] == "active" and _deadline_passed(job["deadline"])
+
+    return jsonify(jobs)
+
+@app.route("/jobs/<int:job_id>")
+@auth
+def get_job_detail(job_id):
+    r = db.q(
+        """
+        SELECT j.id, j.title, COALESCE(j.agreed_price, j.price) as price, j.currency, j.location, j.status, j.user_id, j.worker_id,
+               u.first_name, u.last_name, u.username, j.description, j.service_id,
+               (SELECT COUNT(*) FROM job_proposals jp WHERE jp.job_id=j.id AND jp.status='pending') as proposal_count,
+               COALESCE(
+                   (SELECT GROUP_CONCAT(
+                       CASE WHEN js.service_id IS NOT NULL THEN ss.name ELSE js.custom_service END,
+                       ', '
+                   )
+                    FROM job_services js
+                    LEFT JOIN services ss ON js.service_id = ss.id
+                    WHERE js.job_id = j.id),
+                   COALESCE(NULLIF(s.name, ''), j.custom_service)
+               ) as service_name,
+               j.created_at,
+               j.owner_finished, j.worker_finished,
+               c.first_name as creator_first, c.last_name as creator_last, c.username as creator_username,
+               j.edited_at, j.deadline
+        FROM jobs j
+        LEFT JOIN users u ON j.worker_id = u.id
+        LEFT JOIN users c ON j.user_id = c.id
+        LEFT JOIN services s ON j.service_id = s.id
+        WHERE j.id = ?
+          AND j.status != 'blocked' AND (j.status = 'active' OR j.user_id = ? OR j.worker_id = ?)
+    """,
+        (job_id, request.uid, request.uid),
+    ).fetchone()
+
+    if not r:
+        return jsonify({"msg": "Ish topilmadi"}), 404
+
+    return jsonify({
+        "id": r[0],
+        "title": r[1],
+        "price": r[2],
+        "currency": r[3],
+        "location": r[4],
+        "status": r[5],
+        "user_id": r[6],
+        "worker_id": r[7],
+        "worker_first": r[8],
+        "worker_last": r[9],
+        "worker_username": r[10],
+        "description": r[11],
+        "service_id": r[12],
+        "proposal_count": r[13],
+        "service_name": r[14],
+        "created_at": r[15],
+        "owner_finished": r[16],
+        "worker_finished": r[17],
+        "creator_first": r[18],
+        "creator_last": r[19],
+        "creator_username": r[20],
+        "edited_at": r[21],
+        "deadline": r[22],
+        "is_expired": r[5] == "active" and _deadline_passed(r[22]),
+        "images": _job_image_urls(r[0]),
+        "service_ids": [
+            row[0]
+            for row in db.q(
+                "SELECT service_id FROM job_services WHERE job_id=? AND service_id IS NOT NULL ORDER BY id",
+                (r[0],),
+            ).fetchall()
+        ],
+        "custom_services": [
+            row[0]
+            for row in db.q(
+                "SELECT custom_service FROM job_services WHERE job_id=? AND service_id IS NULL AND custom_service!='' ORDER BY id",
+                (r[0],),
+            ).fetchall()
+        ],
+    })
+
+
+
+@app.route("/jobs/<int:job_id>/proposals", methods=["GET", "POST"])
+@auth
+def job_proposals(job_id):
+    block_response=enforce_block("full") if request.method=="GET" else enforce_block("proposal")
+    if block_response: return block_response
+
+    
+    job = db.q(
+        "SELECT user_id, worker_id, status, price, title, deadline FROM jobs WHERE id=?",
+        (job_id,),
+    ).fetchone()
+    if not job:
+        return jsonify({"msg": "Ish topilmadi"}), 404
+
+    owner_id, assigned_worker_id, job_status, job_price, job_title, job_deadline = job
+
+    if request.method == "GET":
+        if request.uid == owner_id:
+            items = db.q(
+                """SELECT p.id,p.job_id,p.worker_id,p.price,p.deadline,p.message,p.status,p.created_at,p.updated_at,
+                          u.username,u.first_name,u.last_name,u.average_rating
+                   FROM job_proposals p
+                   JOIN users u ON u.id=p.worker_id
+                   WHERE p.job_id=?
+                   ORDER BY CASE WHEN p.status='pending' THEN 0 ELSE 1 END, p.created_at DESC""",
+                (job_id,),
+            ).fetchall()
+        elif job_status == "active" or request.uid == assigned_worker_id:
+            items = db.q(
+                """SELECT p.id,p.job_id,p.worker_id,p.price,p.deadline,p.message,p.status,p.created_at,p.updated_at,
+                          u.username,u.first_name,u.last_name,u.average_rating
+                   FROM job_proposals p
+                   JOIN users u ON u.id=p.worker_id
+                   WHERE p.job_id=? AND p.worker_id=?
+                   ORDER BY p.created_at DESC""",
+                (job_id, request.uid),
+            ).fetchall()
+        else:
+            return jsonify({"msg": "Ruxsat berilmadi"}), 403
+
+        return jsonify([
+            {
+                "id": x[0], "job_id": x[1], "worker_id": x[2], "price": float(x[3]),
+                "deadline": x[4], "message": x[5], "status": x[6],
+                "created_at": x[7], "updated_at": x[8], "username": x[9],
+                "first_name": x[10] or "", "last_name": x[11] or "",
+                "average_rating": float(x[12] or 0),
+            }
+            for x in items
+        ])
+
+    if request.uid == owner_id:
+        return jsonify({"msg": "Ish egasi o‘zi uchun taklif yubora olmaydi"}), 400
+    if job_status != "active" or assigned_worker_id is not None:
+        return jsonify({"msg": "Bu ish hozir takliflar uchun ochiq emas"}), 409
+    if _deadline_passed(job_deadline):
+        return jsonify({"msg": "Bu ishning muddati o‘tgan, yangi taklif qabul qilinmaydi"}), 409
+
+    data = request.json or {}
+    try:
+        proposal_price = float(data.get("price"))
+    except (TypeError, ValueError):
+        return jsonify({"msg": "Taklif narxi noto‘g‘ri"}), 400
+    if not math.isfinite(proposal_price) or proposal_price <= 0 or proposal_price > 100000000000:
+        return jsonify({"msg": "Taklif narxi 0 dan katta va 100 000 000 000 dan oshmasligi kerak"}), 400
+
+    deadline = str(data.get("deadline", "")).strip()
+    message = str(data.get("message", "")).strip()
+    if not deadline or len(deadline) > 64:
+        return jsonify({"msg": "Muddatni kiriting"}), 400
+    if len(message) > 3000:
+        return jsonify({"msg": "Taklif izohi 3000 belgidan oshmasligi kerak"}), 400
+
+    existing = db.q(
+        "SELECT id,status FROM job_proposals WHERE job_id=? AND worker_id=?",
+        (job_id, request.uid),
+    ).fetchone()
+    now_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    if existing and existing[1] in ("accepted", "pending"):
+        return jsonify({"msg": "Bu ish uchun faol taklifingiz allaqachon mavjud"}), 409
+
+    if existing:
+        result = db.q(
+            """UPDATE job_proposals
+               SET price=?,deadline=?,message=?,status='pending',updated_at=?
+               WHERE id=?""",
+            (proposal_price, deadline, message, now_time, existing[0]),
+        )
+    else:
+        try:
+            result = db.q(
+                """INSERT INTO job_proposals(job_id,worker_id,price,deadline,message,status,created_at,updated_at)
+                   VALUES(?,?,?,?,?,?,?,?)""",
+                (job_id, request.uid, proposal_price, deadline, message, "pending", now_time, now_time),
+            )
+        except sqlite3.IntegrityError:
+            return jsonify({"msg": "Bu ish uchun taklifingiz allaqachon mavjud"}), 409
+    proposal_id = result.lastrowid
+    result.close()
+
+    create_notification(
+        owner_id,
+        "new_proposal",
+        "Yangi ish taklifi",
+        f"«{job_title}» ishiga {proposal_price:,.0f} UZS taklif olindi.",
+        job_link(job_id),
+    )
+    return jsonify({"msg": "Taklif yuborildi.", "proposal_id": proposal_id}), 201
+
+
+@app.route("/proposals/<int:proposal_id>", methods=["PATCH", "DELETE"])
+@auth
+def update_proposal(proposal_id):
+    proposal = db.q(
+        """SELECT p.id,p.job_id,p.worker_id,p.price,j.user_id,j.worker_id,j.status,j.title
+           FROM job_proposals p JOIN jobs j ON j.id=p.job_id WHERE p.id=?""",
+        (proposal_id,),
+    ).fetchone()
+    if not proposal:
+        return jsonify({"msg": "Taklif topilmadi"}), 404
+
+    _, job_id, proposal_worker_id, proposal_price, owner_id, assigned_worker_id, job_status, job_title = proposal
+    action = "withdraw" if request.method == "DELETE" else str((request.json or {}).get("action", "")).strip().lower()
+
+    if action == "withdraw":
+        if request.uid != proposal_worker_id:
+            return jsonify({"msg": "Faqat taklif egasi uni bekor qilishi mumkin"}), 403
+        if job_status != "active":
+            return jsonify({"msg": "Bu taklifni hozir bekor qilib bo‘lmaydi"}), 409
+        result = db.q(
+            "UPDATE job_proposals SET status='withdrawn',updated_at=? WHERE id=? AND status='pending'",
+            (datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), proposal_id),
+        )
+        withdrawn = result.rowcount
+        result.close()
+        if withdrawn != 1:
+            return jsonify({"msg": "Bu taklif endi faol emas"}), 409
+        return jsonify({"msg": "Taklif bekor qilindi."})
+
+    if action == "edit":
+        block_response = enforce_block("proposal")
+        if block_response:
+            return block_response
+        if request.uid != proposal_worker_id:
+            return jsonify({"msg": "Faqat taklif egasi uni tahrirlashi mumkin"}), 403
+        if job_status != "active" or assigned_worker_id is not None:
+            return jsonify({"msg": "Bu taklifni hozir tahrirlab bo‘lmaydi"}), 409
+
+        proposal_data = request.json or {}
+        try:
+            edited_price = float(proposal_data.get("price"))
+        except (TypeError, ValueError):
+            return jsonify({"msg": "Taklif narxi noto‘g‘ri"}), 400
+        if not math.isfinite(edited_price) or edited_price <= 0 or edited_price > 100000000000:
+            return jsonify({"msg": "Taklif narxi 0 dan katta va 100 000 000 000 dan oshmasligi kerak"}), 400
+
+        edited_deadline = str(proposal_data.get("deadline", "")).strip()
+        edited_message = str(proposal_data.get("message", "")).strip()
+        if not edited_deadline or len(edited_deadline) > 64:
+            return jsonify({"msg": "Muddatni kiriting"}), 400
+        if len(edited_message) > 3000:
+            return jsonify({"msg": "Taklif izohi 3000 belgidan oshmasligi kerak"}), 400
+
+        now_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        result = db.q(
+            """UPDATE job_proposals
+               SET price=?,deadline=?,message=?,updated_at=?
+               WHERE id=? AND worker_id=? AND status='pending'""",
+            (edited_price, edited_deadline, edited_message, now_time, proposal_id, request.uid),
+        )
+        updated = result.rowcount
+        result.close()
+        if updated != 1:
+            return jsonify({"msg": "Bu taklif endi tahrirlash uchun faol emas"}), 409
+
+        create_notification(
+            owner_id,
+            "proposal_updated",
+            "Taklif yangilandi",
+            f"«{job_title}» ishiga yuborilgan taklif yangilandi: {edited_price:,.0f} UZS.",
+            job_link(job_id),
+        )
+        return jsonify({"msg": "Taklif yangilandi.", "proposal_id": proposal_id})
+
+    if request.uid != owner_id:
+        return jsonify({"msg": "Faqat ish egasi taklifni boshqarishi mumkin"}), 403
+    if action not in ("accept", "reject"):
+        return jsonify({"msg": "Amal noto‘g‘ri"}), 400
+
+    if action == "reject":
+        result = db.q(
+            "UPDATE job_proposals SET status='rejected',updated_at=? WHERE id=? AND status='pending'",
+            (datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), proposal_id),
+        )
+        if result.rowcount != 1:
+            result.close()
+            return jsonify({"msg": "Bu taklif endi faol emas"}), 409
+        result.close()
+        create_notification(
+            proposal_worker_id,
+            "proposal_rejected",
+            "Taklifingiz rad etildi",
+            f"«{job_title}» ishiga yuborgan taklifingiz rad etildi.",
+            job_link(job_id),
+        )
+        return jsonify({"msg": "Taklif rad etildi."})
+
+    if job_status != "active" or assigned_worker_id is not None:
+        return jsonify({"msg": "Bu ish uchun boshqa bajaruvchi allaqachon biriktirilgan"}), 409
+
+    conn = db.get_connection()
+    try:
+        cur = conn.cursor()
+        pending = cur.execute(
+            "SELECT status FROM job_proposals WHERE id=?",
+            (proposal_id,),
+        ).fetchone()
+        if not pending or pending[0] != "pending":
+            conn.rollback()
+            return jsonify({"msg": "Bu taklif endi faol emas"}), 409
+
+        cur.execute(
+            """UPDATE jobs
+               SET worker_id=?,status='payment_pending',agreed_price=?,
+                   finished_at=NULL,owner_finished=0,worker_finished=0
+               WHERE id=? AND status='active' AND worker_id IS NULL""",
+            (proposal_worker_id, float(proposal_price), job_id),
+        )
+        if cur.rowcount != 1:
+            conn.rollback()
+            return jsonify({"msg": "Ishni biriktirishda to‘qnashuv yuz berdi"}), 409
+
+        now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        closed_bidders = [
+            row[0]
+            for row in cur.execute(
+                "SELECT worker_id FROM job_proposals WHERE job_id=? AND id!=? AND status='pending'",
+                (job_id, proposal_id),
+            ).fetchall()
+        ]
+        cur.execute("UPDATE job_proposals SET status='accepted',updated_at=? WHERE id=?", (now, proposal_id))
+        cur.execute(
+            "UPDATE job_proposals SET status='rejected',updated_at=? WHERE job_id=? AND id!=? AND status='pending'",
+            (now, job_id, proposal_id),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        return jsonify({"msg": "Taklifni qabul qilishda xatolik yuz berdi"}), 500
+    finally:
+        conn.close()
+
+    create_notification(
+        proposal_worker_id,
+        "proposal_accepted",
+        "Taklifingiz qabul qilindi",
+        f"«{job_title}» ishiga {float(proposal_price):,.0f} UZS taklifingiz qabul qilindi. Endi ish egasi to‘lovni amalga oshiradi.",
+        f"/payments/job/{job_id}",
+    )
+    # Other bidders' offers were closed automatically; tell them instead of leaving them waiting.
+    for bidder_id in closed_bidders:
+        create_notification(
+            bidder_id,
+            "proposal_rejected",
+            "Taklifingiz yopildi",
+            f"«{job_title}» ishi uchun boshqa bajaruvchining taklifi qabul qilindi, shuning uchun taklifingiz yopildi.",
+            job_link(job_id),
+        )
+    return jsonify({"msg": "Taklif qabul qilindi.", "worker_id": proposal_worker_id, "price": float(proposal_price)})
+
+@app.route("/accept_job", methods=["POST"])
+@auth
+def accept():
+    block_response=enforce_block("job_accept")
+    if block_response: return block_response
+
+    
+    d = request.json or {}
+    job_id = d.get("job_id")
+    if not job_id:
+        return jsonify({"msg": "Ish identifikatori ko‘rsatilmagan"}), 400
+
+    try:
+        job_id = int(job_id)
+    except (TypeError, ValueError):
+        return jsonify({"msg": "Ish identifikatori noto‘g‘ri"}), 400
+
+    job = db.q("SELECT user_id, status, worker_id, title, deadline FROM jobs WHERE id=?", (job_id,)).fetchone()
+    if not job:
+        return jsonify({"msg": "Ish topilmadi"}), 404
+    if job[0] == request.uid:
+        return jsonify({"msg": "O'zingiz yaratgan ishni qabul qila olmaysiz!"}), 400
+    if job[1] != "active":
+        return jsonify({"msg": "Bu ish hozir qabul qilish uchun mavjud emas"}), 409
+    if _deadline_passed(job[4]):
+        return jsonify({"msg": "Bu ishning muddati o‘tgan"}), 409
+    if job[2] is not None:
+        return jsonify({"msg": "Ushbu ish allaqachon qabul qilingan"}), 409
+
+    held_payment = db.q(
+        "SELECT payment_uuid,status,amount FROM payments WHERE job_id=? AND status='held' ORDER BY id DESC LIMIT 1",
+        (job_id,),
+    ).fetchone()
+
+    if held_payment:
+        result = db.q(
+            "UPDATE jobs SET worker_id=?,status='accepted',finished_at=NULL WHERE id=? AND status='active' AND worker_id IS NULL AND user_id!=?",
+            (request.uid, job_id, request.uid),
+        )
+    else:
+        result = db.q(
+            "UPDATE jobs SET worker_id=?,status='payment_pending' WHERE id=? AND status='active' AND worker_id IS NULL AND user_id!=?",
+            (request.uid, job_id, request.uid),
+        )
+    updated = result.rowcount
+    result.close()
+
+    if updated != 1:
+        return jsonify({"msg": "Ushbu ish allaqachon boshqa foydalanuvchi tomonidan qabul qilingan!"}), 409
+
+    pending_proposals = db.q(
+        "SELECT worker_id FROM job_proposals WHERE job_id=? AND status='pending' AND worker_id!=?",
+        (job_id, request.uid),
+    ).fetchall()
+    now_proposal_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    # The accepting worker's own pending offer is superseded by taking the job at its listed price.
+    db.q(
+        "UPDATE job_proposals SET status='withdrawn',updated_at=? WHERE job_id=? AND worker_id=? AND status='pending'",
+        (now_proposal_time, job_id, request.uid),
+    ).close()
+    db.q(
+        "UPDATE job_proposals SET status='rejected',updated_at=? WHERE job_id=? AND status='pending'",
+        (now_proposal_time, job_id),
+    ).close()
+    for proposal_worker_id in [row[0] for row in pending_proposals]:
+        create_notification(
+            proposal_worker_id,
+            "proposal_rejected",
+            "Taklifingiz yopildi",
+            f"«{job[3]}» ishini boshqa bajaruvchi qabul qildi, shuning uchun pending taklifingiz yopildi.",
+            job_link(job_id),
+        )
+
+    if held_payment:
+        db.q(
+            "UPDATE payments SET payee_id=? WHERE job_id=? AND status='held'",
+            (request.uid, job_id),
+        ).close()
+        create_notification(
+            job[0],
+            "worker_changed",
+            "Ishchi almashtirildi — to‘lov waiting holatida",
+            f"«{job[3]}» ishini yangi bajaruvchi qabul qildi. Oldingi to‘lov saqlanib turibdi va yangi bajaruvchiga ish yakunlangach o‘tkaziladi.",
+            job_link(job_id),
+        )
+        create_notification(
+            request.uid,
+            "payment_held",
+            "Ish uchun to‘lov allaqachon waiting holatida",
+            f"«{job[3]}» uchun {float(held_payment[2]):,.0f} UZS to‘lov mavjud. Ishni yakunlangach va tasdiqlangach pul sizga o‘tkaziladi.",
+            job_link(job_id),
+        )
+    else:
+        create_notification(
+            job[0],
+            "job_accepted",
+            "Ishingiz qabul qilindi — to‘lov kutilmoqda",
+            f"Siz yaratgan «{job[3]}» nomli ishni bajaruvchi qabul qildi. Ishni boshlashdan oldin to‘lovni amalga oshiring.",
+            f"/payments/job/{job_id}",
+        )
+    return jsonify({"msg": "ok"})
+@app.route("/cancel_worker", methods=["POST"])
+@auth
+def cancel_worker():
+    d = request.json or {}
+    job_id = d.get("job_id")
+
+    if not job_id:
+        return jsonify({"msg": "Ish identifikatori ko‘rsatilmagan"}), 400
+
+    try:
+        job_id = int(job_id)
+    except (TypeError, ValueError):
+        return jsonify({"msg": "Ish identifikatori noto‘g‘ri"}), 400
+
+    job = db.q("SELECT user_id, worker_id, status, title FROM jobs WHERE id=?", (job_id,)).fetchone()
+    if not job:
+        return jsonify({"msg": "Ish topilmadi"}), 404
+
+    if job[0] != request.uid:
+        return jsonify({"msg": "Faqat ish egasi bajaruvchini bekor qilishi mumkin"}), 403
+
+    if job[1] is None:
+        return jsonify({"msg": "Bu ishda hozir biriktirilgan bajaruvchi yo‘q"}), 400
+
+    if job[2] not in ("payment_pending", "accepted"):
+        return jsonify({"msg": "Bajaruvchini almashtirish faqat to‘lov kutilayotgan yoki waiting to‘lovi bor ishda mumkin"}), 400
+
+    held_payment = db.q(
+        "SELECT payment_uuid,status,amount FROM payments WHERE job_id=? AND status='held' ORDER BY id DESC LIMIT 1",
+        (job_id,),
+    ).fetchone()
+
+    attachment_urls_to_remove = []
+    conn = db.get_connection()
+    cursor = conn.cursor()
+    try:
+        attachment_urls_to_remove = [
+            row[0]
+            for row in cursor.execute(
+                "SELECT attachment_url FROM messages WHERE job_id=? AND attachment_url!=''",
+                (job_id,),
+            ).fetchall()
+            if row[0]
+        ]
+        cursor.execute(
+            "UPDATE jobs SET worker_id=NULL, status='active', finished_at=NULL, owner_finished=0, worker_finished=0 WHERE id=? AND user_id=? AND status IN ('payment_pending','accepted')",
+            (job_id, request.uid),
+        )
+        if cursor.rowcount != 1:
+            conn.rollback()
+            return jsonify({"msg": "Ish holati o‘zgardi. Qayta urinib ko‘ring"}), 409
+
+        cursor.execute("DELETE FROM messages WHERE job_id=?", (job_id,))
+        if not held_payment:
+            cursor.execute("DELETE FROM payments WHERE job_id=? AND status!='paid'", (job_id,))
+        # Close the removed worker's accepted offer so the job is open again and they could bid anew.
+        cursor.execute(
+            "UPDATE job_proposals SET status='rejected',updated_at=? WHERE job_id=? AND worker_id=? AND status='accepted'",
+            (datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), job_id, job[1]),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        return jsonify({"msg": "Bajaruvchini bekor qilishda xatolik yuz berdi"}), 500
+    finally:
+        conn.close()
+
+    for attachment_url in attachment_urls_to_remove:
+        _remove_stored_upload(attachment_url, "/uploads/chat/", CHAT_UPLOAD_DIR)
+
+    # Always tell the removed worker; previously they were only notified when a payment was held.
+    create_notification(
+        job[1],
+        "worker_removed",
+        "Ishdan chiqarildingiz",
+        (
+            f"«{job[3]}» ishida bajaruvchi sifatida almashtirildingiz. To‘lov esa waiting holatida saqlanib qoldi."
+            if held_payment
+            else f"«{job[3]}» ishida ish egasi sizni bajaruvchi sifatida bekor qildi. Ish yana takliflar uchun ochiq."
+        ),
+        job_link(job_id),
+    )
+    return jsonify({"msg": "ok", "status": "active", "payment_waiting": bool(held_payment)})
+@app.route("/finish_job", methods=["POST"])
+@auth
+def finish():
+    d = request.json or {}
+    job_id = d.get("job_id")
+    if not job_id:
+        return jsonify({"msg": "Ish identifikatori ko‘rsatilmagan"}), 400
+    try:
+        job_id = int(job_id)
+    except (TypeError, ValueError):
+        return jsonify({"msg": "Ish identifikatori noto‘g‘ri"}), 400
+    job = db.q("SELECT user_id,worker_id,status,owner_finished,worker_finished,title FROM jobs WHERE id=?", (job_id,)).fetchone()
+    if not job:
+        return jsonify({"msg": "Ish topilmadi"}), 404
+    owner_id, worker_id, status, owner_finished, worker_finished, title = job
+    if request.uid not in (owner_id, worker_id):
+        return jsonify({"msg": "Faqat ish egasi yoki bajaruvchi yakunlashi mumkin"}), 403
+    if not worker_id:
+        return jsonify({"msg": "Ishni yakunlashdan oldin bajaruvchi tanlanishi kerak"}), 400
+    if status != "accepted":
+        return jsonify({"msg": "Ish hozir yakunlash uchun tayyor emas"}), 400
+
+    conn = db.get_connection()
+    try:
+        cur = conn.cursor()
+        if request.uid == owner_id:
+            cur.execute("UPDATE jobs SET owner_finished=1 WHERE id=? AND status='accepted'", (job_id,))
+        else:
+            cur.execute("UPDATE jobs SET worker_finished=1 WHERE id=? AND status='accepted'", (job_id,))
+        state = cur.execute("SELECT owner_finished,worker_finished FROM jobs WHERE id=?", (job_id,)).fetchone()
+        both_finished = bool(state and state[0] and state[1])
+        if both_finished:
+            now_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            cur.execute("UPDATE jobs SET status='finished',finished_at=? WHERE id=? AND status='accepted'", (now_time, job_id))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    if both_finished:
+        release_payment = app.config.get("FINJOB_RELEASE_PAYMENT")
+        if release_payment:
+            ok, message, data = release_payment(job_id)
+            if not ok:
+                db.q("UPDATE jobs SET status='accepted',finished_at=NULL,owner_finished=0,worker_finished=0 WHERE id=? AND status='finished'", (job_id,)).close()
+                return jsonify({"msg": message}), 400
+        create_notification(owner_id, "job_finished", "Ish yakunlandi", f"«{title}» bo‘yicha ikkala tomon ham ishni yakunladi. Waiting to‘lovi bajaruvchiga o‘tkazildi.", job_link(job_id))
+        create_notification(worker_id, "job_finished", "To‘lov balansingizga o‘tkazildi", f"«{title}» bo‘yicha ish yakunlandi va waiting to‘lovi balansingizga o‘tkazildi.", "/payments")
+        return jsonify({"msg": "ok", "finished": True})
+
+    other_id = worker_id if request.uid == owner_id else owner_id
+    create_notification(request.uid, "job_finish_requested", "Yakunlash belgilandi", f"«{title}» bo‘yicha siz ishni yakunladingiz. Ikkinchi tomonning ham yakunlashini kuting.", job_link(job_id))
+    create_notification(other_id, "job_finish_requested", "Ishni yakunlang", f"«{title}» bo‘yicha ikkinchi tomon ishni yakunladi. Siz ham «Yakunlash» tugmasini bosing.", job_link(job_id))
+    return jsonify({"msg": "waiting", "finished": False})
