@@ -47,3 +47,12 @@ test("suggestedJobs prefers skill matches, then newest, excluding own jobs", () 
     assert.deepEqual(suggestedJobs(jobs, 1, ["santexnika"]).map((item) => item.job.id), [6, 7])
     assert.deepEqual(suggestedJobs(jobs, 1, []).map((item) => item.job.id), [7, 6])
 })
+
+test("gettingStarted marks finished first steps", async () => {
+    const { gettingStarted } = await import("./dashboardData.js")
+    const steps = gettingStarted([
+        { id: 1, user_id: 1, worker_id: 2, rated_by_me: false },
+        { id: 2, user_id: 3, worker_id: 1, rated_by_me: true }
+    ], 1, 40)
+    assert.deepEqual(steps.map((step) => [step.key, step.done]), [["profile", false], ["post", true], ["work", true], ["rate", true]])
+})

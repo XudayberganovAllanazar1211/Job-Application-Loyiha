@@ -110,3 +110,14 @@ export function suggestedJobs(jobs, userId, skills = [], limit = 4) {
         .sort((a, b) => b.score - a.score || created(b.job) - created(a.job))
         .slice(0, limit)
 }
+
+// First steps for a new account; the card disappears when all are done.
+export function gettingStarted(jobs, userId, profilePercent) {
+    const me = String(userId ?? "")
+    return [
+        { key: "profile", label: "Profilingizni to‘ldiring", hint: "Rasm, bio va ko‘nikmalar ishonch uyg‘otadi", done: profilePercent >= 100, to: "/profile" },
+        { key: "post", label: "Birinchi e’loningizni joylang", hint: "Vazifani yozing — mutaxassislar taklif yuboradi", done: jobs.some((job) => String(job.user_id) === me), to: "/create" },
+        { key: "work", label: "Birinchi ishni oling", hint: "Ochiq e’lonlarga taklif yuboring", done: jobs.some((job) => String(job.worker_id) === me), to: "/jobs" },
+        { key: "rate", label: "Birinchi bahoni qoldiring", hint: "Yakunlangan ish uchun hamkoringizni baholang", done: jobs.some((job) => job.rated_by_me === true), to: "/jobs" }
+    ]
+}

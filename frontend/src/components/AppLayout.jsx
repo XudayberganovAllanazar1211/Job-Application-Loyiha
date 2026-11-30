@@ -21,7 +21,7 @@ const mastheadItems = [
     ["/leaderboard", "Reyting"]
 ]
 
-export default function AppLayout({ title, subtitle, children, fullBleed = false }) {
+export default function AppLayout({ title, subtitle, children, fullBleed = false, hideHeader = false }) {
     const navigate = useNavigate()
     const location = useLocation()
     const [theme, setTheme] = useState(() => localStorage.getItem("finjob-theme") || "light")
@@ -356,7 +356,7 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
 
             <main className={`app-main ${fullBleed ? "app-main-full" : ""}`}>
                 {/* Full-bleed pages (the messenger) fill the screen: no big title or footer. */}
-                <header className={`page-header ${fullBleed ? "visually-hidden" : ""}`}>
+                <header className={`page-header ${fullBleed || hideHeader ? "visually-hidden" : ""}`}>
                     <div className="page-head">
                         <h1 className="page-title">{title}</h1>
                         {subtitle && <p className="page-subtitle">{subtitle}</p>}

@@ -7,7 +7,7 @@ import { formatMoney, formatTimeAgo } from "../jobs/jobFormat"
 import { useConversations } from "../chat/useConversations"
 import { Avatar } from "../chat/ConversationList"
 import { formatListTime, messagePreview } from "../chat/chatUtils"
-import { buildTodos, greeting, groupMyJobs, profileCompleteness, suggestedJobs, todayLabel } from "../dashboard/dashboardData"
+import { buildTodos, gettingStarted, greeting, groupMyJobs, profileCompleteness, suggestedJobs, todayLabel } from "../dashboard/dashboardData"
 
 const TABS = [
     { key: "all", label: "Barchasi" },
@@ -70,6 +70,8 @@ export default function Dashboard() {
     const fullName = `${profile?.first_name || ""} ${profile?.last_name || ""}`.trim() || profile?.username || "Profil"
     const firstName = profile?.first_name || profile?.username || "do‘stim"
     const rating = Number(profile?.avg_rating ?? profile?.average_rating ?? 0)
+    const steps = gettingStarted(jobs, userId, completeness.percent)
+    const stepsDone = steps.filter((step) => step.done).length
 
     const tabJobs = useMemo(() => {
         const list = groups[tab] || []
@@ -100,7 +102,39 @@ export default function Dashboard() {
     }
 
     return (
-        <AppLayout title={`${greeting(new Date().getHours())}, ${firstName}!`} subtitle={todayLabel()}>
+        <AppLayout title={`${greeting(new Date().getHours())}, ${firstName}!`} subtitle={todayLabel()} hideHeader>
+            <section className="db-hero">
+                <div className="db-hero-main">
+                    <span className="db-hero-date">{todayLabel()}</span>
+                    <h1 className="db-hero-title">{greeting(new Date().getHours())}, {firstName}!</h1>
+                    <p className="db-hero-text">
+                        {loading
+                            ? "Ma’lumotlaringiz yuklanmoqda..."
+                            : todos.length
+                                ? `${todos.length} ta ish e’tiboringizni kutmoqda — quyida ko‘ring.`
+                                : "Bugun hammasi joyida. Yangi imkoniyatlarni ko‘rib chiqing yoki ish e’lon qiling."}
+                    </p>
+                    <div className="db-hero-actions">
+                        <Link to="/create" className="db-hero-btn primary">＋ Ish e’lon qilish</Link>
+                        <Link to="/jobs" className="db-hero-btn">Ish topish →</Link>
+                    </div>
+                </div>
+                <div className="db-hero-metrics">
+                    <Link to="/payments" className="db-metric">
+                        <span>Hamyon</span>
+                        <strong>{formatMoney(profile?.balance ?? 0)}</strong>
+                    </Link>
+                    <button type="button" className="db-metric" onClick={() => { showTab("inProgress"); document.getElementById("db-my-jobs")?.scrollIntoView({ behavior: "smooth", block: "start" }) }}>
+                        <span>Jarayonda</span>
+                        <strong>{loading ? "…" : `${groups.inProgress.length} ta ish`}</strong>
+                    </button>
+                    <Link to="/profile" className="db-metric">
+                        <span>Reyting</span>
+                        <strong>{rating ? `${rating.toFixed(1)} ★` : "Hali yo‘q"}</strong>
+                    </Link>
+                </div>
+            </section>
+
             {notice && (
                 <div className={`notice ${notice.tone} db-notice`} role="status">
                     <span>{notice.text}</span>
@@ -203,7 +237,7 @@ export default function Dashboard() {
                             <Avatar url={profile?.avatar_url} name={fullName} />
                             <span className="db-profile-name">
                                 <strong>{fullName}</strong>
-                                <small>{rating ? `${rating.toFixed(1)} ★ · ` : ""}{formatMoney(profile?.balance ?? 0)}</small>
+                                <small>@{profile?.username || "—"} · profilni ko‘rish</small>
                             </span>
                             <span className="db-profile-go" aria-hidden="true">›</span>
                         </Link>
@@ -220,7 +254,32 @@ export default function Dashboard() {
                         )}
                     </section>
 
-                    {(conversations.loading || conversations.items.length > 0) && <section className="db-card">
+                    {stepsDone < steps.length && (
+                        <section className="db-card db-steps">
+                            <header className="db-card-head compact">
+                                <h2>Boshlash</h2>
+                                <span className="db-steps-count">{stepsDone}/{steps.length}</span>
+                            </header>
+                            <div className="cj-progress"><span style={{ width: `${(stepsDone / steps.length) * 100}%` }} /></div>
+                            <ul className="db-steps-list">
+                                {steps.map((step) => (
+                                    <li key={step.key} className={step.done ? "done" : ""}>
+                                        <span className="db-step-check" aria-hidden="true">{step.done ? "✓" : ""}</span>
+                                        {step.done ? (
+                                            <span className="db-step-text"><strong>{step.label}</strong></span>
+                                        ) : (
+                                            <Link to={step.to} className="db-step-text">
+                                                <strong>{step.label}</strong>
+                                                <small>{step.hint}</small>
+                                            </Link>
+                                        )}
+                                    </li>
+                                ))}
+                            </ul>
+                        </section>
+                    )}
+
+                    <section className="db-card">
                         <header className="db-card-head compact">
                             <h2>So‘nggi suhbatlar</h2>
                             <Link to="/conversations" className="db-link">Barchasi</Link>
@@ -244,10 +303,15 @@ export default function Dashboard() {
                                     )
                                 })}
                             </div>
-                        ) : null}
-                    </section>}
+                        ) : (
+                            <div className="db-mini-empty">
+                                <span aria-hidden="true">💬</span>
+                                <p>Ish qabul qilingach, buyurtmachi va bajaruvchi shu yerda yozishadi.</p>
+                            </div>
+                        )}
+                    </section>
 
-                    {(loading || suggestions.length > 0) && <section className="db-card">
+                    <section className="db-card">
                         <header className="db-card-head compact">
                             <h2>{skills.length ? "Sizga mos ishlar" : "Yangi ishlar"}</h2>
                             <Link to="/jobs" className="db-link">Barchasi</Link>
@@ -271,8 +335,14 @@ export default function Dashboard() {
                                     </div>
                                 ))}
                             </div>
-                        ) : null}
-                    </section>}
+                        ) : (
+                            <div className="db-mini-empty">
+                                <span aria-hidden="true">🔎</span>
+                                <p>Hozircha boshqalardan ochiq e’lon yo‘q.{skills.length ? "" : " Profilga ko‘nikmalar qo‘shsangiz, mos ishlarni shu yerda ko‘rsatamiz."}</p>
+                                <Link to="/jobs" className="db-link">Ishlar sahifasi →</Link>
+                            </div>
+                        )}
+                    </section>
                 </aside>
             </div>
         </AppLayout>
