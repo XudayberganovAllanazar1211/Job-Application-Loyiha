@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import { api } from "../api"
+import { JobCardImage, JobImageGallery } from "../components/JobImages"
+import { revealOnNarrowScreen } from "../mobile"
 
 function formatTimeAgo(dateString) {
     if (!dateString) return "Vaqt noma'lum"
@@ -237,6 +239,7 @@ export default function Jobs() {
     const selectJob = (job) => {
         setSelectedJob(job)
         setJobDetails(null)
+        revealOnNarrowScreen(".jobs-detail-panel", 860)
     }
 
     const activeJobDetails = jobDetails || selectedJob
@@ -688,15 +691,7 @@ export default function Jobs() {
                 {notice && <div className={`notice ${noticeType === "ok" ? "ok" : "warn"}`} style={{ marginTop: 14 }}>{notice}</div>}
             </div>
 
-            <div
-                style={{
-                    display: "grid",
-                    gridTemplateColumns: "minmax(0, 1fr) minmax(420px, 520px)",
-                    gap: 20,
-                    alignItems: "start",
-                    width: "100%"
-                }}
-            >
+            <div className="jobs-workspace">
                 <section style={{ minWidth: 0 }}>
                     {loading ? (
                         <div className="jobs-loading-grid">
@@ -729,6 +724,7 @@ export default function Jobs() {
                                         {recommendationData.recommended.map(({ job, matchedSkills }) => (
                                             <article className={`card job-card job-recommended-card ${selectedJob?.id === job.id ? "selected" : ""}`} key={job.id} onClick={() => selectJob(job)} style={{ cursor: "pointer" }}>
                                                 <div className="job-recommended-label">★ Sizga mos</div>
+                                                <JobCardImage job={job} />
                                                 <h3 className="job-title">{job.title}</h3>
                                                 <p className="job-desc">{job.description || "Tavsif kiritilmagan"}</p>
                                                 <div className="meta">
@@ -770,6 +766,7 @@ export default function Jobs() {
                                             onClick={() => selectJob(job)}
                                             style={{ cursor: "pointer" }}
                                         >
+                                            <JobCardImage job={job} />
                                             <div style={{ display: "flex", gap: 10, alignItems: "flex-start", justifyContent: "space-between" }}>
                                                 <h3 className="job-title" style={{ margin: 0 }}>{job.title}</h3>
                                                 <button
@@ -897,6 +894,7 @@ export default function Jobs() {
                             <div className="dashboard-job-detail-section">
                                 <span className="helper">TAVSIF</span>
                                 <p>{activeJobDetails.description || "Tavsif kiritilmagan."}</p>
+                                <JobImageGallery images={activeJobDetails.images} />
                             </div>
                             <div className="dashboard-job-detail-facts">
                                 <div><span>Narx</span><strong>{activeJobDetails.price ?? "-"} {activeJobDetails.currency || "UZS"}</strong></div>
@@ -986,6 +984,7 @@ export default function Jobs() {
                             <div className="dashboard-job-detail-section">
                                 <span className="helper">AMALLAR</span>
                                 <div className="actions" style={{ marginTop: 10 }}>
+                                    {detailIsMyJob && detailStatus === "active" && <button className="btn btn-secondary" onClick={() => navigate(`/jobs/${activeJobDetails.id}/edit`)}>✎ Tahrirlash</button>}
                                     {detailIsParticipant && <button className="btn btn-secondary" onClick={() => navigate(`/chat/${activeJobDetails.id}`, { state: { job: activeJobDetails } })}>Suhbat</button>}
                                     {detailIsParticipant && detailStatus === "finished" && <button className="btn btn-secondary" onClick={() => navigate(`/rating/${activeJobDetails.id}`, { state: { job: activeJobDetails } })}>Baho</button>}
                                     {detailCanPropose && <button className="btn btn-primary" onClick={() => openProposalModal(activeJobDetails)}>{myProposal?.status === "pending" ? "Taklifni tahrirlash" : "Taklif yuborish"}</button>}

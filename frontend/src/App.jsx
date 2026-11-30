@@ -65,7 +65,8 @@ export default function App() {
             <Route path="/forgot-password" element={<PublicOnly><ForgotPassword /></PublicOnly>} />
             <Route path="/register" element={<PublicOnly><Register /></PublicOnly>} />
             <Route path="/" element={<Home />} />
-            <Route path="/create" element={<Protected><CreateJob /></Protected>} />
+            <Route path="/create" element={<Protected><CreateJob key="create" /></Protected>} />
+            <Route path="/jobs/:jobId/edit" element={<Protected><CreateJob key="edit" /></Protected>} />
             <Route path="/jobs" element={<Protected><Jobs /></Protected>} />
             <Route path="/chat/:jobId" element={<Protected><Chat /></Protected>} />
             <Route path="/conversations" element={<Protected><Conversations /></Protected>} />

@@ -1,7 +1,37 @@
-import { useEffect, useMemo, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { useNavigate, useParams } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import { api } from "../api"
+
+const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "")
+
+const MAX_JOB_IMAGES = 5
+const MAX_JOB_IMAGE_BYTES = 5 * 1024 * 1024
+const MAX_TOTAL_UPLOAD_BYTES = 9.5 * 1024 * 1024
+const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"]
+
+// Downscale large photos in the browser so several phone pictures fit in one request.
+async function shrinkImage(file, maxDimension = 1920) {
+    try {
+        const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" })
+        const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height))
+        if (scale === 1 && file.size <= 1024 * 1024) {
+            bitmap.close?.()
+            return file
+        }
+        const canvas = document.createElement("canvas")
+        canvas.width = Math.round(bitmap.width * scale)
+        canvas.height = Math.round(bitmap.height * scale)
+        canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+        bitmap.close?.()
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/webp", 0.85))
+        if (!blob || blob.size >= file.size) return file
+        const baseName = file.name.replace(/\.[^.]+$/, "") || "image"
+        return new File([blob], `${baseName}.webp`, { type: "image/webp" })
+    } catch {
+        return file
+    }
+}
 
 function buildServiceTree(services) {
     const nodes = Object.fromEntries(services.map((service) => [
@@ -69,7 +99,16 @@ export default function CreateJob() {
     const [priceError, setPriceError] = useState("")
     const [locationLoading, setLocationLoading] = useState(false)
     const [locationError, setLocationError] = useState("")
+    const [images, setImages] = useState([])
+    const [imageError, setImageError] = useState("")
+    const [imageProcessing, setImageProcessing] = useState(false)
+    const imageInputRef = useRef(null)
+    const imagesRef = useRef(images)
     const navigate = useNavigate()
+    const { jobId } = useParams()
+    const isEdit = Boolean(jobId)
+    const [jobLoading, setJobLoading] = useState(isEdit)
+    const [editBlocked, setEditBlocked] = useState("")
     const token = localStorage.getItem("token") || ""
     const filteredServices = useMemo(() => {
         const query = serviceSearch.trim().toLowerCase()
@@ -87,6 +126,117 @@ export default function CreateJob() {
         }
         load()
     }, [token])
+
+    useEffect(() => {
+        imagesRef.current = images
+    }, [images])
+
+    useEffect(() => () => {
+        imagesRef.current.forEach((image) => {
+            if (!image.existing) URL.revokeObjectURL(image.preview)
+        })
+    }, [])
+
+    useEffect(() => {
+        if (!jobId) return
+        let cancelled = false
+        const loadJob = async () => {
+            const job = await api(`/jobs/${jobId}`, { token })
+            if (cancelled) return
+            setJobLoading(false)
+            if (!job?.ok) {
+                setEditBlocked(job?.msg || "Ish topilmadi.")
+                return
+            }
+            let me = null
+            try {
+                me = JSON.parse(localStorage.getItem("user") || localStorage.getItem("foydalanuvchi") || "null")
+            } catch {
+                me = null
+            }
+            if (String(job.user_id) !== String(me?.id)) {
+                setEditBlocked("Faqat o‘zingiz yaratgan ishni tahrirlashingiz mumkin.")
+                return
+            }
+            if (String(job.status || "").toLowerCase() !== "active") {
+                setEditBlocked("Ish qabul qilingandan keyin uni tahrirlab bo‘lmaydi.")
+                return
+            }
+            setForm({
+                service_id: "",
+                title: job.title || "",
+                description: job.description || "",
+                price: job.price != null ? String(job.price) : "",
+                currency: job.currency || "UZS",
+                location: job.location || ""
+            })
+            setSelectedServiceIds((job.service_ids || []).map(String))
+            setCustomServices(job.custom_services || [])
+            setImages((job.images || []).map((url) => ({
+                id: url,
+                url,
+                existing: true,
+                preview: /^https?:\/\//i.test(url) ? url : API_BASE + url
+            })))
+        }
+        loadJob()
+        return () => {
+            cancelled = true
+        }
+    }, [jobId, token])
+
+    const addImages = async (fileList) => {
+        const picked = Array.from(fileList || [])
+        if (imageInputRef.current) imageInputRef.current.value = ""
+        if (!picked.length) return
+
+        setImageError("")
+        const room = MAX_JOB_IMAGES - images.length
+        if (room <= 0) {
+            setImageError(`Ko‘pi bilan ${MAX_JOB_IMAGES} ta rasm qo‘shish mumkin.`)
+            return
+        }
+
+        let error = picked.length > room ? `Ko‘pi bilan ${MAX_JOB_IMAGES} ta rasm qo‘shish mumkin.` : ""
+        let total = images.reduce((sum, image) => sum + (image.file?.size || 0), 0)
+        const accepted = []
+
+        setImageProcessing(true)
+        for (const file of picked.slice(0, room)) {
+            if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+                error = "Faqat PNG, JPG yoki WEBP rasm yuklash mumkin."
+                continue
+            }
+            const prepared = await shrinkImage(file)
+            if (prepared.size > MAX_JOB_IMAGE_BYTES) {
+                error = "Har bir rasm hajmi 5 MB dan oshmasligi kerak."
+                continue
+            }
+            if (total + prepared.size > MAX_TOTAL_UPLOAD_BYTES) {
+                error = "Rasmlarning umumiy hajmi juda katta. Kichikroq rasm tanlang."
+                continue
+            }
+            total += prepared.size
+            accepted.push({
+                id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+                file: prepared,
+                preview: URL.createObjectURL(prepared)
+            })
+        }
+        setImageProcessing(false)
+
+        if (accepted.length) setImages((current) => [...current, ...accepted])
+        if (error) setImageError(error)
+    }
+
+    const removeImage = (id) => {
+        setImages((current) => {
+            const target = current.find((image) => image.id === id)
+            if (target && !target.existing) URL.revokeObjectURL(target.preview)
+            return current.filter((image) => image.id !== id)
+        })
+        setImageError("")
+    }
 
     const canSubmit = useMemo(
         () =>
@@ -211,41 +361,75 @@ export default function CreateJob() {
 
         setLoading(true)
 
-        const result = await api("/job", {
-            method: "POST",
-            body: {
-                service_id: selectedServiceIds.length ? Number(selectedServiceIds[0]) : null,
-                service_ids: selectedServiceIds.map(Number),
-                custom_service: customServices.join(", "),
-                custom_services: customServices,
-                title: form.title.trim(),
-                description: form.description.trim(),
-                price,
-                currency: form.currency,
-                location: form.location.trim()
-            },
+        const payload = {
+            service_id: selectedServiceIds.length ? Number(selectedServiceIds[0]) : null,
+            service_ids: selectedServiceIds.map(Number),
+            custom_service: customServices.join(", "),
+            custom_services: customServices,
+            title: form.title.trim(),
+            description: form.description.trim(),
+            price,
+            currency: form.currency,
+            location: form.location.trim()
+        }
+        if (isEdit) {
+            payload.keep_images = images.filter((image) => image.existing).map((image) => image.url)
+        }
+
+        const newImages = images.filter((image) => !image.existing)
+        let body = payload
+        if (newImages.length) {
+            body = new FormData()
+            body.append("payload", JSON.stringify(payload))
+            newImages.forEach((image) => body.append("images", image.file, image.file.name))
+        }
+
+        const result = await api(isEdit ? `/job/${jobId}` : "/job", {
+            method: isEdit ? "PATCH" : "POST",
+            body,
             token
         })
 
         setLoading(false)
 
         if (result?.msg === "ok") {
-            setNotice("Ish yaratildi")
+            setNotice(isEdit ? "O‘zgarishlar saqlandi" : "Ish yaratildi")
             setTimeout(() => navigate("/jobs"), 700)
             return
         }
 
-        setNotice(result?.msg || "Ish yaratishda xato")
+        setNotice(
+            result?.status === 413
+                ? "Rasmlar hajmi juda katta. Kamroq yoki kichikroq rasm tanlang."
+                : result?.msg || (isEdit ? "Ishni saqlashda xato" : "Ish yaratishda xato")
+        )
+    }
+
+    if (isEdit && (jobLoading || editBlocked)) {
+        return (
+            <AppLayout title="Ishni tahrirlash" subtitle="E’loningiz ma’lumotlarini yangilang.">
+                <section className="card">
+                    {jobLoading ? (
+                        <div className="empty-state">Ish ma’lumotlari yuklanmoqda...</div>
+                    ) : (
+                        <div className="empty-state">
+                            <p>{editBlocked}</p>
+                            <button type="button" className="btn btn-secondary" onClick={() => navigate("/jobs")}>Ishlarga qaytish</button>
+                        </div>
+                    )}
+                </section>
+            </AppLayout>
+        )
     }
 
     return (
         <AppLayout
-            title="Ish yaratish"
-            subtitle="Xizmat kategoriyasini tanlab, yangi ish e’lon qiling."
+            title={isEdit ? "Ishni tahrirlash" : "Ish yaratish"}
+            subtitle={isEdit ? "E’loningiz ma’lumotlarini yangilang." : "Xizmat kategoriyasini tanlab, yangi ish e’lon qiling."}
         >
             <div className="grid-2">
                 <section className="card">
-                    <h2>Ish e’loni formasi</h2>
+                    <h2>{isEdit ? "Ishni tahrirlash" : "Ish e’loni formasi"}</h2>
                     <p className="muted">Barcha maydonlarni to‘ldiring.</p>
 
                     {notice && <div className="notice ok" style={{ marginBottom: 14 }}>{notice}</div>}
@@ -379,6 +563,44 @@ export default function CreateJob() {
                             onChange={(e) => setForm({ ...form, description: e.target.value })}
                         />
 
+                        <div className="job-image-picker">
+                            <div className="job-image-picker-head">
+                                <div>
+                                    <strong>Rasmlar</strong>
+                                    <span className="muted"> (ixtiyoriy, {images.length}/{MAX_JOB_IMAGES})</span>
+                                </div>
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary"
+                                    onClick={() => imageInputRef.current?.click()}
+                                    disabled={images.length >= MAX_JOB_IMAGES || imageProcessing}
+                                >
+                                    {imageProcessing ? "Tayyorlanmoqda..." : "Rasm qo‘shish"}
+                                </button>
+                                <input
+                                    ref={imageInputRef}
+                                    type="file"
+                                    accept="image/png,image/jpeg,image/webp"
+                                    multiple
+                                    hidden
+                                    onChange={(e) => addImages(e.target.files)}
+                                />
+                            </div>
+                            {images.length > 0 ? (
+                                <div className="job-image-previews">
+                                    {images.map((image) => (
+                                        <div className="job-image-preview" key={image.id}>
+                                            <img src={image.preview} alt="" />
+                                            <button type="button" onClick={() => removeImage(image.id)} aria-label="Rasmni olib tashlash">×</button>
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : (
+                                <div className="muted job-image-hint">Ish joyi, namuna yoki muammo rasmini qo‘shing. PNG, JPG yoki WEBP.</div>
+                            )}
+                            {imageError && <div className="field-error">{imageError}</div>}
+                        </div>
+
                         <div className="form-row">
                             <div className="price-field">
                                 <div className="price-input-row">
@@ -439,8 +661,8 @@ export default function CreateJob() {
                             </div>
                         </div>
 
-                        <button className="btn btn-primary" disabled={!canSubmit || loading}>
-                            {loading ? "Yuborilmoqda..." : "Joylashtirish"}
+                        <button className="btn btn-primary" disabled={!canSubmit || loading || imageProcessing}>
+                            {loading ? "Yuborilmoqda..." : isEdit ? "Saqlash" : "Joylashtirish"}
                         </button>
                     </form>
                 </section>

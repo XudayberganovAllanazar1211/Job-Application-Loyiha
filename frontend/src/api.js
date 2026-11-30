@@ -46,7 +46,9 @@ export async function api(path, { method = "GET", body = null, token = "", signa
             return data
         }
 
-        return { ...data, ok: true, status: response.status }
+        // Keep a "status" field from the server (e.g. a job's "active") instead of
+        // replacing it with the HTTP code; the HTTP code is always in httpStatus.
+        return { status: response.status, ...data, ok: true, httpStatus: response.status }
     } catch (error) {
         if (error?.name === "AbortError") {
             return { ok: false, msg: "So'rov bekor qilindi." }

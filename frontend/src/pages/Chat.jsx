@@ -439,7 +439,7 @@ export default function Chat() {
                     </div>
 
                     {file && <div className="notice" style={{ marginTop: 14 }}>Tanlangan fayl: {file.name}</div>}
-                    <form onSubmit={send} className="actions" style={{ marginTop: 14 }}>
+                    <form onSubmit={send} className="actions chat-composer" style={{ marginTop: 14 }}>
                         <input
                             ref={fileInputRef}
                             type="file"

@@ -9,6 +9,7 @@ import secrets
 import smtplib
 import uuid
 import json
+import io
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request as URLRequest, urlopen
@@ -81,6 +82,7 @@ _RATE_LIMIT_RULES = {
     "/report": (10, 600),
     "/rating": (20, 600),
     "/job": (20, 60),
+    "/job/": (20, 60),
     "/favorites": (120, 60),
     "/profile/avatar": (5, 300),
     "/portfolio/upload": (5, 300),
@@ -422,6 +424,17 @@ class DB:
                 updated_at TEXT NOT NULL
             )
         """)
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS job_images(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                job_id INTEGER NOT NULL,
+                url TEXT NOT NULL,
+                position INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            )
+        """)
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_job_images_job ON job_images(job_id, position)")
 
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS typing_states(
@@ -1997,9 +2010,17 @@ def admin_delete_user(user_id):
         if row[0]:
             profile_files_to_remove.append(row[0])
 
+    for row in db.q(
+        "SELECT url FROM job_images WHERE job_id IN (SELECT id FROM jobs WHERE user_id=? OR worker_id=?)",
+        (user_id, user_id),
+    ).fetchall():
+        if row[0]:
+            profile_files_to_remove.append(row[0])
+
     conn = db.get_connection()
     try:
         cur = conn.cursor()
+        cur.execute("DELETE FROM job_images WHERE job_id IN (SELECT id FROM jobs WHERE user_id=? OR worker_id=?)", (user_id, user_id))
         cur.execute("DELETE FROM messages WHERE sender_id=? OR receiver_id=?", (user_id, user_id))
         cur.execute("DELETE FROM ratings WHERE from_user=? OR to_user=?", (user_id, user_id))
         cur.execute("DELETE FROM job_proposals WHERE worker_id=? OR job_id IN (SELECT id FROM jobs WHERE user_id=? OR worker_id=?)", (user_id, user_id, user_id))
@@ -2031,6 +2052,7 @@ def admin_delete_user(user_id):
         _remove_stored_upload(stored_url, "/uploads/profile_pictures/", PROFILE_UPLOAD_DIR)
         _remove_stored_upload(stored_url, "/uploads/portfolio/", PORTFOLIO_UPLOAD_DIR)
         _remove_stored_upload(stored_url, "/uploads/chat/", CHAT_UPLOAD_DIR)
+        _remove_stored_upload(stored_url, "/uploads/jobs/", JOB_UPLOAD_DIR)
 
     admin_audit("user_delete","user",user_id,"Admin foydalanuvchini o‘chirdi.")
     return jsonify({"msg": "Foydalanuvchi va unga bog'liq ma'lumotlar o'chirildi."})
@@ -2110,9 +2132,11 @@ def admin_delete_job(job_id):
         for row in db.q("SELECT attachment_url FROM messages WHERE job_id=? AND attachment_url!=''", (job_id,)).fetchall()
         if row[0]
     ]
+    job_image_urls = _job_image_urls(job_id)
     conn = db.get_connection()
     try:
         cur = conn.cursor()
+        cur.execute("DELETE FROM job_images WHERE job_id=?", (job_id,))
         cur.execute("DELETE FROM messages WHERE job_id=?", (job_id,))
         cur.execute("DELETE FROM ratings WHERE job_id=?", (job_id,))
         cur.execute("DELETE FROM job_proposals WHERE job_id=?", (job_id,))
@@ -2130,6 +2154,8 @@ def admin_delete_job(job_id):
 
     for attachment_url in attachment_urls_to_remove:
         _remove_stored_upload(attachment_url, "/uploads/chat/", CHAT_UPLOAD_DIR)
+    for image_url in job_image_urls:
+        _remove_stored_upload(image_url, "/uploads/jobs/", JOB_UPLOAD_DIR)
 
     admin_audit("job_delete","job",job_id,"Admin jobni o‘chirdi.")
     return jsonify({"msg": "Ish o‘chirildi."})
@@ -2610,15 +2636,87 @@ def reverse_geocode():
 
 
 # -------- JOBS --------
-@app.route("/job", methods=["POST"])
-@auth
-def add_job():
-    block_response=enforce_block("job_creation")
-    if block_response: return block_response
+JOB_UPLOAD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "uploads", "jobs")
+os.makedirs(JOB_UPLOAD_DIR, exist_ok=True)
+JOB_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
+MAX_JOB_IMAGES = 5
+MAX_JOB_IMAGE_SIZE = 5 * 1024 * 1024
+MAX_JOB_IMAGE_DIMENSION = 1920
 
-    
-    d = request.json or {}
 
+def _prepare_job_images(files):
+    """Validate uploaded job images and re-encode them as WEBP bytes.
+
+    Returns (list_of_bytes, error_message). Nothing is written to disk here so a
+    failed validation never leaves orphan files behind.
+    """
+    files = [f for f in files if f and f.filename]
+    if len(files) > MAX_JOB_IMAGES:
+        return None, f"Ko‘pi bilan {MAX_JOB_IMAGES} ta rasm yuklash mumkin"
+
+    prepared = []
+    for upload in files:
+        extension = upload.filename.rsplit(".", 1)[-1].lower() if "." in upload.filename else ""
+        if extension not in JOB_IMAGE_EXTENSIONS:
+            return None, "Faqat PNG, JPG, JPEG yoki WEBP rasm yuklash mumkin"
+
+        upload.seek(0, os.SEEK_END)
+        size = upload.tell()
+        upload.seek(0)
+        if size > MAX_JOB_IMAGE_SIZE:
+            return None, "Har bir rasm hajmi 5 MB dan oshmasligi kerak"
+
+        try:
+            Image.MAX_IMAGE_PIXELS = 20_000_000
+            with Image.open(upload.stream) as probe:
+                probe.verify()
+            upload.stream.seek(0)
+            with Image.open(upload.stream) as source:
+                picture = ImageOps.exif_transpose(source)
+                if picture.width * picture.height > 20_000_000:
+                    return None, "Rasm o‘lchami juda katta"
+                if picture.mode not in ("RGB", "RGBA"):
+                    picture = picture.convert("RGBA" if "A" in picture.getbands() else "RGB")
+                picture.thumbnail((MAX_JOB_IMAGE_DIMENSION, MAX_JOB_IMAGE_DIMENSION))
+                buffer = io.BytesIO()
+                picture.save(buffer, "WEBP", quality=82, method=6)
+                prepared.append(buffer.getvalue())
+        except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+            return None, "Yuklangan fayl haqiqiy rasm emas"
+
+    return prepared, None
+
+
+def _job_image_urls(job_id):
+    return [
+        row[0]
+        for row in db.q(
+            "SELECT url FROM job_images WHERE job_id=? ORDER BY position, id",
+            (job_id,),
+        ).fetchall()
+    ]
+
+
+@app.route("/uploads/jobs/<path:filename>")
+def job_image_file(filename):
+    return send_from_directory(JOB_UPLOAD_DIR, filename)
+
+
+def _read_job_request():
+    """Return (data, image_files, error_response) for JSON or multipart job requests."""
+    if request.content_type and request.content_type.startswith("multipart/form-data"):
+        try:
+            d = json.loads(request.form.get("payload") or "{}")
+        except (TypeError, ValueError):
+            d = None
+        if not isinstance(d, dict):
+            return None, [], (jsonify({"msg": "Ish ma'lumotlari noto‘g‘ri yuborildi"}), 400)
+        return d, request.files.getlist("images"), None
+    return request.get_json(silent=True) or {}, [], None
+
+
+def _validate_job_fields(d):
+    """Validate the editable job fields. Returns (fields, error_response)."""
     title = str(d.get("title", "")).strip()
     description = str(d.get("description", "")).strip()
     location = str(d.get("location", "")).strip()
@@ -2632,7 +2730,7 @@ def add_job():
         raw_service_ids = [d.get("service_id")]
 
     if len(raw_service_ids) > 20:
-        return jsonify({"msg": "Bir ishda ko‘pi bilan 20 ta xizmat tanlash mumkin"}), 400
+        return None, (jsonify({"msg": "Bir ishda ko‘pi bilan 20 ta xizmat tanlash mumkin"}), 400)
 
     valid_service_ids = []
     seen_service_ids = set()
@@ -2658,7 +2756,7 @@ def add_job():
         custom_service_values = str(d.get("custom_service", "")).split(",")
 
     if len(custom_service_values) > 20:
-        return jsonify({"msg": "Bir ishda ko‘pi bilan 20 ta yangi xizmat nomi bo‘lishi mumkin"}), 400
+        return None, (jsonify({"msg": "Bir ishda ko‘pi bilan 20 ta yangi xizmat nomi bo‘lishi mumkin"}), 400)
 
     custom_services = []
     seen_custom_services = set()
@@ -2666,43 +2764,101 @@ def add_job():
     for item in custom_service_values:
         custom_service = str(item).strip()
         if len(custom_service) > 120:
-            return jsonify({"msg": "Xizmat nomi 120 belgidan oshmasligi kerak"}), 400
+            return None, (jsonify({"msg": "Xizmat nomi 120 belgidan oshmasligi kerak"}), 400)
         key = custom_service.casefold()
         if custom_service and key not in seen_custom_services:
             seen_custom_services.add(key)
             custom_services.append(custom_service)
 
     if not title or not location:
-        return jsonify({"msg": "Sarlavha va manzil maydonlarini to‘ldiring"}), 400
+        return None, (jsonify({"msg": "Sarlavha va manzil maydonlarini to‘ldiring"}), 400)
 
     if len(title) > 160:
-        return jsonify({"msg": "Sarlavha 160 belgidan oshmasligi kerak"}), 400
+        return None, (jsonify({"msg": "Sarlavha 160 belgidan oshmasligi kerak"}), 400)
 
     if len(description) > 5000:
-        return jsonify({"msg": "Tavsif 5000 belgidan oshmasligi kerak"}), 400
+        return None, (jsonify({"msg": "Tavsif 5000 belgidan oshmasligi kerak"}), 400)
 
     if len(location) > 300:
-        return jsonify({"msg": "Manzil 300 belgidan oshmasligi kerak"}), 400
+        return None, (jsonify({"msg": "Manzil 300 belgidan oshmasligi kerak"}), 400)
 
     if not valid_service_ids and not custom_services:
-        return jsonify({"msg": "Kamida bitta xizmat tanlang yoki yangi xizmat nomini kiriting"}), 400
+        return None, (jsonify({"msg": "Kamida bitta xizmat tanlang yoki yangi xizmat nomini kiriting"}), 400)
 
     if not d.get("price"):
-        return jsonify({"msg": "Narx kiritilishi shart"}), 400
+        return None, (jsonify({"msg": "Narx kiritilishi shart"}), 400)
 
     try:
         price = float(d["price"])
     except (TypeError, ValueError):
-        return jsonify({"msg": "Narx noto'g'ri kiritilgan"}), 400
+        return None, (jsonify({"msg": "Narx noto'g'ri kiritilgan"}), 400)
 
     if not math.isfinite(price) or price <= 0 or price > 100000000000:
-        return jsonify({"msg": "Narx 0 dan katta va 100 000 000 000 dan oshmasligi kerak"}), 400
+        return None, (jsonify({"msg": "Narx 0 dan katta va 100 000 000 000 dan oshmasligi kerak"}), 400)
 
     if currency != "UZS":
-        return jsonify({"msg": "Hozircha FinJob to‘lovlari faqat UZS valyutasida ishlaydi"}), 400
+        return None, (jsonify({"msg": "Hozircha FinJob to‘lovlari faqat UZS valyutasida ishlaydi"}), 400)
 
-    primary_service_id = valid_service_ids[0] if valid_service_ids else None
-    custom_service_text = ", ".join(custom_services)
+    return {
+        "title": title,
+        "description": description,
+        "location": location,
+        "currency": currency,
+        "price": price,
+        "service_ids": valid_service_ids,
+        "custom_services": custom_services,
+    }, None
+
+
+def _save_job_services(job_id, service_ids, custom_services):
+    db.q("DELETE FROM job_services WHERE job_id=?", (job_id,)).close()
+    for service_id in service_ids:
+        db.q(
+            "INSERT INTO job_services(job_id,service_id,custom_service) VALUES(?,?,?)",
+            (job_id, service_id, ""),
+        ).close()
+    for custom_service in custom_services:
+        db.q(
+            "INSERT INTO job_services(job_id,service_id,custom_service) VALUES(?,?,?)",
+            (job_id, None, custom_service),
+        ).close()
+
+
+def _store_job_images(job_id, prepared_images, start_position, now_time):
+    image_urls = []
+    for offset, image_bytes in enumerate(prepared_images):
+        filename = f"{job_id}_{uuid.uuid4().hex}.webp"
+        with open(os.path.join(JOB_UPLOAD_DIR, filename), "wb") as handle:
+            handle.write(image_bytes)
+        image_url = f"/uploads/jobs/{filename}"
+        db.q(
+            "INSERT INTO job_images(job_id,url,position,created_at) VALUES(?,?,?,?)",
+            (job_id, image_url, start_position + offset, now_time),
+        ).close()
+        image_urls.append(image_url)
+    return image_urls
+
+
+@app.route("/job", methods=["POST"])
+@auth
+def add_job():
+    block_response=enforce_block("job_creation")
+    if block_response: return block_response
+
+    d, image_files, error = _read_job_request()
+    if error:
+        return error
+    fields, error = _validate_job_fields(d)
+    if error:
+        return error
+
+    prepared_images, image_error = _prepare_job_images(image_files)
+    if image_error:
+        return jsonify({"msg": image_error}), 400
+
+    service_ids = fields["service_ids"]
+    primary_service_id = service_ids[0] if service_ids else None
+    custom_service_text = ", ".join(fields["custom_services"])
     now_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     insert_result = db.q(
@@ -2712,36 +2868,91 @@ def add_job():
             request.uid,
             primary_service_id,
             custom_service_text,
-            title,
-            description,
-            price,
-            location,
+            fields["title"],
+            fields["description"],
+            fields["price"],
+            fields["location"],
             None,
             "active",
             now_time,
-            currency,
+            fields["currency"],
             None,
         ),
     )
     job_id = insert_result.lastrowid
     insert_result.close()
 
-    for service_id in valid_service_ids:
-        result = db.q(
-            "INSERT INTO job_services(job_id,service_id,custom_service) VALUES(?,?,?)",
-            (job_id, service_id, ""),
-        )
-        result.close()
+    _save_job_services(job_id, service_ids, fields["custom_services"])
+    image_urls = _store_job_images(job_id, prepared_images, 0, now_time)
 
-    for custom_service in custom_services:
-        result = db.q(
-            "INSERT INTO job_services(job_id,service_id,custom_service) VALUES(?,?,?)",
-            (job_id, None, custom_service),
-        )
-        result.close()
+    notify_matching_users(job_id, fields["title"], request.uid)
+    return jsonify({"msg": "ok", "id": job_id, "images": image_urls})
 
-    notify_matching_users(job_id, title, request.uid)
-    return jsonify({"msg": "ok"})
+
+@app.route("/job/<int:job_id>", methods=["PATCH"])
+@auth
+def update_job(job_id):
+    block_response=enforce_block("job_creation")
+    if block_response: return block_response
+
+    job = db.q("SELECT user_id, status FROM jobs WHERE id=?", (job_id,)).fetchone()
+    if not job or job[0] != request.uid:
+        return jsonify({"msg": "Ish topilmadi"}), 404
+    if job[1] != "active":
+        return jsonify({"msg": "Faqat faol (hali qabul qilinmagan) ishni tahrirlash mumkin"}), 409
+
+    d, image_files, error = _read_job_request()
+    if error:
+        return error
+    fields, error = _validate_job_fields(d)
+    if error:
+        return error
+
+    current_images = _job_image_urls(job_id)
+    keep_images = d.get("keep_images", current_images)
+    if not isinstance(keep_images, list):
+        return jsonify({"msg": "Rasmlar ro‘yxati noto‘g‘ri yuborildi"}), 400
+    kept = []
+    for url in keep_images:
+        if url in current_images and url not in kept:
+            kept.append(url)
+
+    image_files = [f for f in image_files if f and f.filename]
+    if len(kept) + len(image_files) > MAX_JOB_IMAGES:
+        return jsonify({"msg": f"Ko‘pi bilan {MAX_JOB_IMAGES} ta rasm bo‘lishi mumkin"}), 400
+    prepared_images, image_error = _prepare_job_images(image_files)
+    if image_error:
+        return jsonify({"msg": image_error}), 400
+
+    service_ids = fields["service_ids"]
+    db.q(
+        """UPDATE jobs SET service_id=?, custom_service=?, title=?, description=?, price=?, location=?, currency=?
+           WHERE id=? AND user_id=? AND status='active'""",
+        (
+            service_ids[0] if service_ids else None,
+            ", ".join(fields["custom_services"]),
+            fields["title"],
+            fields["description"],
+            fields["price"],
+            fields["location"],
+            fields["currency"],
+            job_id,
+            request.uid,
+        ),
+    ).close()
+    _save_job_services(job_id, service_ids, fields["custom_services"])
+
+    removed = [url for url in current_images if url not in kept]
+    for url in removed:
+        db.q("DELETE FROM job_images WHERE job_id=? AND url=?", (job_id, url)).close()
+    for position, url in enumerate(kept):
+        db.q("UPDATE job_images SET position=? WHERE job_id=? AND url=?", (position, job_id, url)).close()
+    now_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    _store_job_images(job_id, prepared_images, len(kept), now_time)
+    for url in removed:
+        _remove_stored_upload(url, "/uploads/jobs/", JOB_UPLOAD_DIR)
+
+    return jsonify({"msg": "ok", "id": job_id, "images": _job_image_urls(job_id)})
 
 
 @app.route("/jobs")
@@ -2768,7 +2979,9 @@ def get_jobs():
                    COALESCE(NULLIF(s.name, ''), j.custom_service)
                ) as service_name,
                j.created_at, j.owner_finished, j.worker_finished,
-               c.first_name as creator_first, c.last_name as creator_last, c.username as creator_username
+               c.first_name as creator_first, c.last_name as creator_last, c.username as creator_username,
+               (SELECT ji.url FROM job_images ji WHERE ji.job_id = j.id ORDER BY ji.position, ji.id LIMIT 1) as image_url,
+               (SELECT COUNT(*) FROM job_images ji WHERE ji.job_id = j.id) as image_count
         FROM jobs j
         LEFT JOIN users w ON j.worker_id = w.id
         LEFT JOIN users c ON j.user_id = c.id
@@ -2783,34 +2996,52 @@ def get_jobs():
         (request.uid, request.uid),
     ).fetchall()
 
-    return jsonify(
-        rows(
-            r,
-            [
-                "id",
-                "title",
-                "price",
-                "currency",
-                "location",
-                "status",
-                "user_id",
-                "worker_id",
-                "worker_first",
-                "worker_last",
-                "worker_username",
-                "description",
-                "service_id",
-                "proposal_count",
-                "service_name",
-                "created_at",
-                "owner_finished",
-                "worker_finished",
-                "creator_first",
-                "creator_last",
-                "creator_username",
-            ],
-        )
+    jobs = rows(
+        r,
+        [
+            "id",
+            "title",
+            "price",
+            "currency",
+            "location",
+            "status",
+            "user_id",
+            "worker_id",
+            "worker_first",
+            "worker_last",
+            "worker_username",
+            "description",
+            "service_id",
+            "proposal_count",
+            "service_name",
+            "created_at",
+            "owner_finished",
+            "worker_finished",
+            "creator_first",
+            "creator_last",
+            "creator_username",
+            "image_url",
+            "image_count",
+        ],
     )
+
+    images_by_job = {}
+    for image_job_id, image_url in db.q(
+        """SELECT ji.job_id, ji.url FROM job_images ji
+           JOIN jobs j ON j.id = ji.job_id
+           WHERE j.status = 'active'
+              OR (
+                  j.status IN ('payment_pending', 'accepted', 'pending_finish', 'finished')
+                  AND (j.user_id = ? OR j.worker_id = ?)
+              )
+           ORDER BY ji.job_id, ji.position, ji.id""",
+        (request.uid, request.uid),
+    ).fetchall():
+        images_by_job.setdefault(image_job_id, []).append(image_url)
+    for job in jobs:
+        job["images"] = images_by_job.get(job["id"], [])
+
+    return jsonify(jobs)
 
 @app.route("/jobs/<int:job_id>")
 @auth
@@ -2868,6 +3099,21 @@ def get_job_detail(job_id):
         "creator_first": r[18],
         "creator_last": r[19],
         "creator_username": r[20],
+        "images": _job_image_urls(r[0]),
+        "service_ids": [
+            row[0]
+            for row in db.q(
+                "SELECT service_id FROM job_services WHERE job_id=? AND service_id IS NOT NULL ORDER BY id",
+                (r[0],),
+            ).fetchall()
+        ],
+        "custom_services": [
+            row[0]
+            for row in db.q(
+                "SELECT custom_service FROM job_services WHERE job_id=? AND service_id IS NULL AND custom_service!='' ORDER BY id",
+                (r[0],),
+            ).fetchall()
+        ],
     })
 
 

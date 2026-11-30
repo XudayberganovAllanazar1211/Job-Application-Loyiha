@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 from io import BytesIO
@@ -943,6 +944,143 @@ class JobPlatformTestCase(unittest.TestCase):
             content_type="multipart/form-data",
         )
         self.assertEqual(bad.status_code, 400)
+
+    def test_10f_job_images_and_edit_flow(self):
+        from PIL import Image
+
+        def png(size=(2400, 1600), color=(30, 90, 200)):
+            buffer = BytesIO()
+            Image.new("RGB", size, color).save(buffer, "PNG")
+            buffer.seek(0)
+            return buffer
+
+        def stored_path(url):
+            return os.path.join(main.JOB_UPLOAD_DIR, url.rsplit("/", 1)[-1])
+
+        owner = main.db.q(
+            "SELECT id, role, COALESCE(token_version,0) FROM users WHERE username=?", ("tester_creator",)
+        ).fetchone()
+        worker = main.db.q(
+            "SELECT id, role, COALESCE(token_version,0) FROM users WHERE username=?", ("tester_worker",)
+        ).fetchone()
+        owner_headers = {"Authorization": f"Bearer {main.token(owner[0], owner[1] or 'user', owner[2])}"}
+        worker_headers = {"Authorization": f"Bearer {main.token(worker[0], worker[1] or 'user', worker[2])}"}
+        service_id = main.db.q("SELECT id FROM services ORDER BY id LIMIT 1").fetchone()[0]
+        payload = {
+            "title": "Rasmli ish",
+            "description": "Rasmlar bilan e'lon",
+            "location": "Toshkent",
+            "price": 150000,
+            "service_ids": [service_id],
+        }
+        created_job_ids = []
+
+        # JSON creation without images still works and returns an empty image list.
+        plain = self.client.post("/job", headers=owner_headers, json=payload)
+        self.assertEqual(plain.status_code, 200)
+        self.assertEqual(plain.get_json()["images"], [])
+        created_job_ids.append(plain.get_json()["id"])
+
+        # Multipart creation stores images as resized WEBP files.
+        created = self.client.post(
+            "/job",
+            headers=owner_headers,
+            data={"payload": json.dumps(payload), "images": [(png(), "a.png"), (png(color=(200, 40, 40)), "b.png")]},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(created.status_code, 200)
+        body = created.get_json()
+        job_id = body["id"]
+        created_job_ids.append(job_id)
+        self.assertEqual(len(body["images"]), 2)
+        for url in body["images"]:
+            with Image.open(stored_path(url)) as stored:
+                self.assertEqual(stored.format, "WEBP")
+                self.assertLessEqual(max(stored.size), main.MAX_JOB_IMAGE_DIMENSION)
+
+        # Invalid uploads are rejected before any job is created.
+        jobs_before = main.db.q("SELECT COUNT(*) FROM jobs").fetchone()[0]
+        not_image = self.client.post(
+            "/job",
+            headers=owner_headers,
+            data={"payload": json.dumps(payload), "images": [(BytesIO(b"not an image"), "x.png")]},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(not_image.status_code, 400)
+        too_many = self.client.post(
+            "/job",
+            headers=owner_headers,
+            data={"payload": json.dumps(payload), "images": [(png((40, 40)), f"{i}.png") for i in range(main.MAX_JOB_IMAGES + 1)]},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(too_many.status_code, 400)
+        self.assertEqual(main.db.q("SELECT COUNT(*) FROM jobs").fetchone()[0], jobs_before)
+
+        # List and detail expose images; detail also exposes services for the edit form.
+        listed = next(job for job in self.client.get("/jobs", headers=worker_headers).get_json() if job["id"] == job_id)
+        self.assertEqual(listed["image_url"], body["images"][0])
+        self.assertEqual(listed["image_count"], 2)
+        self.assertEqual(listed["images"], body["images"])
+        detail = self.client.get(f"/jobs/{job_id}", headers=owner_headers).get_json()
+        self.assertEqual(detail["status"], "active")
+        self.assertEqual(detail["images"], body["images"])
+        self.assertEqual(detail["service_ids"], [service_id])
+        served = self.client.get(body["images"][0])
+        self.assertEqual(served.status_code, 200)
+        self.assertEqual(served.mimetype, "image/webp")
+        served.close()
+
+        # Owner edit: change fields, drop the first image, keep the second, add a new one.
+        first, second = body["images"]
+        edited = self.client.patch(
+            f"/job/{job_id}",
+            headers=owner_headers,
+            data={
+                "payload": json.dumps(dict(payload, title="Yangilangan ish", price=175000,
+                                           custom_services=["Maxsus xizmat"], keep_images=[second])),
+                "images": [(png((300, 200), (20, 160, 60)), "c.png")],
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(edited.status_code, 200)
+        edited_images = edited.get_json()["images"]
+        self.assertEqual(len(edited_images), 2)
+        self.assertEqual(edited_images[0], second)
+        self.assertFalse(os.path.exists(stored_path(first)))
+        detail = self.client.get(f"/jobs/{job_id}", headers=owner_headers).get_json()
+        self.assertEqual(detail["title"], "Yangilangan ish")
+        self.assertEqual(detail["price"], 175000)
+        self.assertEqual(detail["custom_services"], ["Maxsus xizmat"])
+
+        # A JSON edit without keep_images leaves the images alone.
+        json_edit = self.client.patch(f"/job/{job_id}", headers=owner_headers, json=dict(payload, title="JSON edit"))
+        self.assertEqual(json_edit.status_code, 200)
+        self.assertEqual(json_edit.get_json()["images"], edited_images)
+
+        # Too many images in total on edit.
+        over_limit = self.client.patch(
+            f"/job/{job_id}",
+            headers=owner_headers,
+            data={"payload": json.dumps(payload), "images": [(png((40, 40)), f"{i}.png") for i in range(main.MAX_JOB_IMAGES - 1)]},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(over_limit.status_code, 400)
+
+        # Only the owner can edit, and only while the job is still active.
+        self.assertEqual(self.client.patch(f"/job/{job_id}", headers=worker_headers, json=payload).status_code, 404)
+        main.db.q("UPDATE jobs SET status='accepted', worker_id=? WHERE id=?", (worker[0], created_job_ids[0])).close()
+        self.assertEqual(self.client.patch(f"/job/{created_job_ids[0]}", headers=owner_headers, json=payload).status_code, 409)
+
+        # Deleting the job removes its image files.
+        for created_id in created_job_ids:
+            deleted = self.client.delete(f"/admin/job/{created_id}", headers=owner_headers)
+            self.assertEqual(deleted.status_code, 200)
+        for url in edited_images:
+            self.assertFalse(os.path.exists(stored_path(url)))
+        self.assertEqual(
+            main.db.q("SELECT COUNT(*) FROM job_images WHERE job_id IN (?,?)", tuple(created_job_ids)).fetchone()[0],
+            0,
+        )
 
     def test_10d_chat_v2_flow(self):
         owner_login = self.client.post(

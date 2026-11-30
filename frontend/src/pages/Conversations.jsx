@@ -50,13 +50,13 @@ export default function Conversations() {
                         <span>Biror ish bo‘yicha bajaruvchi yoki ish egasi bilan muloqot boshlang.</span>
                     </div>
                 ) : (
-                    <div style={{ display: "grid", gap: 10 }}>
+                    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10 }}>
                         {items.map((item) => (
                             <button
                                 key={item.job_id}
                                 type="button"
                                 className="card"
-                                style={{ margin: 0, textAlign: "left", cursor: "pointer", width: "100%" }}
+                                style={{ margin: 0, textAlign: "left", cursor: "pointer", width: "100%", minWidth: 0 }}
                                 onClick={() => navigate(`/chat/${item.job_id}`)}
                             >
                                 <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start" }}>

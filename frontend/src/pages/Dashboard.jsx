@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import { api } from "../api"
+import { JobCardImage, JobImageGallery } from "../components/JobImages"
+import { revealOnNarrowScreen } from "../mobile"
 
 function formatTimeAgo(dateString) {
     if (!dateString) return "Vaqt noma'lum"
@@ -128,6 +130,7 @@ export default function Dashboard() {
 
     const selectJob = async (job) => {
         setSelectedJob(job)
+        revealOnNarrowScreen(".dashboard-job-details", 700)
         await loadMessages(job)
     }
 
@@ -380,6 +383,7 @@ export default function Dashboard() {
                                     style={{ cursor: "pointer" }}
                                     onClick={() => selectJob(job)}
                                 >
+                                    <JobCardImage job={job} />
                                     <h3 className="job-title">{job.title}</h3>
                                     <p className="job-desc">{job.description || "Tavsif kiritilmagan"}</p>
                                     <div className="meta" style={{ marginBottom: 12 }}>
@@ -575,11 +579,19 @@ export default function Dashboard() {
                         <div className="dashboard-job-detail-body">
                             <div>
                                 <span className="helper">NOMI</span>
-                                <h2 className="dashboard-job-detail-title">{selectedJob.title}</h2>
+                                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
+                                    <h2 className="dashboard-job-detail-title" style={{ marginBottom: 0 }}>{selectedJob.title}</h2>
+                                    {String(selectedJob.user_id) === String(user?.id) && String(selectedJob.status || "").toLowerCase() === "active" && (
+                                        <button type="button" className="btn btn-secondary" onClick={() => navigate(`/jobs/${selectedJob.id}/edit`)}>
+                                            ✎ Tahrirlash
+                                        </button>
+                                    )}
+                                </div>
                             </div>
                             <div className="dashboard-job-detail-section">
                                 <span className="helper">TAVSIF</span>
                                 <p>{selectedJob.description || "Tavsif kiritilmagan."}</p>
+                                <JobImageGallery images={selectedJob.images} />
                             </div>
                             <div className="dashboard-job-detail-facts">
                                 <div><span>Narx</span><strong>{selectedJob.price ?? "-"} {selectedJob.currency || "UZS"}</strong></div>

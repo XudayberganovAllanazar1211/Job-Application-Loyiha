@@ -13,6 +13,10 @@ export default function GoogleAuthButton({ onSuccess, disabled = false }) {
         const render = () => {
             if (!window.google?.accounts?.id || !buttonRef.current) return
             buttonRef.current.innerHTML = ""
+            // Google needs a fixed pixel width (200–400); fit it to the space we have so it
+            // does not stretch the page on phones.
+            const available = Math.floor(buttonRef.current.clientWidth || 360)
+            const width = Math.max(200, Math.min(360, available))
             window.google.accounts.id.initialize({
                 client_id: clientId,
                 callback: (response) => {
@@ -26,7 +30,7 @@ export default function GoogleAuthButton({ onSuccess, disabled = false }) {
                 size: "large",
                 shape: "rectangular",
                 text: "continue_with",
-                width: 360
+                width
             })
         }
 

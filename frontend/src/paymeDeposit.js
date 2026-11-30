@@ -13,7 +13,7 @@ const formatUzs = (value) => Number(value || 0).toLocaleString("uz-UZ")
 // as `deposit_status`; restore it here. Failed responses keep `status` = HTTP code (used for 404 handling).
 export function normalizeDepositResponse(result) {
     if (!result?.ok) return result
-    return { ...result, httpStatus: result.status, status: result.deposit_status }
+    return { ...result, httpStatus: result.httpStatus ?? result.status, status: result.deposit_status }
 }
 
 export function validateDepositAmount(raw, config) {
