@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import { api } from "../api"
-import { maxDeadlineIso, todayIso } from "../deadline"
+import { maxDeadlineIso, toIsoDate, todayIso } from "../deadline"
+import JobCard from "../jobs/JobCard"
+import { formatDate, formatPrice, jobFormChecklist } from "../jobs/jobFormat"
 
 const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "")
 
@@ -10,6 +12,24 @@ const MAX_JOB_IMAGES = 5
 const MAX_JOB_IMAGE_BYTES = 5 * 1024 * 1024
 const MAX_TOTAL_UPLOAD_BYTES = 9.5 * 1024 * 1024
 const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"]
+const TITLE_MAX = 160
+const DESCRIPTION_MAX = 5000
+const DRAFT_KEY = "finjob-job-draft"
+const EMPTY_FORM = { title: "", description: "", price: "", currency: "UZS", location: "", deadline: "" }
+const DEADLINE_SHORTCUTS = [
+    { label: "3 kun", days: 3 },
+    { label: "1 hafta", days: 7 },
+    { label: "2 hafta", days: 14 },
+    { label: "1 oy", days: 30 }
+]
+const DESCRIPTION_TEMPLATE = "Vazifa:\n- \n\nTalablar:\n- \n\nKutilayotgan natija:\n- \n\nQo‘shimcha:\n- "
+const TIPS = [
+    ["Aniq sarlavha", "Natijani ayting: “Oshxona jo‘mragini almashtirish”, “Logo uchun 3 ta variant”."],
+    ["Batafsil tavsif", "Vazifa, talablar, kutilgan natija va format — mutaxassis aniq narx aytishi osonlashadi."],
+    ["Realistik narx", "Budjetni ish hajmiga mos qo‘ying. Kelishsa bo‘ladigan bo‘lsa, tavsifda yozing."],
+    ["Xavfsiz manzil", "Hudud yoki mahallani yozing — to‘liq uy manzilini e’londa ko‘rsatmang."],
+    ["Rasm qo‘shing", "Rasmli e’lonlar ko‘proq taklif oladi: ish joyi, namuna yoki muammo rasmi."]
+]
 
 // Downscale large photos in the browser so several phone pictures fit in one request.
 async function shrinkImage(file, maxDimension = 1920) {
@@ -35,10 +55,7 @@ async function shrinkImage(file, maxDimension = 1920) {
 }
 
 function buildServiceTree(services) {
-    const nodes = Object.fromEntries(services.map((service) => [
-        String(service.id),
-        { ...service, children: [] }
-    ]))
+    const nodes = Object.fromEntries(services.map((service) => [String(service.id), { ...service, children: [] }]))
     const roots = []
     services.forEach((service) => {
         const node = nodes[String(service.id)]
@@ -51,25 +68,18 @@ function buildServiceTree(services) {
 function ServiceNode({ node, level, selected, onSelect }) {
     const [open, setOpen] = useState(false)
     const hasChildren = node.children.length > 0
-
     return (
         <div>
             <div className="service-tree-row" style={{ paddingLeft: 10 + level * 20 }}>
                 {hasChildren ? (
-                    <button type="button" className="service-tree-toggle" onClick={() => setOpen(!open)}>
+                    <button type="button" className="service-tree-toggle" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`${node.name} bo‘limini ${open ? "yopish" : "ochish"}`}>
                         {open ? "▾" : "▸"}
                     </button>
                 ) : <span className="service-tree-spacer" />}
                 <button
                     type="button"
                     className={selected.includes(String(node.id)) ? "service-tree-item selected" : "service-tree-item"}
-                    onClick={() => {
-                        if (hasChildren) {
-                            setOpen((current) => !current)
-                        } else {
-                            onSelect(node)
-                        }
-                    }}
+                    onClick={() => (hasChildren ? setOpen((current) => !current) : onSelect(node))}
                 >
                     {node.name}
                 </button>
@@ -81,46 +91,80 @@ function ServiceNode({ node, level, selected, onSelect }) {
     )
 }
 
+function readDraft() {
+    try {
+        const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null")
+        return draft && typeof draft === "object" ? draft : null
+    } catch {
+        return null
+    }
+}
+
+function draftHasContent(draft) {
+    if (!draft) return false
+    const form = draft.form || {}
+    return Boolean(form.title || form.description || form.price || form.location || draft.serviceIds?.length || draft.customServices?.length)
+}
+
+function Section({ step, title, hint, children, error }) {
+    return (
+        <section className={`cj-card ${error ? "has-error" : ""}`}>
+            <header className="cj-card-head">
+                <span className="cj-step" aria-hidden="true">{step}</span>
+                <div>
+                    <h2>{title}</h2>
+                    {hint && <p>{hint}</p>}
+                </div>
+            </header>
+            {children}
+            {error && <div className="cj-error" role="alert">{error}</div>}
+        </section>
+    )
+}
+
 export default function CreateJob() {
+    const navigate = useNavigate()
+    const { jobId } = useParams()
+    const isEdit = Boolean(jobId)
+    const token = localStorage.getItem("token") || ""
+
+    // A saved draft is restored only when creating (never over an existing job).
+    const [initialDraft] = useState(() => (isEdit ? null : readDraft()))
+    const [draftRestored, setDraftRestored] = useState(() => draftHasContent(initialDraft))
+
     const [services, setServices] = useState([])
     const [serviceSearch, setServiceSearch] = useState("")
     const [showCategories, setShowCategories] = useState(false)
-    const [selectedServiceIds, setSelectedServiceIds] = useState([])
-    const [customServices, setCustomServices] = useState([])
-    const [form, setForm] = useState({
-        service_id: "",
-        title: "",
-        description: "",
-        price: "",
-        currency: "UZS",
-        location: "",
-        deadline: ""
-    })
+    const [selectedServiceIds, setSelectedServiceIds] = useState(() => (initialDraft?.serviceIds || []).map(String))
+    const [customServices, setCustomServices] = useState(() => initialDraft?.customServices || [])
+    const [form, setForm] = useState(() => ({ ...EMPTY_FORM, ...(initialDraft?.form || {}) }))
     const [originalDeadline, setOriginalDeadline] = useState("")
-    const [notice, setNotice] = useState("")
+    const [notice, setNotice] = useState(null)
     const [loading, setLoading] = useState(false)
-    const [priceError, setPriceError] = useState("")
+    const [attempted, setAttempted] = useState(false)
     const [locationLoading, setLocationLoading] = useState(false)
     const [locationError, setLocationError] = useState("")
     const [images, setImages] = useState([])
     const [imageError, setImageError] = useState("")
     const [imageProcessing, setImageProcessing] = useState(false)
-    const imageInputRef = useRef(null)
-    const imagesRef = useRef(images)
-    const navigate = useNavigate()
-    const { jobId } = useParams()
-    const isEdit = Boolean(jobId)
+    const [dragOver, setDragOver] = useState(false)
     const [jobLoading, setJobLoading] = useState(isEdit)
     const [editBlocked, setEditBlocked] = useState("")
-    const token = localStorage.getItem("token") || ""
+    const imageInputRef = useRef(null)
+    const imagesRef = useRef(images)
+    const descriptionRef = useRef(null)
+
+    const setField = (name, value) => setForm((current) => ({ ...current, [name]: value }))
+
     const filteredServices = useMemo(() => {
         const query = serviceSearch.trim().toLowerCase()
         if (!query) return services
-
         return services.filter((service) => service.name.toLowerCase().includes(query))
     }, [services, serviceSearch])
-
     const filteredServiceTree = useMemo(() => buildServiceTree(filteredServices), [filteredServices])
+    const parentIds = useMemo(() => new Set(services.filter((service) => service.parent_id != null).map((service) => String(service.parent_id))), [services])
+    const serviceName = (id) => services.find((service) => String(service.id) === String(id))?.name || "Xizmat"
+    const allServiceNames = [...selectedServiceIds.map(serviceName), ...customServices]
 
     useEffect(() => {
         const load = async () => {
@@ -140,8 +184,36 @@ export default function CreateJob() {
         })
     }, [])
 
+    // Autosave the draft (text fields and services; photos cannot be stored).
     useEffect(() => {
-        if (!jobId) return
+        if (isEdit) return undefined
+        const timer = setTimeout(() => {
+            try {
+                const draft = { form, serviceIds: selectedServiceIds, customServices, savedAt: Date.now() }
+                if (draftHasContent(draft)) localStorage.setItem(DRAFT_KEY, JSON.stringify(draft))
+                else localStorage.removeItem(DRAFT_KEY)
+            } catch {
+                // Storage unavailable: the form still works, it just is not remembered.
+            }
+        }, 400)
+        return () => clearTimeout(timer)
+    }, [isEdit, form, selectedServiceIds, customServices])
+
+    const discardDraft = () => {
+        try {
+            localStorage.removeItem(DRAFT_KEY)
+        } catch {
+            // ignore
+        }
+        setForm(EMPTY_FORM)
+        setSelectedServiceIds([])
+        setCustomServices([])
+        setAttempted(false)
+        setDraftRestored(false)
+    }
+
+    useEffect(() => {
+        if (!jobId) return undefined
         let cancelled = false
         const loadJob = async () => {
             const job = await api(`/jobs/${jobId}`, { token })
@@ -153,7 +225,7 @@ export default function CreateJob() {
             }
             let me = null
             try {
-                me = JSON.parse(localStorage.getItem("user") || localStorage.getItem("foydalanuvchi") || "null")
+                me = JSON.parse(localStorage.getItem("user") || "null")
             } catch {
                 me = null
             }
@@ -166,7 +238,6 @@ export default function CreateJob() {
                 return
             }
             setForm({
-                service_id: "",
                 title: job.title || "",
                 description: job.description || "",
                 price: job.price != null ? String(job.price) : "",
@@ -190,6 +261,7 @@ export default function CreateJob() {
         }
     }, [jobId, token])
 
+    // ----- images -----
     const addImages = async (fileList) => {
         const picked = Array.from(fileList || [])
         if (imageInputRef.current) imageInputRef.current.value = ""
@@ -243,26 +315,58 @@ export default function CreateJob() {
         setImageError("")
     }
 
-    const canSubmit = useMemo(
-        () =>
-            (selectedServiceIds.length > 0 || customServices.length > 0) &&
-            form.title.trim() &&
-            form.description.trim() &&
-            form.price &&
-            !priceError &&
-            form.location.trim(),
-        [form, selectedServiceIds, customServices, priceError]
-    )
+    // When editing, the server keeps saved photos first and appends new ones,
+    // so a photo can only move among photos of the same kind.
+    const canSwap = (a, b) => Boolean(a && b) && (!isEdit || Boolean(a.existing) === Boolean(b.existing))
+    const moveImage = (index, step) => {
+        setImages((current) => {
+            const target = index + step
+            if (!canSwap(current[index], current[target])) return current
+            const next = [...current]
+            ;[next[index], next[target]] = [next[target], next[index]]
+            return next
+        })
+    }
+    const canBeCover = (image) => !isEdit || image.existing || !images.some((item) => item.existing)
+    const makeCover = (index) => {
+        setImages((current) => {
+            const next = [...current]
+            const [picked] = next.splice(index, 1)
+            return [picked, ...next]
+        })
+    }
 
+    // ----- validation -----
+    const priceNumber = Number(form.price)
+    const priceError = form.price !== "" && (!Number.isFinite(priceNumber) || priceNumber <= 0 || priceNumber > 100000000000)
+        ? "Narx 0 dan katta va 100 000 000 000 dan oshmasligi kerak."
+        : ""
+    const checklist = jobFormChecklist({
+        services: selectedServiceIds.length + customServices.length,
+        title: form.title,
+        description: form.description,
+        price: priceError ? "" : form.price,
+        location: form.location,
+        images: images.length
+    })
+    const missingRequired = checklist.filter((item) => item.required && !item.done)
+    const progress = Math.round((checklist.filter((item) => item.done).length / checklist.length) * 100)
+    const errors = attempted ? {
+        service: missingRequired.some((item) => item.key === "service") ? "Kamida bitta soha tanlang." : "",
+        title: missingRequired.some((item) => item.key === "title") ? "Sarlavha kamida 8 belgidan iborat bo‘lsin." : "",
+        description: missingRequired.some((item) => item.key === "description") ? "Tavsifni batafsilroq yozing (kamida 30 belgi)." : "",
+        price: priceError || (missingRequired.some((item) => item.key === "price") ? "Narxni kiriting." : ""),
+        location: missingRequired.some((item) => item.key === "location") ? "Manzilni kiriting yoki aniqlang." : ""
+    } : { price: priceError }
+
+    // ----- location -----
     const detectLocation = () => {
         if (!navigator.geolocation) {
-            setLocationError("Brauzeringiz joylashuvni aniqlashni qo'llab-quvvatlamaydi.")
+            setLocationError("Brauzeringiz joylashuvni aniqlashni qo‘llab-quvvatlamaydi.")
             return
         }
-
         setLocationError("")
         setLocationLoading(true)
-
         let bestPosition = null
         let finished = false
         let watchId = null
@@ -270,102 +374,89 @@ export default function CreateJob() {
         const finish = async (position) => {
             if (finished || !position) return
             finished = true
-
             if (watchId !== null) navigator.geolocation.clearWatch(watchId)
-
             const { latitude, longitude, accuracy } = position.coords
-
             if (accuracy > 5000) {
-                setLocationError(
-                    `Kompyuter joylashuvni juda noaniq aniqladi (taxminan ${Math.round(accuracy / 100) / 10} km). Windows'da Manzil Service va Wi-Fi joylashuvini yoqing yoki joylashuvni qo'lda kiriting.`
-                )
+                setLocationError(`Joylashuv juda noaniq aniqlandi (taxminan ${Math.round(accuracy / 100) / 10} km). Manzilni qo‘lda kiriting.`)
                 setLocationLoading(false)
                 return
             }
-
-            const result = await api(
-                `/reverse-geocode?lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}`,
-                { token }
-            )
-
+            const result = await api(`/reverse-geocode?lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}`, { token })
             if (result?.ok && result.location) {
-                setForm((current) => ({ ...current, location: result.location }))
-                setLocationError(
-                    accuracy > 1000
-                        ? `Joylashuv topildi, lekin aniqlik taxminan ${Math.round(accuracy)} metr.`
-                        : ""
-                )
+                setField("location", result.location)
+                setLocationError(accuracy > 1000 ? `Joylashuv topildi, lekin aniqlik taxminan ${Math.round(accuracy)} metr.` : "")
             } else {
-                setLocationError(result?.msg || "Joylashuv manzilini aniqlab bo'lmadi.")
+                setLocationError(result?.msg || "Joylashuv manzilini aniqlab bo‘lmadi.")
             }
-
             setLocationLoading(false)
         }
 
-        const handlePosition = (position) => {
-            if (!bestPosition || position.coords.accuracy < bestPosition.coords.accuracy) {
-                bestPosition = position
-            }
-
-            if (position.coords.accuracy <= 100) {
-                finish(position)
-            }
-        }
-
         watchId = navigator.geolocation.watchPosition(
-            handlePosition,
+            (position) => {
+                if (!bestPosition || position.coords.accuracy < bestPosition.coords.accuracy) bestPosition = position
+                if (position.coords.accuracy <= 100) finish(position)
+            },
             (error) => {
                 if (finished) return
-
                 if (bestPosition) {
                     finish(bestPosition)
                     return
                 }
-
-                if (error.code === 1) {
-                    setLocationError("Joylashuvga ruxsat berilmadi. Chrome va Windows sozlamalaridan ruxsat bering.")
-                } else if (error.code === 2) {
-                    setLocationError("Joylashuv aniqlanmadi. Windows Manzil Service va Wi-Fi'ni tekshiring.")
-                } else if (error.code === 3) {
-                    setLocationError("Joylashuvni aniqlash vaqti tugadi. Windows Manzil Service va Wi-Fi'ni tekshiring.")
-                } else {
-                    setLocationError("Joylashuvni aniqlashda xatolik yuz berdi.")
-                }
-
+                setLocationError({
+                    1: "Joylashuvga ruxsat berilmadi. Brauzer sozlamalaridan ruxsat bering.",
+                    2: "Joylashuv aniqlanmadi. Qurilmada joylashuv xizmati yoqilganini tekshiring.",
+                    3: "Joylashuvni aniqlash vaqti tugadi. Qaytadan urinib ko‘ring."
+                }[error.code] || "Joylashuvni aniqlashda xatolik yuz berdi.")
                 setLocationLoading(false)
                 if (watchId !== null) navigator.geolocation.clearWatch(watchId)
             },
-            {
-                enableHighAccuracy: true,
-                timeout: 15000,
-                maximumAge: 0
-            }
+            { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
         )
 
         setTimeout(() => {
-            if (!finished) {
-                if (bestPosition) {
-                    finish(bestPosition)
-                } else {
-                    setLocationLoading(false)
-                    setLocationError("Aniq joylashuv olinmadi. Windows Manzil Service yoqilganini tekshiring.")
-                    if (watchId !== null) navigator.geolocation.clearWatch(watchId)
-                }
+            if (finished) return
+            if (bestPosition) {
+                finish(bestPosition)
+            } else {
+                setLocationLoading(false)
+                setLocationError("Aniq joylashuv olinmadi. Manzilni qo‘lda kiriting.")
+                if (watchId !== null) navigator.geolocation.clearWatch(watchId)
             }
         }, 15000)
     }
 
-    const submit = async (e) => {
-        e.preventDefault()
-        setNotice("")
-        const price = Number(form.price)
-        if (!Number.isFinite(price) || price <= 0 || price > 100000000000) {
-            setPriceError("Narx 0 dan katta va 100 000 000 000 dan oshmasligi kerak.")
+    // ----- description helpers -----
+    const insertTemplate = () => {
+        const current = form.description.trimEnd()
+        const next = (current ? `${current}\n\n` : "") + DESCRIPTION_TEMPLATE
+        setField("description", next.slice(0, DESCRIPTION_MAX))
+        requestAnimationFrame(() => {
+            const element = descriptionRef.current
+            if (!element) return
+            element.focus()
+            const caret = (current ? current.length + 2 : 0) + "Vazifa:\n- ".length
+            element.setSelectionRange(caret, caret)
+        })
+    }
+
+    const setDeadlineIn = (days) => {
+        const date = new Date()
+        date.setDate(date.getDate() + days)
+        setField("deadline", toIsoDate(date))
+    }
+
+    // ----- submit -----
+    const submit = async (event) => {
+        event.preventDefault()
+        setAttempted(true)
+        setNotice(null)
+        if (missingRequired.length || priceError) {
+            setNotice({ tone: "warn", text: "Ba’zi maydonlar to‘ldirilmagan. Qizil bilan belgilangan joylarni tekshiring." })
+            requestAnimationFrame(() => document.querySelector(".cj-card.has-error")?.scrollIntoView({ behavior: "smooth", block: "center" }))
             return
         }
 
         setLoading(true)
-
         const payload = {
             service_id: selectedServiceIds.length ? Number(selectedServiceIds[0]) : null,
             service_ids: selectedServiceIds.map(Number),
@@ -373,14 +464,12 @@ export default function CreateJob() {
             custom_services: customServices,
             title: form.title.trim(),
             description: form.description.trim(),
-            price,
+            price: priceNumber,
             currency: form.currency,
             location: form.location.trim(),
             deadline: form.deadline || ""
         }
-        if (isEdit) {
-            payload.keep_images = images.filter((image) => image.existing).map((image) => image.url)
-        }
+        if (isEdit) payload.keep_images = images.filter((image) => image.existing).map((image) => image.url)
 
         const newImages = images.filter((image) => !image.existing)
         let body = payload
@@ -390,32 +479,37 @@ export default function CreateJob() {
             newImages.forEach((image) => body.append("images", image.file, image.file.name))
         }
 
-        const result = await api(isEdit ? `/job/${jobId}` : "/job", {
-            method: isEdit ? "PATCH" : "POST",
-            body,
-            token
-        })
-
+        const result = await api(isEdit ? `/job/${jobId}` : "/job", { method: isEdit ? "PATCH" : "POST", body, token })
         setLoading(false)
 
         if (result?.msg === "ok") {
             const notified = Number(result.notified_bidders || 0)
-            setNotice(
-                !isEdit
-                    ? "Ish yaratildi"
+            if (!isEdit) {
+                try {
+                    localStorage.removeItem(DRAFT_KEY)
+                } catch {
+                    // ignore
+                }
+            }
+            setNotice({
+                tone: "ok",
+                text: !isEdit
+                    ? "E’lon joylandi! Hozir uni ishlar ro‘yxatida ochamiz."
                     : notified > 0
                         ? `O‘zgarishlar saqlandi. Taklif yuborgan ${notified} ta bajaruvchiga xabar berildi.`
-                        : "O‘zgarishlar saqlandi"
-            )
-            setTimeout(() => navigate(isEdit ? `/jobs?job=${jobId}` : "/jobs"), notified > 0 ? 1600 : 700)
+                        : "O‘zgarishlar saqlandi."
+            })
+            const targetId = isEdit ? jobId : result.id
+            setTimeout(() => navigate(targetId ? `/jobs?job=${targetId}` : "/jobs"), notified > 0 ? 1600 : 800)
             return
         }
 
-        setNotice(
-            result?.status === 413
+        setNotice({
+            tone: "warn",
+            text: result?.status === 413
                 ? "Rasmlar hajmi juda katta. Kamroq yoki kichikroq rasm tanlang."
-                : result?.msg || (isEdit ? "Ishni saqlashda xato" : "Ish yaratishda xato")
-        )
+                : result?.msg || (isEdit ? "Ishni saqlashda xato yuz berdi." : "Ish yaratishda xato yuz berdi.")
+        })
     }
 
     if (isEdit && (jobLoading || editBlocked)) {
@@ -435,310 +529,303 @@ export default function CreateJob() {
         )
     }
 
+    const previewJob = {
+        id: "preview",
+        title: form.title.trim() || "E’lon sarlavhasi",
+        description: form.description.trim() || "Tavsif shu yerda ko‘rinadi.",
+        price: form.price && !priceError ? priceNumber : null,
+        currency: form.currency,
+        location: form.location.trim(),
+        deadline: form.deadline,
+        service_name: allServiceNames.join(", "),
+        status: "active",
+        images: images.map((image) => image.preview),
+        image_url: images[0]?.preview || "",
+        image_count: images.length
+    }
+    const minDeadline = originalDeadline && originalDeadline < todayIso() ? originalDeadline : todayIso()
+
     return (
         <AppLayout
-            title={isEdit ? "Ishni tahrirlash" : "Ish yaratish"}
-            subtitle={isEdit ? "E’loningiz ma’lumotlarini yangilang." : "Xizmat kategoriyasini tanlab, yangi ish e’lon qiling."}
+            title={isEdit ? "Ishni tahrirlash" : "Ish e’lon qilish"}
+            subtitle={isEdit ? "E’loningiz ma’lumotlarini yangilang." : "Bir necha qadamda e’lon joylang — mutaxassislar o‘z takliflarini yuborishadi."}
         >
-            <div className="grid-2">
-                <section className="card">
-                    <h2>{isEdit ? "Ishni tahrirlash" : "Ish e’loni formasi"}</h2>
-                    <p className="muted">Barcha maydonlarni to‘ldiring.</p>
+            {draftRestored && (
+                <div className="cj-draft">
+                    <span>📝 Oldingi qoralamangiz tiklandi{initialDraft?.savedAt ? ` (${formatDate(new Date(initialDraft.savedAt).toISOString())})` : ""}. Rasmlarni qaytadan qo‘shing.</span>
+                    <span className="cj-draft-actions">
+                        <button type="button" onClick={() => setDraftRestored(false)}>Davom etish</button>
+                        <button type="button" onClick={discardDraft}>Qoralamani o‘chirish</button>
+                    </span>
+                </div>
+            )}
 
-                    {notice && <div className="notice ok" style={{ marginBottom: 14 }}>{notice}</div>}
-
-                    <form className="form" onSubmit={submit}>
-                        <div className="service-picker">
-                            <div className="service-picker-title">
-                                <div className="selected-services">
-                                    {selectedServiceIds.map((id) => (
-                                        <span className="selected-service-chip" key={id}>
-                                            {services.find((service) => String(service.id) === String(id))?.name || "Xizmat"}
-                                            <button type="button" onClick={() => setSelectedServiceIds(selectedServiceIds.filter((serviceId) => serviceId !== id))} aria-label="Sohani olib tashlash">×</button>
-                                        </span>
-                                    ))}
-                                    {customServices.map((service, index) => (
-                                        <span className="selected-service-chip" key={service}>
-                                            {service}
-                                            <button type="button" onClick={() => setCustomServices(customServices.filter((_, i) => i !== index))} aria-label="Sohani olib tashlash">×</button>
-                                        </span>
-                                    ))}
-                                    {!selectedServiceIds.length && !customServices.length && <span>Xizmatni tanlang</span>}
-                                </div>
-                            </div>
-                            <button
-                                type="button"
-                                className="btn btn-primary service-select-button"
-                                onClick={() => {
-                                    setShowCategories((current) => !current)
-                                    setServiceSearch("")
+            <form className="cj" onSubmit={submit} noValidate>
+                <div className="cj-main">
+                    <Section step="1" title="Soha" hint="E’lon qaysi mutaxassislarga ko‘rsatilishini belgilaydi. Bir nechtasini tanlash mumkin." error={errors.service}>
+                        <div className="cj-chips">
+                            {selectedServiceIds.map((id) => (
+                                <span className="cj-chip" key={id}>
+                                    {serviceName(id)}
+                                    <button type="button" onClick={() => setSelectedServiceIds(selectedServiceIds.filter((serviceId) => serviceId !== id))} aria-label={`${serviceName(id)} sohasini olib tashlash`}>×</button>
+                                </span>
+                            ))}
+                            {customServices.map((service, index) => (
+                                <span className="cj-chip custom" key={service}>
+                                    {service}
+                                    <button type="button" onClick={() => setCustomServices(customServices.filter((_, i) => i !== index))} aria-label={`${service} sohasini olib tashlash`}>×</button>
+                                </span>
+                            ))}
+                        </div>
+                        <div className="cj-service-search">
+                            <input
+                                className="input"
+                                type="search"
+                                placeholder="Sohani qidiring: santexnik, dizayn, tarjima..."
+                                value={serviceSearch}
+                                onFocus={() => setShowCategories(true)}
+                                onChange={(event) => {
+                                    setServiceSearch(event.target.value)
+                                    setShowCategories(true)
                                 }}
-                            >
-                                {showCategories ? "Soha tanlashni yopish" : "Soha tanlang"}
+                                aria-label="Sohani qidirish"
+                            />
+                            <button type="button" className="btn btn-secondary" onClick={() => { setShowCategories((current) => !current); setServiceSearch("") }} aria-expanded={showCategories}>
+                                {showCategories ? "Yopish" : "Ro‘yxatdan tanlash"}
                             </button>
-                            {showCategories && (
-                                <div className="service-search">
-                                    <input
-                                        autoFocus
-                                        className="input"
-                                        type="search"
-                                        placeholder="Xizmat qidiring..."
-                                        value={serviceSearch}
-                                        onChange={(e) => setServiceSearch(e.target.value)}
-                                    />
-                                </div>
-                            )}
-                            <div className="service-tree">
-                                {!showCategories && !serviceSearch.trim() ? (
-                                    <div className="service-category-placeholder">
-                                        Soha tanlash uchun yuqoridagi tugmani bosing
-                                    </div>
-                                ) : serviceSearch.trim() ? (
-                                    (() => {
-                                        const parentIds = new Set(
-                                            services
-                                                .filter((service) => service.parent_id != null)
-                                                .map((service) => String(service.parent_id))
-                                        )
-                                        const exactServices = filteredServices.filter(
-                                            (service) => !parentIds.has(String(service.id))
-                                        )
-                                        return exactServices.length ? exactServices.map((service) => (
+                        </div>
+                        {showCategories && (
+                            <div className="service-tree cj-tree">
+                                {serviceSearch.trim() ? (() => {
+                                    const exact = filteredServices.filter((service) => !parentIds.has(String(service.id)))
+                                    return exact.length ? exact.map((service) => (
+                                        <button
+                                            key={service.id}
+                                            type="button"
+                                            className={selectedServiceIds.includes(String(service.id)) ? "service-search-result selected" : "service-search-result"}
+                                            onClick={() => {
+                                                setSelectedServiceIds((current) => (current.includes(String(service.id)) ? current : [...current, String(service.id)]))
+                                                setServiceSearch("")
+                                                setShowCategories(false)
+                                            }}
+                                        >
+                                            {service.name}
+                                        </button>
+                                    )) : (
+                                        <div className="cj-tree-empty">
+                                            <span>“{serviceSearch.trim()}” ro‘yxatda yo‘q.</span>
                                             <button
-                                                key={service.id}
                                                 type="button"
-                                                className={selectedServiceIds.includes(String(service.id)) ? "service-search-result selected" : "service-search-result"}
+                                                className="btn btn-secondary"
                                                 onClick={() => {
-                                                    setSelectedServiceIds((current) =>
-                                                        current.includes(String(service.id)) ? current : [...current, String(service.id)]
-                                                    )
+                                                    const custom = serviceSearch.trim()
+                                                    setCustomServices((current) => (current.some((item) => item.toLowerCase() === custom.toLowerCase()) ? current : [...current, custom]))
                                                     setServiceSearch("")
                                                     setShowCategories(false)
                                                 }}
                                             >
-                                                {service.name}
+                                                “{serviceSearch.trim()}” sohasini qo‘shish
                                             </button>
-                                        )) : (
-                                            <div>
-                                                <div className="empty-state">Bunday xizmat topilmadi</div>
-                                                <button
-                                                    type="button"
-                                                    className="btn btn-secondary"
-                                                    style={{ marginTop: 10, width: "100%" }}
-                                                    onClick={() => {
-                                                        const customService = serviceSearch.trim()
-                                                        if (!customService) return
-
-                                                        setCustomServices((current) =>
-                                                            current.some((item) => item.toLowerCase() === customService.toLowerCase())
-                                                                ? current
-                                                                : [...current, customService]
-                                                        )
-                                                        setServiceSearch("")
-                                                        setShowCategories(false)
-                                                    }}
-                                                >
-                                                    “{serviceSearch.trim()}” xizmatini qo‘shish
-                                                </button>
-                                            </div>
-                                        )
-                                    })()
-                                ) : (
-                                    filteredServiceTree.length ? filteredServiceTree.map((node) => (
-                                        <ServiceNode
-                                            key={node.id}
-                                            node={node}
-                                            level={0}
-                                            selected={selectedServiceIds}
-                                            onSelect={(node) => {
-                                                if (!selectedServiceIds.includes(String(node.id))) setSelectedServiceIds([...selectedServiceIds, String(node.id)])
-                                                setShowCategories(false)
-                                            }}
-                                        />
-                                    )) : (
-                                        <div className="empty-state">Bunday xizmat topilmadi</div>
-                                    )
-                                )}
-                            </div>
-                        </div>
-
-                        <input
-                            className="input"
-                            placeholder="Sarlavha"
-                            value={form.title}
-                            onChange={(e) => setForm({ ...form, title: e.target.value })}
-                        />
-
-                        <textarea
-                            className="textarea"
-                            placeholder="Tavsif"
-                            value={form.description}
-                            onChange={(e) => setForm({ ...form, description: e.target.value })}
-                        />
-
-                        <div className="job-image-picker">
-                            <div className="job-image-picker-head">
-                                <div>
-                                    <strong>Rasmlar</strong>
-                                    <span className="muted"> (ixtiyoriy, {images.length}/{MAX_JOB_IMAGES})</span>
-                                </div>
-                                <button
-                                    type="button"
-                                    className="btn btn-secondary"
-                                    onClick={() => imageInputRef.current?.click()}
-                                    disabled={images.length >= MAX_JOB_IMAGES || imageProcessing}
-                                >
-                                    {imageProcessing ? "Tayyorlanmoqda..." : "Rasm qo‘shish"}
-                                </button>
-                                <input
-                                    ref={imageInputRef}
-                                    type="file"
-                                    accept="image/png,image/jpeg,image/webp"
-                                    multiple
-                                    hidden
-                                    onChange={(e) => addImages(e.target.files)}
-                                />
-                            </div>
-                            {images.length > 0 ? (
-                                <div className="job-image-previews">
-                                    {images.map((image) => (
-                                        <div className="job-image-preview" key={image.id}>
-                                            <img src={image.preview} alt="" />
-                                            <button type="button" onClick={() => removeImage(image.id)} aria-label="Rasmni olib tashlash">×</button>
                                         </div>
+                                    )
+                                })() : filteredServiceTree.length ? filteredServiceTree.map((node) => (
+                                    <ServiceNode
+                                        key={node.id}
+                                        node={node}
+                                        level={0}
+                                        selected={selectedServiceIds}
+                                        onSelect={(picked) => {
+                                            if (!selectedServiceIds.includes(String(picked.id))) setSelectedServiceIds([...selectedServiceIds, String(picked.id)])
+                                            setShowCategories(false)
+                                        }}
+                                    />
+                                )) : <div className="cj-tree-empty">Sohalar yuklanmoqda...</div>}
+                            </div>
+                        )}
+                    </Section>
+
+                    <Section step="2" title="Ish tafsilotlari" hint="Mutaxassis vazifani qanchalik aniq tushunsa, taklif shunchalik to‘g‘ri bo‘ladi." error={errors.title || errors.description}>
+                        <label className="cj-field">
+                            <span className="cj-label">Sarlavha <em>{form.title.length}/{TITLE_MAX}</em></span>
+                            <input
+                                className={`input ${errors.title ? "invalid" : ""}`}
+                                placeholder="Masalan: Oshxonadagi jo‘mrakni almashtirish"
+                                value={form.title}
+                                maxLength={TITLE_MAX}
+                                onChange={(event) => setField("title", event.target.value)}
+                                aria-invalid={Boolean(errors.title)}
+                            />
+                        </label>
+                        <label className="cj-field">
+                            <span className="cj-label">
+                                Tavsif <em>{form.description.length}/{DESCRIPTION_MAX}</em>
+                            </span>
+                            <textarea
+                                ref={descriptionRef}
+                                className={`textarea cj-textarea ${errors.description ? "invalid" : ""}`}
+                                placeholder="Nima qilish kerak, qanday talablar bor, natija qanday bo‘lishi kerak..."
+                                value={form.description}
+                                maxLength={DESCRIPTION_MAX}
+                                rows={7}
+                                onChange={(event) => setField("description", event.target.value)}
+                                aria-invalid={Boolean(errors.description)}
+                            />
+                        </label>
+                        <div className="cj-inline-tools">
+                            <button type="button" className="cj-link-btn" onClick={insertTemplate}>＋ Tuzilma qo‘shish (Vazifa · Talablar · Natija)</button>
+                            {form.description.trim().length > 0 && form.description.trim().length < 30 && <span className="cj-soft">Yana {30 - form.description.trim().length} ta belgi yozing</span>}
+                        </div>
+                    </Section>
+
+                    <Section step="3" title="Rasmlar" hint={`Ixtiyoriy, ${MAX_JOB_IMAGES} tagacha. Birinchi rasm e’lon muqovasi bo‘ladi.`}>
+                        <div
+                            className={`cj-drop ${dragOver ? "over" : ""} ${images.length >= MAX_JOB_IMAGES ? "full" : ""}`}
+                            onDragOver={(event) => {
+                                event.preventDefault()
+                                if (!dragOver) setDragOver(true)
+                            }}
+                            onDragLeave={() => setDragOver(false)}
+                            onDrop={(event) => {
+                                event.preventDefault()
+                                setDragOver(false)
+                                addImages(event.dataTransfer?.files)
+                            }}
+                        >
+                            {images.length > 0 && (
+                                <div className="cj-images">
+                                    {images.map((image, index) => (
+                                        <figure className="cj-image" key={image.id}>
+                                            <img src={image.preview} alt={`Rasm ${index + 1}`} />
+                                            {index === 0 && <span className="cj-cover">Muqova</span>}
+                                            <div className="cj-image-tools">
+                                                <button type="button" onClick={() => moveImage(index, -1)} disabled={!canSwap(images[index], images[index - 1])} aria-label="Chapga surish">‹</button>
+                                                {index > 0 && <button type="button" onClick={() => makeCover(index)} disabled={!canBeCover(image)} title={canBeCover(image) ? "Muqova qilish" : "Avval saqlangan rasmlar muqova bo‘ladi"} aria-label="Muqova qilish">★</button>}
+                                                <button type="button" onClick={() => moveImage(index, 1)} disabled={!canSwap(images[index], images[index + 1])} aria-label="O‘ngga surish">›</button>
+                                                <button type="button" className="danger" onClick={() => removeImage(image.id)} aria-label="Rasmni olib tashlash">×</button>
+                                            </div>
+                                        </figure>
                                     ))}
                                 </div>
-                            ) : (
-                                <div className="muted job-image-hint">Ish joyi, namuna yoki muammo rasmini qo‘shing. PNG, JPG yoki WEBP.</div>
                             )}
-                            {imageError && <div className="field-error">{imageError}</div>}
+                            {images.length < MAX_JOB_IMAGES && (
+                                <button type="button" className="cj-drop-btn" onClick={() => imageInputRef.current?.click()} disabled={imageProcessing}>
+                                    <span className="cj-drop-icon" aria-hidden="true">🖼</span>
+                                    <strong>{imageProcessing ? "Rasmlar tayyorlanmoqda..." : "Rasm qo‘shish"}</strong>
+                                    <span>yoki shu yerga sudrab tashlang · PNG, JPG, WEBP · {images.length}/{MAX_JOB_IMAGES}</span>
+                                </button>
+                            )}
+                            <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={(event) => addImages(event.target.files)} />
                         </div>
+                        {imageError && <div className="cj-error">{imageError}</div>}
+                    </Section>
 
-                        <label className="deadline-field">
-                            <span>Muddat <span className="muted">(ixtiyoriy)</span></span>
-                            <div className="deadline-input-row">
-                                <input
-                                    className="input"
-                                    type="date"
-                                    value={form.deadline}
-                                    min={originalDeadline && originalDeadline < todayIso() ? originalDeadline : todayIso()}
-                                    max={maxDeadlineIso()}
-                                    onChange={(e) => setForm({ ...form, deadline: e.target.value })}
-                                />
-                                {form.deadline && (
-                                    <button type="button" className="btn btn-secondary" onClick={() => setForm({ ...form, deadline: "" })}>
-                                        Tozalash
-                                    </button>
-                                )}
-                            </div>
-                            <span className="muted deadline-hint">
-                                {originalDeadline && originalDeadline < todayIso() && form.deadline === originalDeadline
-                                    ? "Muddat o‘tgan: e’lon boshqalarga ko‘rinmaydi. Yangi sana tanlang."
-                                    : "Shu sanadan keyin e’lon yangi takliflar uchun yopiladi."}
-                            </span>
-                        </label>
-
-                        <div className="form-row">
-                            <div className="price-field">
-                                <div className="price-input-row">
+                    <Section step="4" title="Narx va manzil" error={errors.price || errors.location}>
+                        <div className="cj-row">
+                            <label className="cj-field">
+                                <span className="cj-label">Budjet</span>
+                                <div className="cj-price">
                                     <input
-                                        className="input"
+                                        className={`input ${errors.price ? "invalid" : ""}`}
                                         type="number"
-                                        min="0.01"
-                                        max="100000000000"
-                                        step="0.01"
-                                        placeholder="Narx"
+                                        inputMode="numeric"
+                                        min="1"
+                                        step="1000"
+                                        placeholder="Masalan: 250000"
                                         value={form.price}
-                                        onChange={(e) => {
-                                            const value = e.target.value
-                                            setForm({ ...form, price: value })
-                                            const number = Number(value)
-                                            if (!value || !Number.isFinite(number) || number <= 0 || number > 100000000000) {
-                                                setPriceError("Narx 0 dan katta va 100 000 000 000 dan oshmasligi kerak.")
-                                            } else {
-                                                setPriceError("")
-                                            }
-                                        }}
-                                        required
+                                        onChange={(event) => setField("price", event.target.value)}
+                                        aria-invalid={Boolean(errors.price)}
                                     />
-                                    <select
-                                        className="input currency-select"
-                                        value={form.currency}
-                                        onChange={(e) => setForm({ ...form, currency: e.target.value })}
-                                    >
-                                        <option value="UZS">UZS — So‘m</option>
-                                    </select>
+                                    <span className="cj-currency">so‘m</span>
                                 </div>
-                                {priceError && <div className="field-error">{priceError}</div>}
-                            </div>
-                            <div className="location-field">
-                                <div className="location-input-row">
-                                    <input
-                                        className="input"
-                                        placeholder="Manzil"
-                                        value={form.location}
-                                        onChange={(e) => {
-                                            setForm({ ...form, location: e.target.value })
-                                            setLocationError("")
-                                        }}
-                                    />
-                                    <button
-                                        type="button"
-                                        className="btn btn-secondary detect-location-button"
-                                        onClick={detectLocation}
-                                        disabled={locationLoading}
-                                    >
-                                        {locationLoading ? "Aniqlanmoqda..." : "Joylashuvimni aniqlash"}
-                                    </button>
-                                </div>
-                                {locationError && <div className="location-error">{locationError}</div>}
-                                <div className="location-attribution">
-                                    Manzil ma’lumoti: © OpenStreetMap hissadorlari
-                                </div>
+                                <span className="cj-soft">{form.price && !priceError ? `${formatPrice(form.price)} so‘m` : "Taxminiy narx — mutaxassislar o‘z narxini taklif qilishi mumkin."}</span>
+                            </label>
+                            <label className="cj-field">
+                                <span className="cj-label">Manzil</span>
+                                <input
+                                    className={`input ${errors.location ? "invalid" : ""}`}
+                                    placeholder="Masalan: Toshkent, Chilonzor"
+                                    value={form.location}
+                                    onChange={(event) => {
+                                        setField("location", event.target.value)
+                                        setLocationError("")
+                                    }}
+                                    aria-invalid={Boolean(errors.location)}
+                                />
+                                <button type="button" className="cj-link-btn" onClick={detectLocation} disabled={locationLoading}>
+                                    {locationLoading ? "Aniqlanmoqda..." : "📍 Joylashuvimni aniqlash"}
+                                </button>
+                                {locationError && <span className="cj-soft warn">{locationError}</span>}
+                            </label>
+                        </div>
+                        <div className="cj-attribution">Manzil ma’lumoti: © OpenStreetMap hissadorlari</div>
+                    </Section>
+
+                    <Section step="5" title="Muddat" hint="Ixtiyoriy. Shu sanadan keyin e’lon yangi takliflar uchun yopiladi.">
+                        <div className="cj-deadline">
+                            <input
+                                className="input"
+                                type="date"
+                                value={form.deadline}
+                                min={minDeadline}
+                                max={maxDeadlineIso()}
+                                onChange={(event) => setField("deadline", event.target.value)}
+                                aria-label="Muddat sanasi"
+                            />
+                            <div className="cj-shortcuts" role="group" aria-label="Tezkor muddatlar">
+                                {DEADLINE_SHORTCUTS.map((item) => (
+                                    <button type="button" key={item.days} onClick={() => setDeadlineIn(item.days)}>{item.label}</button>
+                                ))}
+                                {form.deadline && <button type="button" className="clear" onClick={() => setField("deadline", "")}>Muddatsiz</button>}
                             </div>
                         </div>
+                        {originalDeadline && originalDeadline < todayIso() && form.deadline === originalDeadline && (
+                            <div className="cj-soft warn">Muddat o‘tgan: e’lon boshqalarga ko‘rinmaydi. Yangi sana tanlang.</div>
+                        )}
+                    </Section>
+                </div>
 
-                        <button className="btn btn-primary" disabled={!canSubmit || loading || imageProcessing}>
-                            {loading ? "Yuborilmoqda..." : isEdit ? "Saqlash" : "Joylashtirish"}
+                <aside className="cj-side">
+                    <div className="cj-side-inner">
+                        <div className="cj-side-block">
+                            <div className="cj-side-title">
+                                <span>Ko‘rinishi</span>
+                                <small>Ro‘yxatda shunday chiqadi</small>
+                            </div>
+                            <JobCard job={previewJob} preview />
+                        </div>
+
+                        <div className="cj-side-block">
+                            <div className="cj-side-title">
+                                <span>Tayyorlik</span>
+                                <small>{progress}%</small>
+                            </div>
+                            <div className="cj-progress" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${progress}%` }} /></div>
+                            <ul className="cj-checklist">
+                                {checklist.map((item) => (
+                                    <li key={item.key} className={item.done ? "done" : ""}>
+                                        <span aria-hidden="true">{item.done ? "✓" : "○"}</span>
+                                        {item.label}{!item.required && <em> · tavsiya</em>}
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+
+                        {notice && <div className={`notice ${notice.tone}`} role="status">{notice.text}</div>}
+
+                        <button className="btn btn-primary cj-submit" type="submit" disabled={loading || imageProcessing}>
+                            {loading ? "Yuborilmoqda..." : isEdit ? "O‘zgarishlarni saqlash" : "E’lonni joylash"}
                         </button>
-                    </form>
-                </section>
+                        {!isEdit && <div className="cj-soft center">Qoralama avtomatik saqlanadi.</div>}
 
-                <aside className="card job-tips-card">
-                    <h3>Yaxshi e’lon uchun qo‘llanma</h3>
-                    <p className="muted">Mutaxassis sizning vazifangizni tez tushunishi va mos taklif berishi uchun quyidagilarni yozing.</p>
-                    <div className="tips-list">
-                        <div className="tip-item">
-                            <strong>Aniq sarlavha yozing</strong>
-                            <span>Natijani aniq ayting. Masalan: “React’da landing page yaratish” yoki “Logo uchun 3 ta variant tayyorlash”.</span>
-                        </div>
-                        <div className="tip-item">
-                            <strong>Vazifani batafsil tushuntiring</strong>
-                            <span>Vazifa, kutilayotgan natija, kerakli format va muhim talablarni yozing. Keraksiz umumiy gaplarni kamaytiring.</span>
-                        </div>
-                        <div className="tip-item">
-                            <strong>To‘g‘ri xizmatni tanlang</strong>
-                            <span>Eng mos sohani tanlang. Mos soha e’loningizni kerakli mutaxassislarga ko‘rsatishga yordam beradi.</span>
-                        </div>
-                        <div className="tip-item">
-                            <strong>Realistik narx belgilang</strong>
-                            <span>Budjetni ish hajmi va murakkabligiga mos qo‘ying. Zarur bo‘lsa, narx kelishilishini tavsifda yozing.</span>
-                        </div>
-                        <div className="tip-item">
-                            <strong>Manzilni ko‘rsating</strong>
-                            <span>Oflayn ish bo‘lsa, hududni ko‘rsating. Keraksiz darajada aniq shaxsiy manzilni yozmang.</span>
-                        </div>
-                        <div className="tip-item">
-                            <strong>Muddatni ayting</strong>
-                            <span>Muddat muhim bo‘lsa, boshlanish yoki topshirish vaqtini tavsifda aniq ko‘rsating.</span>
-                        </div>
-                        <div className="tip-item">
-                            <strong>Kelishuvni aniq qiling</strong>
-                            <span>Masalan: React, Python, Photoshop, kerakli fayl formati, tajriba darajasi yoki topshirish formati.</span>
-                        </div>
+                        <details className="cj-tips">
+                            <summary>Yaxshi e’lon uchun maslahatlar</summary>
+                            <ul>
+                                {TIPS.map(([title, text]) => <li key={title}><strong>{title}.</strong> {text}</li>)}
+                            </ul>
+                        </details>
                     </div>
                 </aside>
-            </div>
+            </form>
         </AppLayout>
     )
 }
