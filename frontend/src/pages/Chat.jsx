@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import { api } from "../api"
 import { ImageViewer } from "../components/JobImages"
+import { useNow } from "../useNow"
 
 export default function Chat() {
     const { jobId } = useParams()
@@ -10,20 +11,22 @@ export default function Chat() {
     const navigate = useNavigate()
     const token = localStorage.getItem("token") || ""
     const me = JSON.parse(localStorage.getItem("user") || "null")
-    const [job, setJob] = useState(location.state?.job || null)
+    // The job comes from the previous page (instant) and is then refreshed from the server.
+    // It is stored with the chat id so switching chats never shows the previous job.
+    const [jobState, setJobState] = useState({ jobId, data: location.state?.job || null })
+    if (jobState.jobId !== jobId) {
+        setJobState({ jobId, data: location.state?.job || null })
+    }
+    const job = jobState.data
     const [messages, setXabarlar] = useState([])
     const [text, setText] = useState("")
-    const [receiverId, setReceiverId] = useState(
-        String(location.state?.job?.worker_id || location.state?.job?.user_id || "")
-    )
     const [notice, setNotice] = useState("")
     const [otherOnline, setOtherOnline] = useState(false)
     const [otherLastSeen, setOtherLastSeen] = useState("")
     const [otherTyping, setOtherTyping] = useState(false)
-    const [otherName, setOtherName] = useState("Foydalanuvchi")
-    const [otherUsername, setOtherUsername] = useState("")
     const [otherAvatarUrl, setOtherAvatarUrl] = useState("")
     const meAvatarUrl = me?.avatar_url || ""
+    const myId = String(me?.id ?? "")
     const [file, setFile] = useState(null)
     const [reportingMessageId, setReportingMessageId] = useState(null)
     const fileInputRef = useRef(null)
@@ -33,12 +36,22 @@ export default function Chat() {
     const initialMessagesLoadedRef = useRef(false)
     const typingTimerRef = useRef(null)
     const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "")
+    const now = useNow(30000)
+
+    // The other participant is derived from the job: if I created it, it is the worker, otherwise the creator.
+    const iAmOwner = Boolean(job) && String(job.user_id) === myId
+    const otherId = job ? String(iAmOwner ? job.worker_id ?? "" : job.user_id ?? "") : ""
+    const receiverId = otherId && otherId !== "null" && otherId !== "undefined" ? otherId : ""
+    const otherName = (job && (iAmOwner
+        ? [job.worker_first, job.worker_last].filter(Boolean).join(" ") || job.worker_username
+        : [job.creator_first, job.creator_last].filter(Boolean).join(" ") || job.creator_username)) || "Foydalanuvchi"
+    const otherUsername = (job && (iAmOwner ? job.worker_username : job.creator_username)) || ""
 
     const formatLastSeen = (value) => {
         const lastSeen = new Date(value)
         if (Number.isNaN(lastSeen.getTime())) return ""
 
-        const diffMs = Math.max(0, Date.now() - lastSeen.getTime())
+        const diffMs = Math.max(0, now - lastSeen.getTime())
         const diffMinutes = Math.floor(diffMs / 60000)
 
         if (diffMinutes < 60) return `${diffMinutes} daqiqa oldin`
@@ -56,7 +69,7 @@ export default function Chat() {
         return `${diffYears} yil oldin`
     }
 
-    const loadXabarlar = async () => {
+    const loadXabarlar = useCallback(async () => {
         if (document.hidden) return
         const result = await api(`/messages/${jobId}`, { token })
         if (result?.ok === false && Number(result.status) === 403) {
@@ -68,82 +81,84 @@ export default function Chat() {
         }
         if (Array.isArray(result)) {
             setXabarlar(result)
-            const otherMessage = result.find((message) => String(message.sender_id) !== String(me?.id))
+            const otherMessage = result.find((message) => String(message.sender_id) !== myId)
             if (otherMessage?.sender_avatar_url !== undefined) {
                 setOtherAvatarUrl(otherMessage.sender_avatar_url || "")
             }
         }
-    }
+    }, [jobId, token, myId, navigate])
 
-    const loadOtherProfile = async (username) => {
-        if (!username) return
-        const profile = await api(`/profiles/${encodeURIComponent(username)}`, { token })
-        if (profile?.id && profile.username === username) {
-            setOtherAvatarUrl(profile.avatar_url || "")
-        }
-    }
-
-    const loadPresence = async () => {
+    const loadPresence = useCallback(async () => {
         if (!receiverId) return
         const result = await api(`/presence/${receiverId}?job_id=${encodeURIComponent(jobId)}`, { token })
         if (result?.ok) {
             setOtherOnline(Boolean(result.online))
             setOtherLastSeen(result.last_seen_at || "")
         }
-    }
+    }, [receiverId, jobId, token])
 
-    const loadTyping = async () => {
+    const loadTyping = useCallback(async () => {
         const result = await api(`/typing/${jobId}`, { token })
         if (result?.ok) setOtherTyping(Boolean(result.typing))
-    }
+    }, [jobId, token])
 
-    const sendTypingState = async (active) => {
+    const sendTypingState = useCallback(async (active) => {
         await api(`/typing/${jobId}`, {
             method: "POST",
             body: { typing: active },
             token
         })
-    }
+    }, [jobId, token])
 
-    const loadJob = async () => {
-        const jobData = await api(`/jobs/${jobId}`, { token })
-        if (jobData?.ok === false && Number(jobData.status) === 404) {
-            navigate("/conversations", {
-                replace: true,
-                state: { notice: "Bu ish yoki suhbat topilmadi." }
-            })
-            return
-        }
-        if (jobData?.id) {
-            setJob(jobData)
-            const targetId = String(jobData.user_id === me?.id ? jobData.worker_id : jobData.user_id)
-            const targetName = jobData.user_id === me?.id
-                ? ([jobData.worker_first, jobData.worker_last].filter(Boolean).join(" ") || jobData.worker_username)
-                : ([jobData.creator_first, jobData.creator_last].filter(Boolean).join(" ") || jobData.creator_username)
-            const targetUsername = jobData.user_id === me?.id ? jobData.worker_username : jobData.creator_username
-            if (targetName) setOtherName(targetName)
-            if (targetUsername) {
-                setOtherUsername(targetUsername)
-                await loadOtherProfile(targetUsername)
-            }
-            if (targetId && targetId !== "null" && targetId !== "undefined") {
-                setReceiverId(targetId)
-            }
-        }
-    }
-
+    // Fresh job data for this chat (the copy passed from the previous page may be stale).
     useEffect(() => {
-        loadXabarlar()
-        if (!location.state?.job) {
-            loadJob()
+        let cancelled = false
+        const loadJob = async () => {
+            const jobData = await api(`/jobs/${jobId}`, { token })
+            if (cancelled) return
+            if (jobData?.ok === false && Number(jobData.status) === 404) {
+                navigate("/conversations", {
+                    replace: true,
+                    state: { notice: "Bu ish yoki suhbat topilmadi." }
+                })
+                return
+            }
+            if (jobData?.id) setJobState({ jobId, data: jobData })
         }
+        loadJob()
+        return () => {
+            cancelled = true
+        }
+    }, [jobId, token, navigate])
+
+    // The other participant's avatar from their public profile.
+    useEffect(() => {
+        if (!otherUsername) return undefined
+        let cancelled = false
+        const loadOtherProfile = async () => {
+            const profile = await api(`/profiles/${encodeURIComponent(otherUsername)}`, { token })
+            if (!cancelled && profile?.id && profile.username === otherUsername) {
+                setOtherAvatarUrl(profile.avatar_url || "")
+            }
+        }
+        loadOtherProfile()
+        return () => {
+            cancelled = true
+        }
+    }, [otherUsername, token])
+
+    // Polling for messages, presence and typing while the chat is open.
+    useEffect(() => {
+        const startPolling = async () => {
+            api("/presence", { method: "POST", token })
+            await Promise.all([loadXabarlar(), loadPresence()])
+        }
+        startPolling()
 
         const interval = setInterval(loadXabarlar, 3000)
         const presenceInterval = setInterval(loadPresence, 5000)
         const typingInterval = setInterval(loadTyping, 1500)
         const heartbeat = setInterval(() => api("/presence", { method: "POST", token }), 30000)
-        loadPresence()
-        api("/presence", { method: "POST", token })
         const handleVisibilityChange = () => {
             if (!document.hidden) {
                 loadXabarlar()
@@ -152,37 +167,18 @@ export default function Chat() {
             }
         }
         document.addEventListener("visibilitychange", handleVisibilityChange)
+        const typingTimer = typingTimerRef
 
         return () => {
             clearInterval(interval)
             clearInterval(presenceInterval)
             clearInterval(typingInterval)
             clearInterval(heartbeat)
-            clearTimeout(typingTimerRef.current)
+            clearTimeout(typingTimer.current)
             sendTypingState(false)
             document.removeEventListener("visibilitychange", handleVisibilityChange)
         }
-    }, [jobId, receiverId])
-
-    useEffect(() => {
-        if (location.state?.job) {
-            const currentJob = location.state.job
-            setJob(currentJob)
-            const targetId = String(currentJob.user_id === me?.id ? currentJob.worker_id : currentJob.user_id)
-            const targetName = currentJob.user_id === me?.id
-                ? ([currentJob.worker_first, currentJob.worker_last].filter(Boolean).join(" ") || currentJob.worker_username)
-                : ([currentJob.creator_first, currentJob.creator_last].filter(Boolean).join(" ") || currentJob.creator_username)
-            const targetUsername = currentJob.user_id === me?.id ? currentJob.worker_username : currentJob.creator_username
-            if (targetName) setOtherName(targetName)
-            if (targetUsername) {
-                setOtherUsername(targetUsername)
-                loadOtherProfile(targetUsername)
-            }
-            if (targetId && targetId !== "null" && targetId !== "undefined") {
-                setReceiverId(targetId)
-            }
-        }
-    }, [location.state])
+    }, [loadXabarlar, loadPresence, loadTyping, sendTypingState, token])
 
     useEffect(() => {
         if (!messages.length) return

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Navigate } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import { api } from "../api"
@@ -34,15 +34,19 @@ export default function Appeals() {
     const [notice, setNotice] = useState("")
     const [loading, setLoading] = useState(false)
 
-    const load = async () => {
+    const load = useCallback(async () => {
         const result = await api("/appeals", { token })
         if (result?.ok) setData(result)
         else setNotice(result?.msg || "Appeal ma’lumotlarini yuklab bo‘lmadi.")
-    }
+    }, [token])
 
     useEffect(() => {
-        if (token) load()
-    }, [token])
+        if (!token) return
+        const loadOnMount = async () => {
+            await load()
+        }
+        loadOnMount()
+    }, [token, load])
 
     const submit = async (event) => {
         event.preventDefault()

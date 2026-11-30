@@ -12,24 +12,15 @@ export default function Rating() {
     const [job, setJob] = useState(location.state?.job || null)
     const [form, setForm] = useState({
         score: 5,
-        comment: "",
-        to_user: ""
+        comment: ""
     })
     const [notice, setNotice] = useState("")
     const [loading, setLoading] = useState(false)
 
-    useEffect(() => {
-        if (!job) return
-
-        const targetId = String(job.worker_id) === String(me?.id)
-            ? job.user_id
-            : job.worker_id
-
-        if (targetId && String(targetId) !== String(me?.id)) {
-            const nextTarget = String(targetId)
-            setForm((prev) => prev.to_user === nextTarget ? prev : { ...prev, to_user: nextTarget })
-        }
-    }, [job, me?.id])
+    const myId = String(me?.id ?? "")
+    // Whoever is not me on this job: the worker if I created it, otherwise the creator.
+    const otherParty = job ? String(String(job.user_id) === myId ? job.worker_id ?? "" : job.user_id ?? "") : ""
+    const toUser = otherParty && otherParty !== myId && otherParty !== "null" ? otherParty : ""
 
     useEffect(() => {
         const fetchJob = async () => {
@@ -39,28 +30,19 @@ export default function Rating() {
                     navigate("/jobs", { replace: true })
                     return
                 }
-                if (jobData?.id) {
-                    setJob(jobData)
-                    const targetId = String(jobData.user_id) === String(me?.id)
-                        ? jobData.worker_id
-                        : jobData.user_id
-                    if (targetId && String(targetId) !== String(me?.id)) {
-                        setForm((prev) => ({ ...prev, to_user: String(targetId) }))
-                    }
-                }
+                if (jobData?.id) setJob(jobData)
             }
         }
         fetchJob()
-    }, [jobId, job, me?.id, token])
+    }, [jobId, job, token, navigate])
 
     const ready = useMemo(
         () =>
             job?.status === "finished" &&
             Number(form.score) >= 1 &&
             Number(form.score) <= 10 &&
-            form.to_user &&
-            String(form.to_user) !== String(me?.id),
-        [job, form, me?.id]
+            Boolean(toUser),
+        [job, form, toUser]
     )
 
     const submit = async (e) => {
@@ -72,7 +54,7 @@ export default function Rating() {
             method: "POST",
             body: {
                 job_id: Number(jobId),
-                to_user: Number(form.to_user),
+                to_user: Number(toUser),
                 score: Number(form.score),
                 comment: form.comment
             },

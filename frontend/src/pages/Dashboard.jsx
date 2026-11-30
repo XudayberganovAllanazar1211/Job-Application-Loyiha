@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import { api } from "../api"
@@ -38,8 +38,12 @@ function formatTimeAgo(dateString) {
 export default function Dashboard() {
     const [jobs, setJobs] = useState([])
     const [services, setServices] = useState([])
-    const [messages, setMessages] = useState([])
-    const [selectedJob, setSelectedJob] = useState(null)
+    // Messages are stored with the job id they belong to (never shown for another job).
+    const [messageState, setMessageState] = useState({ jobId: null, items: [] })
+    // The job the user picked; until then the first job is shown.
+    const [pickedJob, setPickedJob] = useState(null)
+    // Bumped after each reload so the open job's messages are fetched again.
+    const [refreshKey, setRefreshKey] = useState(0)
     const [search, setSearch] = useState("")
     const [notice, setNotice] = useState("")
     const [noticeType, setNoticeType] = useState("ok")
@@ -66,33 +70,22 @@ export default function Dashboard() {
         [services]
     )
 
-    const load = async () => {
+    // Only sets state after the requests finish, so it is safe to call from an effect.
+    const load = useCallback(async () => {
         const [jobResult, serviceResult, profileResult] = await Promise.all([
             api("/jobs", { token }),
             api("/services", { token }),
             api("/profile", { token })
         ])
 
-        if (Array.isArray(jobResult)) {
-            setJobs(jobResult)
-            if (!selectedJob && jobResult[0]) {
-                const firstJob = jobResult[0]
-                setSelectedJob(firstJob)
-                const participant =
-                    String(firstJob.user_id) === String(user?.id) ||
-                    String(firstJob.worker_id) === String(user?.id)
-                if (participant) {
-                    loadMessages(firstJob)
-                }
-            }
-        }
-
+        if (Array.isArray(jobResult)) setJobs(jobResult)
         if (Array.isArray(serviceResult)) setServices(serviceResult)
 
         if (profileResult?.id) {
             localStorage.setItem("foydalanuvchi", JSON.stringify(profileResult))
         }
-    }
+        setRefreshKey((key) => key + 1)
+    }, [token])
 
     const openChatAttachment = async (url) => {
         try {
@@ -110,30 +103,40 @@ export default function Dashboard() {
         }
     }
 
-    const loadMessages = async (job) => {
-        if (!job) return
-
-        const participant =
-            String(job.user_id) === String(user?.id) ||
-            String(job.worker_id) === String(user?.id)
-
-        if (!participant) {
-            setMessages([])
-            return
+    useEffect(() => {
+        const loadOnMount = async () => {
+            await load()
         }
+        loadOnMount()
+    }, [load])
 
-        const result = await api(`/messages/${job.id}`, { token })
-        setMessages(Array.isArray(result) ? result : [])
-    }
+    // Prefer the fresh copy from the latest list so status changes show immediately.
+    const selectedJob = pickedJob
+        ? jobs.find((job) => Number(job.id) === Number(pickedJob.id)) || pickedJob
+        : jobs[0] || null
+    const selectedJobId = selectedJob?.id ?? null
+    const isParticipant = Boolean(selectedJob) && (
+        String(selectedJob.user_id) === String(user?.id) ||
+        String(selectedJob.worker_id) === String(user?.id)
+    )
+    const messages = isParticipant && messageState.jobId === selectedJobId ? messageState.items : []
 
     useEffect(() => {
-        load()
-    }, [])
+        if (selectedJobId === null || !isParticipant) return undefined
+        let cancelled = false
+        const loadMessages = async () => {
+            const result = await api(`/messages/${selectedJobId}`, { token })
+            if (!cancelled) setMessageState({ jobId: selectedJobId, items: Array.isArray(result) ? result : [] })
+        }
+        loadMessages()
+        return () => {
+            cancelled = true
+        }
+    }, [selectedJobId, isParticipant, token, refreshKey])
 
-    const selectJob = async (job) => {
-        setSelectedJob(job)
+    const selectJob = (job) => {
+        setPickedJob(job)
         revealOnNarrowScreen(".dashboard-job-details", 700)
-        await loadMessages(job)
     }
 
     const openProposalModal = async (job) => {
@@ -264,19 +267,20 @@ export default function Dashboard() {
         })
     }, [jobs, search])
 
-    const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
-    const pagedJobs = useMemo(() => {
-        const start = (currentPage - 1) * pageSize
-        return filtered.slice(start, start + pageSize)
-    }, [filtered, currentPage, pageSize])
-
-    useEffect(() => {
+    // Changing the search or page size goes back to page 1 (adjusting state during render).
+    const filterKey = JSON.stringify([search, pageSize])
+    const [pageFilterKey, setPageFilterKey] = useState(filterKey)
+    if (pageFilterKey !== filterKey) {
+        setPageFilterKey(filterKey)
         setCurrentPage(1)
-    }, [search, pageSize])
+    }
 
-    useEffect(() => {
-        if (currentPage > totalPages) setCurrentPage(totalPages)
-    }, [currentPage, totalPages])
+    const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+    const page = Math.min(currentPage, totalPages)
+    const pagedJobs = useMemo(() => {
+        const start = (page - 1) * pageSize
+        return filtered.slice(start, start + pageSize)
+    }, [filtered, page, pageSize])
 
     const submitReport = async (job) => {
         const reportedUserId = String(job.user_id) === String(user?.id) ? job.worker_id : job.user_id
@@ -550,21 +554,21 @@ export default function Dashboard() {
                                 <span>job</span>
                             </div>
                             <div className="jobs-page-controls">
-                                <button className="btn btn-secondary" disabled={currentPage === 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}>‹</button>
+                                <button className="btn btn-secondary" disabled={page === 1} onClick={() => setCurrentPage(Math.max(1, page - 1))}>‹</button>
                                 <input
                                     className="input jobs-page-number"
                                     type="number"
                                     min="1"
                                     max={totalPages}
-                                    value={currentPage}
+                                    value={page}
                                     aria-label="Sahifa raqami"
                                     onChange={(e) => {
-                                        const page = Number(e.target.value)
-                                        if (Number.isFinite(page)) setCurrentPage(Math.min(totalPages, Math.max(1, page)))
+                                        const next = Number(e.target.value)
+                                        if (Number.isFinite(next)) setCurrentPage(Math.min(totalPages, Math.max(1, next)))
                                     }}
                                 />
                                 <span className="jobs-page-total">/ {totalPages}</span>
-                                <button className="btn btn-secondary" disabled={currentPage === totalPages} onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}>›</button>
+                                <button className="btn btn-secondary" disabled={page === totalPages} onClick={() => setCurrentPage(Math.min(totalPages, page + 1))}>›</button>
                             </div>
                         </div>
                     )}

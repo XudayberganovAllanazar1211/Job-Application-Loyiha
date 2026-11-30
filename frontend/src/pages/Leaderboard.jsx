@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import AppLayout from "../components/AppLayout"
 import { useNavigate } from "react-router-dom"
 import { api } from "../api"
@@ -10,8 +10,7 @@ export default function Leaderboard() {
     const navigate = useNavigate()
     const token = localStorage.getItem("token") || ""
 
-    const load = async () => {
-        setLoading(true)
+    const load = useCallback(async () => {
         const result = await api("/leaderboard", { token })
         if (result.creators || result.workers) {
             setData({
@@ -20,11 +19,14 @@ export default function Leaderboard() {
             })
         }
         setLoading(false)
-    }
+    }, [token])
 
     useEffect(() => {
-        load()
-    }, [])
+        const loadOnMount = async () => {
+            await load()
+        }
+        loadOnMount()
+    }, [load])
 
     const currentList = activeTab === "creators" ? data.creators : data.workers
 

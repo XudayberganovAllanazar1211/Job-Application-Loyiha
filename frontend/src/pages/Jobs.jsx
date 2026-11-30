@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import { api } from "../api"
@@ -7,6 +7,7 @@ import { revealOnNarrowScreen } from "../mobile"
 import EditedChip from "../components/EditedChip"
 import DeadlineChip from "../components/DeadlineChip"
 import { daysUntil } from "../deadline"
+import { useNow } from "../useNow"
 
 function formatTimeAgo(dateString) {
     if (!dateString) return "Vaqt noma'lum"
@@ -68,11 +69,14 @@ export default function Jobs() {
     const [reportDetails, setReportDetails] = useState("")
     const [pageSize, setPageSize] = useState(10)
     const [currentPage, setCurrentPage] = useState(1)
-    const [selectedJob, setSelectedJob] = useState(null)
-    const [jobDetails, setJobDetails] = useState(null)
-    const [jobDetailsLoading, setJobDetailsLoading] = useState(false)
-    const [proposals, setProposals] = useState([])
-    const [proposalLoading, setProposalLoading] = useState(false)
+    // The job the user picked (or opened from a link). Until they pick one, the first job on the page is shown.
+    const [pickedJob, setPickedJob] = useState(null)
+    // Details and proposals are stored with the job id they belong to, so data from a
+    // previously selected job is never shown and "loading" is derived, not synced.
+    const [detailsState, setDetailsState] = useState({ jobId: null, data: null })
+    const [proposalState, setProposalState] = useState({ jobId: null, items: [] })
+    // Bumped after every list reload so the open job's details and proposals are fetched again.
+    const [refreshKey, setRefreshKey] = useState(0)
     const [proposalModalJob, setProposalModalJob] = useState(null)
     const [proposalPrice, setProposalPrice] = useState("")
     const [proposalDeadline, setProposalDeadline] = useState("")
@@ -86,8 +90,8 @@ export default function Jobs() {
         [services]
     )
 
-    const load = async () => {
-        setLoading(true)
+    // Fetches everything; state is only set after the requests finish, so it is safe to call from an effect.
+    const fetchPageData = useCallback(async () => {
         try {
             const [jobResult, serviceResult, profileResult, favoriteResult] = await Promise.all([
                 api("/jobs", { token }),
@@ -121,12 +125,22 @@ export default function Jobs() {
             setNotice("Ma'lumotlarni yuklashda xatolik yuz berdi.")
         } finally {
             setLoading(false)
+            setRefreshKey((key) => key + 1)
         }
+    }, [token])
+
+    // Reload with the spinner (Refresh button and after actions).
+    const load = async () => {
+        setLoading(true)
+        await fetchPageData()
     }
 
     useEffect(() => {
-        load()
-    }, [])
+        const loadOnMount = async () => {
+            await fetchPageData()
+        }
+        loadOnMount()
+    }, [fetchPageData])
 
     const availableServices = useMemo(() => {
         const leafServices = services
@@ -150,12 +164,12 @@ export default function Jobs() {
         }).slice(0, 30)
     }, [availableServices, serviceSearch, selectedServices])
 
+    const now = useNow(60000)
     const filtered = useMemo(() => {
         const query = search.trim().toLowerCase()
         const locationQuery = locationFilter.trim().toLowerCase()
         const min = minPrice === "" ? null : Number(minPrice)
         const max = maxPrice === "" ? null : Number(maxPrice)
-        const now = Date.now()
         const timeLimits = { today: 1, three_days: 3, week: 7, month: 30 }
 
         return jobs.filter((job) => {
@@ -183,7 +197,7 @@ export default function Jobs() {
 
             return textMatches && serviceMatches && priceMatches && timeMatches && locationMatches && savedMatches && deadlineMatches
         })
-    }, [jobs, search, selectedServices, serviceMap, minPrice, maxPrice, timeFilter, locationFilter, savedOnly, favoriteJobIds, deadlineFilter])
+    }, [jobs, search, selectedServices, serviceMap, minPrice, maxPrice, timeFilter, locationFilter, savedOnly, favoriteJobIds, deadlineFilter, now])
 
     const recommendationData = useMemo(() => {
         const normalizedSkills = profileSkills.map((skill) => skill.toLowerCase().trim()).filter(Boolean)
@@ -222,19 +236,20 @@ export default function Jobs() {
         return { recommended, ranked: scored }
     }, [filtered, profileSkills, serviceMap, sortBy])
 
-    const totalPages = Math.max(1, Math.ceil(recommendationData.ranked.length / pageSize))
-    const pagedRanked = useMemo(() => {
-        const start = (currentPage - 1) * pageSize
-        return recommendationData.ranked.slice(start, start + pageSize)
-    }, [recommendationData.ranked, currentPage, pageSize])
-
-    useEffect(() => {
+    // Changing any filter goes back to page 1 (adjusting state during render, as React recommends).
+    const filterKey = JSON.stringify([search, selectedServices, minPrice, maxPrice, timeFilter, locationFilter, savedOnly, pageSize, deadlineFilter, sortBy])
+    const [pageFilterKey, setPageFilterKey] = useState(filterKey)
+    if (pageFilterKey !== filterKey) {
+        setPageFilterKey(filterKey)
         setCurrentPage(1)
-    }, [search, selectedServices, minPrice, maxPrice, timeFilter, locationFilter, savedOnly, pageSize, deadlineFilter, sortBy])
+    }
 
-    useEffect(() => {
-        if (currentPage > totalPages) setCurrentPage(totalPages)
-    }, [currentPage, totalPages])
+    const totalPages = Math.max(1, Math.ceil(recommendationData.ranked.length / pageSize))
+    const page = Math.min(currentPage, totalPages)
+    const pagedRanked = useMemo(() => {
+        const start = (page - 1) * pageSize
+        return recommendationData.ranked.slice(start, start + pageSize)
+    }, [recommendationData.ranked, page, pageSize])
 
     useEffect(() => {
         if (!showServiceMenu && !showFilters) return
@@ -254,67 +269,40 @@ export default function Jobs() {
     }, [showServiceMenu, showFilters])
 
     const selectJob = (job) => {
-        setSelectedJob(job)
-        setJobDetails(null)
+        setPickedJob(job)
         revealOnNarrowScreen(".jobs-detail-panel", 860)
     }
 
+    // Prefer the fresh copy from the latest list; fall back to the picked object
+    // (e.g. a job opened from a notification that is not in the list).
+    const selectedJob = pickedJob
+        ? jobs.find((job) => Number(job.id) === Number(pickedJob.id)) || pickedJob
+        : pagedRanked[0]?.job || null
+    const selectedJobId = selectedJob?.id ?? null
+    const jobDetails = detailsState.jobId === selectedJobId ? detailsState.data : null
+    const jobDetailsLoading = selectedJobId !== null && detailsState.jobId !== selectedJobId
     const activeJobDetails = jobDetails || selectedJob
+    const proposals = proposalState.jobId === selectedJobId ? proposalState.items : []
+    const proposalLoading = selectedJobId !== null && proposalState.jobId !== selectedJobId
+    const setProposalsFor = (jobId, items) => setProposalState({ jobId, items: Array.isArray(items) ? items : [] })
 
     useEffect(() => {
-        if (!activeJobDetails?.id) {
-            setProposals([])
-            return
-        }
-
+        if (selectedJobId === null) return undefined
         let cancelled = false
-        setProposalLoading(true)
-        const loadProposals = async () => {
-            const result = await api(`/jobs/${activeJobDetails.id}/proposals`, { token })
-            if (!cancelled) {
-                setProposals(Array.isArray(result) ? result : [])
-                setProposalLoading(false)
-            }
+        const loadSelectedJob = async () => {
+            const [details, jobProposals] = await Promise.all([
+                api(`/jobs/${selectedJobId}`, { token }),
+                api(`/jobs/${selectedJobId}/proposals`, { token })
+            ])
+            if (cancelled) return
+            setDetailsState({ jobId: selectedJobId, data: details?.id ? details : null })
+            setProposalState({ jobId: selectedJobId, items: Array.isArray(jobProposals) ? jobProposals : [] })
         }
-        loadProposals()
-
+        loadSelectedJob()
         return () => {
             cancelled = true
         }
-    }, [activeJobDetails?.id, token])
-
-    useEffect(() => {
-        if (!selectedJob?.id) return
-
-        let cancelled = false
-        setJobDetailsLoading(true)
-
-        const loadSelectedJobDetails = async () => {
-            try {
-                const result = await api(`/jobs/${selectedJob.id}`, { token })
-                if (!cancelled && result?.id) {
-                    setJobDetails(result)
-                }
-            } catch {
-                if (!cancelled) setJobDetails(null)
-            } finally {
-                if (!cancelled) setJobDetailsLoading(false)
-            }
-        }
-
-        loadSelectedJobDetails()
-
-        return () => {
-            cancelled = true
-        }
-    }, [selectedJob?.id, token])
-
-
-    useEffect(() => {
-        if (!selectedJob?.id && pagedRanked.length > 0) {
-            setSelectedJob(pagedRanked[0].job)
-        }
-    }, [pagedRanked, selectedJob?.id])
+    }, [selectedJobId, token, refreshKey])
 
     // Notifications link to /jobs?job=<id>; open that job once the list has loaded.
     const [searchParams, setSearchParams] = useSearchParams()
@@ -327,8 +315,7 @@ export default function Jobs() {
             const job = listed || await api(`/jobs/${requestedJobId}`, { token })
             if (cancelled) return
             if (job?.id) {
-                setSelectedJob(job)
-                setJobDetails(null)
+                setPickedJob(job)
                 revealOnNarrowScreen(".jobs-detail-panel", 860)
             } else {
                 setNoticeType("warn")
@@ -587,7 +574,7 @@ export default function Jobs() {
                 setProposalModalJob(null)
                 setProposalModalExisting(null)
                 const refreshed = await api(`/jobs/${jobId}/proposals`, { token })
-                setProposals(Array.isArray(refreshed) ? refreshed : [])
+                setProposalsFor(jobId, refreshed)
                 await load()
             } else {
                 setNoticeType("warn")
@@ -612,7 +599,7 @@ export default function Jobs() {
             setNoticeType("ok")
             setNotice(result?.msg || "Taklif yangilandi.")
             const refreshed = await api(`/jobs/${proposal.job_id}/proposals`, { token })
-            setProposals(Array.isArray(refreshed) ? refreshed : [])
+            setProposalsFor(proposal.job_id, refreshed)
             await load()
         } else {
             setNoticeType("warn")
@@ -633,7 +620,7 @@ export default function Jobs() {
             setNoticeType("ok")
             setNotice(result?.msg || "Taklif bekor qilindi.")
             const refreshed = await api(`/jobs/${proposal.job_id}/proposals`, { token })
-            setProposals(Array.isArray(refreshed) ? refreshed : [])
+            setProposalsFor(proposal.job_id, refreshed)
             await load()
         } else {
             setNoticeType("warn")
@@ -915,12 +902,12 @@ export default function Jobs() {
                                             </select>
                                             <span>job</span>
                                         </div>
-                                        <div className="jobs-page-summary">{filtered.length} ta ish • {currentPage} / {totalPages} sahifa</div>
+                                        <div className="jobs-page-summary">{filtered.length} ta ish • {page} / {totalPages} sahifa</div>
                                         <div className="jobs-page-controls">
-                                            <button className="btn btn-secondary" disabled={currentPage === 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}>‹</button>
-                                            <input className="input jobs-page-number" type="number" min="1" max={totalPages} value={currentPage} aria-label="Sahifa raqami" onChange={(e) => { const page = Number(e.target.value); if (Number.isFinite(page)) setCurrentPage(Math.min(totalPages, Math.max(1, page))) }} />
+                                            <button className="btn btn-secondary" disabled={page === 1} onClick={() => setCurrentPage(Math.max(1, page - 1))}>‹</button>
+                                            <input className="input jobs-page-number" type="number" min="1" max={totalPages} value={page} aria-label="Sahifa raqami" onChange={(e) => { const next = Number(e.target.value); if (Number.isFinite(next)) setCurrentPage(Math.min(totalPages, Math.max(1, next))) }} />
                                             <span className="jobs-page-total">/ {totalPages}</span>
-                                            <button className="btn btn-secondary" disabled={currentPage === totalPages} onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}>›</button>
+                                            <button className="btn btn-secondary" disabled={page === totalPages} onClick={() => setCurrentPage(Math.min(totalPages, page + 1))}>›</button>
                                         </div>
                                     </div>
                                 )}

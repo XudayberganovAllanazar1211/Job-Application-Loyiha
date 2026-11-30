@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useNavigate, useParams, useSearchParams } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import { api } from "../api"
@@ -27,15 +27,15 @@ export default function Payments() {
     const token = localStorage.getItem("token") || ""
     const navigate = useNavigate()
 
-    const loadWallet = async () => {
+    const loadWallet = useCallback(async () => {
         const result = await api("/wallet", { token })
         if (result?.balance !== undefined) setWallet(result)
-    }
+    }, [token])
 
-    const loadHistory = async () => {
+    const loadHistory = useCallback(async () => {
         const result = await api("/payments", { token })
         if (Array.isArray(result)) setPayments(result)
-    }
+    }, [token])
 
     useEffect(() => {
         const load = async () => {
@@ -76,7 +76,7 @@ export default function Payments() {
             setLoading(false)
         }
         load()
-    }, [jobId])
+    }, [jobId, token, navigate, loadHistory, loadWallet])
 
     useEffect(() => {
         const paymentUuid = searchParams.get("payment")
@@ -94,7 +94,7 @@ export default function Payments() {
             if (result?.payment_uuid) setPayment(result)
         }
         check()
-    }, [searchParams])
+    }, [searchParams, token, navigate])
 
     const startPayment = async () => {
         if (!jobId || creating) return

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { Navigate } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import { api } from "../api"
@@ -47,6 +47,14 @@ const actionLabel = {
     user_block_lifted: "Block olib tashlandi",
     appeal_created: "Yangi appeal",
     appeal_reviewed: "Appeal ko‘rib chiqildi"
+}
+
+// Slices one page out of a filtered list. The requested page is clamped to the last
+// page, so a page number that no longer exists (after filtering) shows the last page.
+function paginate(items, requestedPage) {
+    const pages = Math.max(1, Math.ceil(items.length / PAGE_SIZE))
+    const current = Math.min(Math.max(1, requestedPage), pages)
+    return { all: items, page: items.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE), pages, current }
 }
 
 function Pager({ page, pages, total, onChange }) {
@@ -121,8 +129,7 @@ export default function Admin() {
     })
     const [commissionPercent, setCommissionPercent] = useState("10")
 
-    const load = async () => {
-        setNotice("")
+    const fetchAdminData = useCallback(async () => {
         const [result, wallet, stats, financeData, blocks, appeals] = await Promise.all([
             api("/admin/overview", { token }),
             api("/admin/wallet/summary", { token }),
@@ -143,25 +150,29 @@ export default function Admin() {
             setNoticeType("warn")
             setNotice(result?.msg || "Admin ma'lumotlarini yuklab bo'lmadi.")
         }
+    }, [token])
+
+    // Reload after an action: clear the old notice first.
+    const load = async () => {
+        setNotice("")
+        await fetchAdminData()
     }
 
-    const loadAudit = async (page = auditPage, q = "") => {
+    const loadAudit = useCallback(async (page = 1, q = "") => {
         const result = await api("/admin/audit-log?page=" + page + "&limit=10&q=" + encodeURIComponent(q), { token })
         if (result?.ok) setAudit(result)
-    }
+    }, [token])
 
     useEffect(() => {
         if (!token || user?.role !== "admin") return
-        load()
-        loadAudit(1)
-    }, [token, user?.role])
-
-    useEffect(() => {
-        if (!token || user?.role !== "admin") return
-        if (!globalSearch.trim()) {
-            setSearchResults(null)
-            return
+        const loadOnMount = async () => {
+            await Promise.all([fetchAdminData(), loadAudit(1)])
         }
+        loadOnMount()
+    }, [token, user?.role, fetchAdminData, loadAudit])
+
+    useEffect(() => {
+        if (!token || user?.role !== "admin" || !globalSearch.trim()) return
         const timer = setTimeout(async () => {
             const result = await api("/admin/search?q=" + encodeURIComponent(globalSearch.trim()), { token })
             if (result?.ok) setSearchResults(result)
@@ -369,7 +380,7 @@ export default function Admin() {
                 (userRole === "all" || item.role === userRole) &&
                 (userBlocked === "all" || (userBlocked === "blocked" ? Number(item.is_blocked || 0) === 1 : Number(item.is_blocked || 0) === 0))
         })
-        return { all: items, page: items.slice((userPage - 1) * PAGE_SIZE, userPage * PAGE_SIZE), pages: Math.max(1, Math.ceil(items.length / PAGE_SIZE)) }
+        return paginate(items, userPage)
     }, [data, userQuery, userRole, userBlocked, userPage])
 
     const jobs = useMemo(() => {
@@ -378,7 +389,7 @@ export default function Admin() {
             const text = [item.title, item.creator_username, item.worker_username, item.location].join(" ").toLowerCase()
             return (!q || text.includes(q) || String(item.id).includes(q)) && (jobStatus === "all" || item.status === jobStatus)
         })
-        return { all: items, page: items.slice((jobPage - 1) * PAGE_SIZE, jobPage * PAGE_SIZE), pages: Math.max(1, Math.ceil(items.length / PAGE_SIZE)) }
+        return paginate(items, jobPage)
     }, [data, jobQuery, jobStatus, jobPage])
 
     const reports = useMemo(() => {
@@ -387,13 +398,13 @@ export default function Admin() {
             const text = [item.reason, item.details, item.reporter_username, item.reported_username].join(" ").toLowerCase()
             return (!q || text.includes(q) || String(item.id).includes(q)) && (reportStatus === "all" || item.status === reportStatus)
         })
-        return { all: items, page: items.slice((reportPage - 1) * PAGE_SIZE, reportPage * PAGE_SIZE), pages: Math.max(1, Math.ceil(items.length / PAGE_SIZE)) }
+        return paginate(items, reportPage)
     }, [data, reportQuery, reportStatus, reportPage])
 
     const services = useMemo(() => {
         const q = serviceQuery.trim().toLowerCase()
         const items = (data?.services || []).filter((item) => !q || [item.name, item.parent_name].join(" ").toLowerCase().includes(q) || String(item.id).includes(q))
-        return { all: items, page: items.slice((servicePage - 1) * PAGE_SIZE, servicePage * PAGE_SIZE), pages: Math.max(1, Math.ceil(items.length / PAGE_SIZE)) }
+        return paginate(items, servicePage)
     }, [data, serviceQuery, servicePage])
 
     const filteredAppeals = useMemo(() => {
@@ -403,7 +414,7 @@ export default function Admin() {
             return (!q || text.includes(q) || String(item.id).includes(q) || String(item.block_id).includes(q)) &&
                 (appealStatus === "all" || item.status === appealStatus)
         })
-        return { all: items, page: items.slice((appealPage - 1) * PAGE_SIZE, appealPage * PAGE_SIZE), pages: Math.max(1, Math.ceil(items.length / PAGE_SIZE)) }
+        return paginate(items, appealPage)
     }, [adminAppeals, appealQuery, appealStatus, appealPage])
 
     const filteredBlocks = useMemo(() => {
@@ -413,36 +424,15 @@ export default function Admin() {
             return (!q || text.includes(q) || String(item.id).includes(q) || String(item.user_id).includes(q)) &&
                 (blockStatus === "all" || (blockStatus === "active" ? item.active : !item.active))
         })
-        return { all: items, page: items.slice((blockPage - 1) * PAGE_SIZE, blockPage * PAGE_SIZE), pages: Math.max(1, Math.ceil(items.length / PAGE_SIZE)) }
+        return paginate(items, blockPage)
     }, [adminBlocks, blockQuery, blockStatus, blockPage])
 
     const ratings = useMemo(() => {
         const q = ratingQuery.trim().toLowerCase()
         const items = (data?.ratings || []).filter((item) => !q || [item.from_username, item.to_username, item.comment].join(" ").toLowerCase().includes(q) || String(item.job_id).includes(q))
-        return { all: items, page: items.slice((ratingPage - 1) * PAGE_SIZE, ratingPage * PAGE_SIZE), pages: Math.max(1, Math.ceil(items.length / PAGE_SIZE)) }
+        return paginate(items, ratingPage)
     }, [data, ratingQuery, ratingPage])
 
-    useEffect(() => {
-        if (userPage > users.pages) setUserPage(users.pages)
-    }, [users.pages, userPage])
-    useEffect(() => {
-        if (jobPage > jobs.pages) setJobPage(jobs.pages)
-    }, [jobs.pages, jobPage])
-    useEffect(() => {
-        if (reportPage > reports.pages) setReportPage(reports.pages)
-    }, [reports.pages, reportPage])
-    useEffect(() => {
-        if (servicePage > services.pages) setServicePage(services.pages)
-    }, [services.pages, servicePage])
-    useEffect(() => {
-        if (ratingPage > ratings.pages) setRatingPage(ratings.pages)
-    }, [ratings.pages, ratingPage])
-    useEffect(() => {
-        if (appealPage > filteredAppeals.pages) setAppealPage(filteredAppeals.pages)
-    }, [filteredAppeals.pages, appealPage])
-    useEffect(() => {
-        if (blockPage > filteredBlocks.pages) setBlockPage(filteredBlocks.pages)
-    }, [filteredBlocks.pages, blockPage])
 
     const serviceTree = useMemo(() => {
         const map = {}
@@ -611,7 +601,7 @@ export default function Admin() {
                             </table>
                         </div>
                         {!users.page.length && <div className="empty-state">Foydalanuvchi topilmadi.</div>}
-                        <Pager page={userPage} pages={users.pages} total={users.all.length} onChange={setUserPage} />
+                        <Pager page={users.current} pages={users.pages} total={users.all.length} onChange={setUserPage} />
                     </div>
                 )}
 
@@ -643,7 +633,7 @@ export default function Admin() {
                             </table>
                         </div>
                         {!jobs.page.length && <div className="empty-state">Job topilmadi.</div>}
-                        <Pager page={jobPage} pages={jobs.pages} total={jobs.all.length} onChange={setJobPage} />
+                        <Pager page={jobs.current} pages={jobs.pages} total={jobs.all.length} onChange={setJobPage} />
                     </div>
                 )}
 
@@ -669,7 +659,7 @@ export default function Admin() {
                             </table>
                         </div>
                         {!services.page.length && <div className="empty-state">Xizmat topilmadi.</div>}
-                        <Pager page={servicePage} pages={services.pages} total={services.all.length} onChange={setServicePage} />
+                        <Pager page={services.current} pages={services.pages} total={services.all.length} onChange={setServicePage} />
                     </div>
                 )}
 
@@ -699,7 +689,7 @@ export default function Admin() {
                             </table>
                         </div>
                         {!reports.page.length && <div className="empty-state">Shikoyat topilmadi.</div>}
-                        <Pager page={reportPage} pages={reports.pages} total={reports.all.length} onChange={setReportPage} />
+                        <Pager page={reports.current} pages={reports.pages} total={reports.all.length} onChange={setReportPage} />
                     </div>
                 )}
 
@@ -721,7 +711,7 @@ export default function Admin() {
                             </table>
                         </div>
                         {!filteredBlocks.page.length && <div className="empty-state">Block topilmadi.</div>}
-                        <Pager page={blockPage} pages={filteredBlocks.pages} total={filteredBlocks.all.length} onChange={setBlockPage} />
+                        <Pager page={filteredBlocks.current} pages={filteredBlocks.pages} total={filteredBlocks.all.length} onChange={setBlockPage} />
                     </div>
                 )}
 
@@ -747,7 +737,7 @@ export default function Admin() {
                             </table>
                         </div>
                         {!filteredAppeals.page.length && <div className="empty-state">Appeal topilmadi.</div>}
-                        <Pager page={appealPage} pages={filteredAppeals.pages} total={filteredAppeals.all.length} onChange={setAppealPage} />
+                        <Pager page={filteredAppeals.current} pages={filteredAppeals.pages} total={filteredAppeals.all.length} onChange={setAppealPage} />
                     </div>
                 )}
 
@@ -784,7 +774,7 @@ export default function Admin() {
                             </table>
                         </div>
                         {!ratings.page.length && <div className="empty-state">Baho topilmadi.</div>}
-                        <Pager page={ratingPage} pages={ratings.pages} total={ratings.all.length} onChange={setRatingPage} />
+                        <Pager page={ratings.current} pages={ratings.pages} total={ratings.all.length} onChange={setRatingPage} />
                     </div>
                 )}
 

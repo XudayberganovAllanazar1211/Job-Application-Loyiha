@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import { api } from "../api"
@@ -11,19 +11,27 @@ export default function Conversations() {
     const [loading, setLoading] = useState(true)
     const [notice, setNotice] = useState(location.state?.notice || "")
 
-    const load = async () => {
-        setLoading(true)
+    const fetchConversations = useCallback(async () => {
         const result = await api("/conversations", { token })
         if (Array.isArray(result)) setItems(result)
         else setNotice(result?.msg || "Suhbatlarni yuklab bo‘lmadi.")
         setLoading(false)
+    }, [token])
+
+    // Manual refresh shows the spinner; background polling does not.
+    const load = async () => {
+        setLoading(true)
+        await fetchConversations()
     }
 
     useEffect(() => {
-        load()
-        const interval = setInterval(load, 5000)
+        const loadOnMount = async () => {
+            await fetchConversations()
+        }
+        loadOnMount()
+        const interval = setInterval(fetchConversations, 5000)
         return () => clearInterval(interval)
-    }, [])
+    }, [fetchConversations])
 
     return (
         <AppLayout
