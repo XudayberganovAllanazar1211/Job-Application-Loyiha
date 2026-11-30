@@ -58,12 +58,14 @@ def send_message():
         message_text = str(request.form.get("message", "")).strip()
         job_id_raw = request.form.get("job_id")
         receiver_id_raw = request.form.get("receiver_id")
+        reply_to_raw = request.form.get("reply_to_id")
         attachment = request.files.get("file")
     else:
         data = request.json or {}
         message_text = str(data.get("message", "")).strip()
         job_id_raw = data.get("job_id")
         receiver_id_raw = data.get("receiver_id")
+        reply_to_raw = data.get("reply_to_id")
         attachment = None
 
     try:
@@ -92,6 +94,16 @@ def send_message():
         return jsonify({"msg": "Xabar yoki fayl yuboring"}), 400
     if len(message_text) > 5000:
         return jsonify({"msg": "Xabar 5000 belgidan oshmasligi kerak"}), 400
+
+    # A reply must point at a message in this same chat.
+    reply_to_id = None
+    if reply_to_raw not in (None, "", "null"):
+        try:
+            reply_to_id = int(reply_to_raw)
+        except (TypeError, ValueError):
+            return jsonify({"msg": "Javob berilayotgan xabar noto'g'ri"}), 400
+        if not db.q("SELECT 1 FROM messages WHERE id=? AND job_id=?", (reply_to_id, job_id)).fetchone():
+            return jsonify({"msg": "Javob berilayotgan xabar topilmadi"}), 400
 
     attachment_url = ""
     attachment_name = ""
@@ -129,12 +141,54 @@ def send_message():
 
     now_time = datetime.datetime.now(datetime.timezone.utc).isoformat()
     result = db.q(
-        """INSERT INTO messages(sender_id,receiver_id,job_id,message,sent_at,read_at,attachment_url,attachment_name,attachment_type)
-           VALUES(?,?,?,?,?,?,?,?,?)""",
-        (request.uid, receiver_id, job_id, message_text, now_time, None, attachment_url, attachment_name, attachment_type),
+        """INSERT INTO messages(sender_id,receiver_id,job_id,message,sent_at,read_at,attachment_url,attachment_name,attachment_type,reply_to_id)
+           VALUES(?,?,?,?,?,?,?,?,?,?)""",
+        (request.uid, receiver_id, job_id, message_text, now_time, None, attachment_url, attachment_name, attachment_type, reply_to_id),
     )
+    message_id = result.lastrowid
     result.close()
-    return jsonify({"msg": "sent", "ok": True})
+    return jsonify({"msg": "sent", "ok": True, "id": message_id})
+
+
+def _own_message(message_id):
+    """The current user's own, not yet deleted message in a chat they can still access."""
+    row = db.q(
+        "SELECT id, job_id, sender_id, deleted_at, attachment_url FROM messages WHERE id=?",
+        (message_id,),
+    ).fetchone()
+    if not row:
+        return None, (jsonify({"msg": "Xabar topilmadi"}), 404)
+    if row[2] != request.uid or not _chat_participant(row[1], request.uid):
+        return None, (jsonify({"msg": "Faqat o'z xabaringizni o'zgartira olasiz"}), 403)
+    if row[3]:
+        return None, (jsonify({"msg": "Bu xabar o'chirilgan"}), 400)
+    return row, None
+
+
+@app.route("/message/<int:message_id>", methods=["PATCH", "DELETE"])
+@auth
+def change_message(message_id):
+    block_response = enforce_block("chat")
+    if block_response:
+        return block_response
+
+    row, error = _own_message(message_id)
+    if error:
+        return error
+    now_time = datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+    if request.method == "DELETE":
+        # Soft delete: hidden from both participants, kept for reports and moderation.
+        db.q("UPDATE messages SET deleted_at=? WHERE id=?", (now_time, message_id)).close()
+        return jsonify({"msg": "deleted", "ok": True})
+
+    message_text = str((request.json or {}).get("message", "")).strip()
+    if not message_text and not row[4]:
+        return jsonify({"msg": "Xabar bo'sh bo'lishi mumkin emas"}), 400
+    if len(message_text) > 5000:
+        return jsonify({"msg": "Xabar 5000 belgidan oshmasligi kerak"}), 400
+    db.q("UPDATE messages SET message=?, edited_at=? WHERE id=?", (message_text, now_time, message_id)).close()
+    return jsonify({"msg": "edited", "ok": True, "edited_at": now_time})
 
 
 @app.route("/messages/<int:job_id>")
@@ -153,26 +207,53 @@ def get_messages(job_id):
         (datetime.datetime.now(datetime.timezone.utc).isoformat(), job_id, request.uid),
     ).close()
 
+    # The newest 500 messages, oldest first.
     items = db.q(
-        """SELECT m.id,m.sender_id,m.receiver_id,m.job_id,m.message,m.sent_at,m.read_at,
-                  m.attachment_url,m.attachment_name,m.attachment_type,
-                  CASE WHEN m.sender_id=u.id THEN TRIM(COALESCE(u.first_name,'') || ' ' || COALESCE(u.last_name,'')) ELSE '' END AS sender_name,
-                  COALESCE(u.avatar_url,'') AS sender_avatar_url
-           FROM messages m
-           LEFT JOIN users u ON u.id=m.sender_id
-           WHERE m.job_id=? ORDER BY m.id ASC LIMIT 500""",
+        """SELECT * FROM (
+               SELECT m.id,m.sender_id,m.receiver_id,m.job_id,m.message,m.sent_at,m.read_at,
+                      m.attachment_url,m.attachment_name,m.attachment_type,
+                      CASE WHEN m.sender_id=u.id THEN TRIM(COALESCE(u.first_name,'') || ' ' || COALESCE(u.last_name,'')) ELSE '' END AS sender_name,
+                      COALESCE(u.avatar_url,'') AS sender_avatar_url,
+                      m.edited_at, m.deleted_at,
+                      p.id, p.sender_id, p.message, p.attachment_name, p.attachment_type, p.deleted_at
+               FROM messages m
+               LEFT JOIN users u ON u.id=m.sender_id
+               LEFT JOIN messages p ON p.id=m.reply_to_id AND p.job_id=m.job_id
+               WHERE m.job_id=? ORDER BY m.id DESC LIMIT 500
+           ) ORDER BY 1 ASC""",
         (job_id,),
     ).fetchall()
 
-    return jsonify([
-        {
-            "id": x[0], "sender_id": x[1], "receiver_id": x[2], "job_id": x[3],
-            "message": x[4] or "", "sent_at": x[5] or "", "read_at": x[6],
-            "attachment_url": x[7] or "", "attachment_name": x[8] or "", "attachment_type": x[9] or "",
-            "sender_name": x[10] or "", "sender_avatar_url": x[11] or ""
+    def reply_preview(x):
+        if not x[14]:
+            return None
+        deleted = bool(x[19])
+        return {
+            "id": x[14],
+            "sender_id": x[15],
+            "message": "" if deleted else (x[16] or "")[:200],
+            "attachment_name": "" if deleted else (x[17] or ""),
+            "attachment_type": "" if deleted else (x[18] or ""),
+            "deleted": deleted,
         }
-        for x in items
-    ])
+
+    result = []
+    for x in items:
+        deleted = bool(x[13])
+        result.append({
+            "id": x[0], "sender_id": x[1], "receiver_id": x[2], "job_id": x[3],
+            # Deleted messages are returned as placeholders without their content.
+            "message": "" if deleted else (x[4] or ""),
+            "sent_at": x[5] or "", "read_at": x[6],
+            "attachment_url": "" if deleted else (x[7] or ""),
+            "attachment_name": "" if deleted else (x[8] or ""),
+            "attachment_type": "" if deleted else (x[9] or ""),
+            "sender_name": x[10] or "", "sender_avatar_url": x[11] or "",
+            "edited_at": x[12] or "",
+            "deleted": deleted,
+            "reply_to": None if deleted else reply_preview(x),
+        })
+    return jsonify(result)
 
 
 @app.route("/admin/report/<int:report_id>/attachment")
@@ -232,33 +313,43 @@ def conversations():
     if block_response: return block_response
 
     
+    uid = request.uid
     items = db.q(
         """SELECT m.id,m.job_id,m.sender_id,m.receiver_id,m.message,m.sent_at,m.read_at,j.title,
-                  CASE WHEN m.sender_id=? THEN r.username ELSE s.username END as other_username
+                  o.username, o.first_name, o.last_name, COALESCE(o.avatar_url,''), o.id,
+                  m.attachment_type, m.attachment_name, m.deleted_at, j.status,
+                  (SELECT COUNT(*) FROM messages u
+                    WHERE u.job_id=m.job_id AND u.receiver_id=? AND u.read_at IS NULL) AS unread
            FROM messages m
            JOIN jobs j ON j.id=m.job_id
-           LEFT JOIN users s ON s.id=m.sender_id
-           LEFT JOIN users r ON r.id=m.receiver_id
+           LEFT JOIN users o ON o.id = CASE WHEN j.user_id=? THEN j.worker_id ELSE j.user_id END
            WHERE j.worker_id IS NOT NULL
              AND j.status NOT IN ('active', 'blocked')
+             AND (j.user_id=? OR j.worker_id=?)
              AND m.id IN (
                SELECT MAX(m2.id) FROM messages m2
                WHERE m2.sender_id=? OR m2.receiver_id=?
                GROUP BY m2.job_id
            )
            ORDER BY m.id DESC LIMIT 100""",
-        (request.uid,request.uid,request.uid),
+        (uid, uid, uid, uid, uid, uid),
     ).fetchall()
     result=[]
     for x in items:
-        unread = db.q(
-            "SELECT COUNT(*) FROM messages WHERE job_id=? AND receiver_id=? AND read_at IS NULL",
-            (x[1],request.uid),
-        ).fetchone()[0]
+        deleted = bool(x[15])
         result.append({
-            "job_id":x[1],"sender_id":x[2],"receiver_id":x[3],"message":x[4],
-            "sent_at":x[5],"read_at":x[6],"title":x[7],"other_username":x[8] or "",
-            "unread":int(unread)
+            "job_id":x[1],"sender_id":x[2],"receiver_id":x[3],
+            "message": "" if deleted else (x[4] or ""),
+            "sent_at":x[5],"read_at":x[6],"title":x[7],
+            "other_username":x[8] or "",
+            "other_name": " ".join(part for part in (x[9], x[10]) if part).strip(),
+            "other_avatar_url": x[11] or "",
+            "other_id": x[12],
+            "attachment_type": "" if deleted else (x[13] or ""),
+            "attachment_name": "" if deleted else (x[14] or ""),
+            "deleted": deleted,
+            "job_status": x[16] or "",
+            "unread":int(x[17] or 0),
         })
     return jsonify(result)
 

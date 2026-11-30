@@ -21,7 +21,7 @@ const mastheadItems = [
     ["/leaderboard", "Reyting"]
 ]
 
-export default function AppLayout({ title, subtitle, children }) {
+export default function AppLayout({ title, subtitle, children, fullBleed = false }) {
     const navigate = useNavigate()
     const location = useLocation()
     const [theme, setTheme] = useState(() => localStorage.getItem("finjob-theme") || "light")
@@ -354,8 +354,9 @@ export default function AppLayout({ title, subtitle, children }) {
                 </div>
             )}
 
-            <main className="app-main">
-                <header className="page-header">
+            <main className={`app-main ${fullBleed ? "app-main-full" : ""}`}>
+                {/* Full-bleed pages (the messenger) fill the screen: no big title or footer. */}
+                <header className={`page-header ${fullBleed ? "visually-hidden" : ""}`}>
                     <div className="page-head">
                         <h1 className="page-title">{title}</h1>
                         {subtitle && <p className="page-subtitle">{subtitle}</p>}
@@ -364,7 +365,7 @@ export default function AppLayout({ title, subtitle, children }) {
                 <div className="page-body">
                     {children}
                 </div>
-                <footer className="app-footer">
+                {!fullBleed && <footer className="app-footer">
                     <span className="app-footer-brand">FinJob</span>
                     <nav className="app-footer-links" aria-label="Huquqiy havolalar">
                         <NavLink to="/faq">FAQ</NavLink>
@@ -373,7 +374,7 @@ export default function AppLayout({ title, subtitle, children }) {
                         <NavLink to="/community-rules">Qoidalar</NavLink>
                     </nav>
                     <span className="app-footer-copy">© {new Date().getFullYear()} FinJob</span>
-                </footer>
+                </footer>}
             </main>
         </div>
     )

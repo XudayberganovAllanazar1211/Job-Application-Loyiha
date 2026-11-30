@@ -709,6 +709,7 @@ export default function Dashboard() {
                                                     <div className="message-meta">
                                                         {mine ? "Siz" : (message.sender_name || "Foydalanuvchi")} • {formatMessageTime(message.sent_at)}
                                                     </div>
+                                                    {message.deleted && <div className="message-deleted">Xabar o‘chirildi</div>}
                                                     {message.message && <div>{message.message}</div>}
                                                     {message.attachment_url && (
                                                         <DashboardChatAttachment

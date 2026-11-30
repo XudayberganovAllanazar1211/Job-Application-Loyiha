@@ -415,6 +415,17 @@ class DB:
                 cursor.execute("ALTER TABLE messages ADD COLUMN attachment_type TEXT DEFAULT ''")
             except Exception:
                 pass
+        # Chat replies, edits and (soft) deletes. Deleted messages keep their text for moderation.
+        for column, ddl in (
+            ("reply_to_id", "ALTER TABLE messages ADD COLUMN reply_to_id INTEGER"),
+            ("edited_at", "ALTER TABLE messages ADD COLUMN edited_at TEXT"),
+            ("deleted_at", "ALTER TABLE messages ADD COLUMN deleted_at TEXT"),
+        ):
+            if column not in existing_message_cols:
+                try:
+                    cursor.execute(ddl)
+                except Exception:
+                    pass
 
         cursor.execute("PRAGMA table_info(reports)")
         existing_report_cols = [row[1] for row in cursor.fetchall()]

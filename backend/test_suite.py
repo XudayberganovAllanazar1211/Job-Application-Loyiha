@@ -1427,6 +1427,58 @@ class JobPlatformTestCase(unittest.TestCase):
         )
         self.assertEqual(typing_off.status_code, 200)
 
+    def test_10d2_chat_reply_edit_delete(self):
+        owner_token = self.client.post("/login", json={"username": "tester_creator", "password": "Password123!"}).get_json()["token"]
+        worker_token = self.client.post("/login", json={"username": "tester_worker", "password": "Password123!"}).get_json()["token"]
+        owner = {"Authorization": f"Bearer {owner_token}"}
+        worker = {"Authorization": f"Bearer {worker_token}"}
+        job_id = main.db.q("SELECT id FROM jobs WHERE title='Build Web App' ORDER BY id DESC LIMIT 1").fetchone()[0]
+
+        original = self.client.post("/message", headers=owner, json={"job_id": job_id, "message": "Original question"})
+        self.assertEqual(original.status_code, 200)
+        original_id = original.get_json()["id"]
+
+        # Reply from the other side points at the original message.
+        reply = self.client.post("/message", headers=worker, json={"job_id": job_id, "message": "Answer", "reply_to_id": original_id})
+        self.assertEqual(reply.status_code, 200)
+        reply_id = reply.get_json()["id"]
+        bad_reply = self.client.post("/message", headers=worker, json={"job_id": job_id, "message": "x", "reply_to_id": 99999999})
+        self.assertEqual(bad_reply.status_code, 400)
+
+        listed = {m["id"]: m for m in self.client.get(f"/messages/{job_id}", headers=owner).get_json()}
+        self.assertEqual(listed[reply_id]["reply_to"]["id"], original_id)
+        self.assertEqual(listed[reply_id]["reply_to"]["message"], "Original question")
+
+        # Only the sender can edit or delete.
+        self.assertEqual(self.client.patch(f"/message/{original_id}", headers=worker, json={"message": "hack"}).status_code, 403)
+        self.assertEqual(self.client.delete(f"/message/{original_id}", headers=worker).status_code, 403)
+        self.assertEqual(self.client.patch(f"/message/{original_id}", headers=owner, json={"message": "  "}).status_code, 400)
+
+        edited = self.client.patch(f"/message/{original_id}", headers=owner, json={"message": "Edited question"})
+        self.assertEqual(edited.status_code, 200)
+        listed = {m["id"]: m for m in self.client.get(f"/messages/{job_id}", headers=worker).get_json()}
+        self.assertEqual(listed[original_id]["message"], "Edited question")
+        self.assertTrue(listed[original_id]["edited_at"])
+
+        deleted = self.client.delete(f"/message/{original_id}", headers=owner)
+        self.assertEqual(deleted.status_code, 200)
+        listed = {m["id"]: m for m in self.client.get(f"/messages/{job_id}", headers=worker).get_json()}
+        self.assertTrue(listed[original_id]["deleted"])
+        self.assertEqual(listed[original_id]["message"], "")
+        self.assertTrue(listed[reply_id]["reply_to"]["deleted"])
+        self.assertEqual(listed[reply_id]["reply_to"]["message"], "")
+        # The text is kept in the database for moderation.
+        stored = main.db.q("SELECT message FROM messages WHERE id=?", (original_id,)).fetchone()[0]
+        self.assertEqual(stored, "Edited question")
+        # A deleted message cannot be edited or deleted again.
+        self.assertEqual(self.client.patch(f"/message/{original_id}", headers=owner, json={"message": "again"}).status_code, 400)
+
+        conversations = self.client.get("/conversations", headers=owner).get_json()
+        conversation = next(item for item in conversations if item["job_id"] == job_id)
+        self.assertEqual(conversation["other_username"], "tester_worker")
+        self.assertIn("other_name", conversation)
+        self.assertIn("job_status", conversation)
+
 
     def test_11_moderation_blocks_appeals_flow(self):
         admin_login = self.client.post(
