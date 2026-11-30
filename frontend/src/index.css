@@ -2551,3 +2551,10 @@ html[data-theme="dark"] .job-image-preview,html[data-theme="dark"] .job-card-ima
 .page-head>h1,.page-head>h2,.page-head>h3,.page-head>p{margin-top:0;margin-bottom:0}
 /* Login/register: let the single column shrink to the phone width instead of growing to fit wide children. */
 .auth-page>*{min-width:0}
+
+/* Navigation icons (inline SVG, drawn in currentColor) */
+.icon{display:block;flex:0 0 auto}
+.nav-link-icon .icon{width:16px;height:16px}
+.mobile-nav-icon .icon{width:19px;height:19px}
+.notification-icon .icon{width:15px;height:15px}
+.mobile-menu-link .icon{width:18px;height:18px;color:var(--primary,#2563eb)}

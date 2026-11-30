@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react"
 import { NavLink, useLocation, useNavigate } from "react-router-dom"
 import { api } from "../api"
+import Icon from "./Icon"
 
 const navItems = [
-    ["/", "Bosh sahifa", "B"],
-    ["/jobs", "Ishlar", "I"],
-    ["/create", "Ish yaratish", "+"],
-    ["/payments", "To‘lovlar", "T"],
-    ["/leaderboard", "Reyting", "R"]
+    ["/", "Bosh sahifa", "home"],
+    ["/jobs", "Ishlar", "briefcase"],
+    ["/create", "Ish yaratish", "plus"],
+    ["/payments", "To‘lovlar", "wallet"],
+    ["/leaderboard", "Reyting", "trophy"]
 ]
 
 export default function AppLayout({ title, subtitle, children }) {
@@ -186,21 +187,21 @@ export default function AppLayout({ title, subtitle, children }) {
                 <nav className="sidebar-menu">
                     {navItems.map(([to, label, icon]) => (
                         <NavLink key={to} to={to} end={to === "/"} className={({isActive}) => `nav-link ${isActive ? "active" : ""}`}>
-                            <span className="nav-link-icon">{icon}</span><span className="nav-link-label">{label}</span>
+                            <span className="nav-link-icon"><Icon name={icon} /></span><span className="nav-link-label">{label}</span>
                         </NavLink>
                     ))}
                 </nav>
                 <NavLink to="/conversations" className={({isActive}) => `nav-link ${isActive ? "active" : ""}`}>
-                    <span className="nav-link-icon">S</span>
+                    <span className="nav-link-icon"><Icon name="chat" /></span>
                     <span className="nav-link-label">Suhbatlar</span>
                     {unreadMessages > 0 && <span className="notification-sidebar-badge">{unreadMessages > 99 ? "99+" : unreadMessages}</span>}
                 </NavLink>
                 <NavLink to="/appeals" className={({isActive}) => `nav-link ${isActive ? "active" : ""}`}>
-                    <span className="nav-link-icon">A</span><span className="nav-link-label">Appeals</span>
+                    <span className="nav-link-icon"><Icon name="flag" /></span><span className="nav-link-label">Appeals</span>
                 </NavLink>
                 {isAdmin && (
                     <NavLink to="/admin" className={({isActive}) => `nav-link admin-nav-link ${isActive ? "active" : ""}`}>
-                        <span className="nav-link-icon">A</span><span className="nav-link-label">Administrator</span>
+                        <span className="nav-link-icon"><Icon name="shield" /></span><span className="nav-link-label">Administrator</span>
                     </NavLink>
                 )}
                 <div className="legal-footer">
@@ -219,7 +220,7 @@ export default function AppLayout({ title, subtitle, children }) {
             <nav className="mobile-nav" aria-label="Mobil navigatsiya">
                 {mobileNavItems.map(([to, label, icon]) => (
                     <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `mobile-nav-item ${isActive ? "active" : ""}`}>
-                        <span className="mobile-nav-icon">{icon}</span>
+                        <span className="mobile-nav-icon"><Icon name={icon} size={20} /></span>
                         <span className="mobile-nav-label">{label}</span>
                     </NavLink>
                 ))}
@@ -230,7 +231,7 @@ export default function AppLayout({ title, subtitle, children }) {
                     aria-controls="finjob-mobile-menu"
                     onClick={() => setShowMobileMenu((value) => !value)}
                 >
-                    <span className="mobile-nav-icon">M</span>
+                    <span className="mobile-nav-icon"><Icon name="menu" size={20} /></span>
                     <span className="mobile-nav-label">Menyu</span>
                 </button>
             </nav>
@@ -245,14 +246,14 @@ export default function AppLayout({ title, subtitle, children }) {
                             <button type="button" className="mobile-menu-close" onClick={() => setShowMobileMenu(false)} aria-label="Menyuni yopish">×</button>
                         </div>
                         <div className="mobile-menu-grid">
-                            <NavLink to="/conversations" className="mobile-menu-link">S <span>Suhbatlar{unreadMessages > 0 ? ` (${unreadMessages})` : ""}</span></NavLink>
-                            <NavLink to="/leaderboard" className="mobile-menu-link">R <span>Reyting jadvali</span></NavLink>
-                            <NavLink to="/profile" className="mobile-menu-link">P <span>Profil</span></NavLink>
-                            <NavLink to="/appeals" className="mobile-menu-link">A <span>Appeals</span></NavLink>
-                            {isAdmin && <NavLink to="/admin" className="mobile-menu-link">A <span>Administrator</span></NavLink>}
-                            <NavLink to="/privacy" className="mobile-menu-link">M <span>Maxfiylik</span></NavLink>
-                            <NavLink to="/terms" className="mobile-menu-link">S <span>Shartlar</span></NavLink>
-                            <NavLink to="/community-rules" className="mobile-menu-link">Q <span>Qoidalar</span></NavLink>
+                            <NavLink to="/conversations" className="mobile-menu-link"><Icon name="chat" /> <span>Suhbatlar{unreadMessages > 0 ? ` (${unreadMessages})` : ""}</span></NavLink>
+                            <NavLink to="/leaderboard" className="mobile-menu-link"><Icon name="trophy" /> <span>Reyting jadvali</span></NavLink>
+                            <NavLink to="/profile" className="mobile-menu-link"><Icon name="user" /> <span>Profil</span></NavLink>
+                            <NavLink to="/appeals" className="mobile-menu-link"><Icon name="flag" /> <span>Appeals</span></NavLink>
+                            {isAdmin && <NavLink to="/admin" className="mobile-menu-link"><Icon name="shield" /> <span>Administrator</span></NavLink>}
+                            <NavLink to="/privacy" className="mobile-menu-link"><Icon name="lock" /> <span>Maxfiylik</span></NavLink>
+                            <NavLink to="/terms" className="mobile-menu-link"><Icon name="file" /> <span>Shartlar</span></NavLink>
+                            <NavLink to="/community-rules" className="mobile-menu-link"><Icon name="book" /> <span>Qoidalar</span></NavLink>
                         </div>
                         <button type="button" className="btn btn-danger mobile-menu-logout" onClick={logout}>Chiqish</button>
                     </div>
@@ -268,7 +269,7 @@ export default function AppLayout({ title, subtitle, children }) {
                     <div className="topbar-actions">
                         <div className="notification-wrap" ref={notificationRef}>
                             <button className="notification-button" type="button" onClick={openNotifications} aria-label="Bildirishnomalar">
-                                <span className="notification-icon" aria-hidden="true">N</span>
+                                <span className="notification-icon" aria-hidden="true"><Icon name="bell" size={18} /></span>
                                 {unreadNotifications > 0 && <b>{unreadNotifications > 99 ? "99+" : unreadNotifications}</b>}
                             </button>
                             {showNotifications && (
