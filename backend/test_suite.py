@@ -1175,6 +1175,82 @@ class JobPlatformTestCase(unittest.TestCase):
 
         self.assertEqual(self.client.delete(f"/admin/job/{job_id}", headers=owner).status_code, 200)
 
+    def test_10h_job_deadline_flow(self):
+        import datetime as dt
+
+        def user_headers(username):
+            row = main.db.q(
+                "SELECT id, role, COALESCE(token_version,0) FROM users WHERE username=?", (username,)
+            ).fetchone()
+            return row[0], {"Authorization": f"Bearer {main.token(row[0], row[1] or 'user', row[2])}"}
+
+        owner_id, owner = user_headers("tester_creator")
+        worker_id, worker = user_headers("tester_worker")
+        service_id = main.db.q("SELECT id FROM services ORDER BY id LIMIT 1").fetchone()[0]
+        today = dt.date.today()
+        in_five_days = (today + dt.timedelta(days=5)).isoformat()
+        payload = {"title": "Muddatli ish", "description": "Muddat testi", "location": "Nukus",
+                   "price": 300000, "service_ids": [service_id]}
+
+        # Validation: bad format, past dates and dates too far ahead are rejected.
+        for bad in ("30-11-2026", (today - dt.timedelta(days=1)).isoformat(),
+                    (today + dt.timedelta(days=main.MAX_DEADLINE_DAYS + 1)).isoformat()):
+            response = self.client.post("/job", headers=owner, json=dict(payload, deadline=bad))
+            self.assertEqual(response.status_code, 400, bad)
+
+        # A job without a deadline still works, and today is a valid deadline.
+        no_deadline = self.client.post("/job", headers=owner, json=payload).get_json()["id"]
+        self.assertEqual(self.client.post("/job", headers=owner, json=dict(payload, deadline=today.isoformat())).status_code, 200)
+
+        job_id = self.client.post("/job", headers=owner, json=dict(payload, deadline=in_five_days)).get_json()["id"]
+        listed = next(job for job in self.client.get("/jobs", headers=worker).get_json() if job["id"] == job_id)
+        self.assertEqual(listed["deadline"], in_five_days)
+        self.assertFalse(listed["is_expired"])
+        self.assertEqual(self.client.post(f"/jobs/{job_id}/proposals", headers=worker,
+                                          json={"price": 280000, "deadline": "2 kun"}).status_code, 201)
+
+        # Once the deadline passes, other users no longer see the job and cannot bid or quick-accept;
+        # the owner still sees it marked as expired.
+        yesterday = (today - dt.timedelta(days=1)).isoformat()
+        main.db.q("UPDATE jobs SET deadline=? WHERE id=?", (yesterday, job_id)).close()
+        worker_jobs = [job["id"] for job in self.client.get("/jobs", headers=worker).get_json()]
+        self.assertNotIn(job_id, worker_jobs)
+        self.assertIn(no_deadline, worker_jobs)
+        owner_view = next(job for job in self.client.get("/jobs", headers=owner).get_json() if job["id"] == job_id)
+        self.assertTrue(owner_view["is_expired"])
+        self.assertTrue(self.client.get(f"/jobs/{job_id}", headers=owner).get_json()["is_expired"])
+        self.assertEqual(self.client.post("/accept_job", headers=worker, json={"job_id": job_id}).status_code, 409)
+        main.db.q("UPDATE job_proposals SET status='withdrawn' WHERE job_id=? AND worker_id=?", (job_id, worker_id)).close()
+        self.assertEqual(self.client.post(f"/jobs/{job_id}/proposals", headers=worker,
+                                          json={"price": 280000, "deadline": "2 kun"}).status_code, 409)
+        main.db.q("UPDATE job_proposals SET status='pending' WHERE job_id=? AND worker_id=?", (job_id, worker_id)).close()
+
+        # The owner can still save other fields without touching the passed deadline...
+        kept = self.client.patch(f"/job/{job_id}", headers=owner, json=dict(payload, title="Muddatli ish 2"))
+        self.assertEqual(kept.status_code, 200)
+        self.assertEqual(self.client.get(f"/jobs/{job_id}", headers=owner).get_json()["deadline"], yesterday)
+
+        # ...and extending it reopens the job and tells pending bidders about the new deadline.
+        new_deadline = (today + dt.timedelta(days=10)).isoformat()
+        extended = self.client.patch(f"/job/{job_id}", headers=owner,
+                                     json=dict(payload, title="Muddatli ish 2", deadline=new_deadline))
+        self.assertEqual(extended.status_code, 200)
+        self.assertEqual(extended.get_json()["notified_bidders"], 1)
+        message = main.db.q(
+            "SELECT message FROM notifications WHERE user_id=? AND type='job_edited' AND link=? ORDER BY id DESC LIMIT 1",
+            (worker_id, f"/jobs?job={job_id}"),
+        ).fetchone()[0]
+        self.assertIn(new_deadline, message)
+        self.assertIn(job_id, [job["id"] for job in self.client.get("/jobs", headers=worker).get_json()])
+
+        # An empty value clears the deadline.
+        cleared = self.client.patch(f"/job/{job_id}", headers=owner, json=dict(payload, title="Muddatli ish 2", deadline=""))
+        self.assertEqual(cleared.status_code, 200)
+        self.assertIsNone(self.client.get(f"/jobs/{job_id}", headers=owner).get_json()["deadline"])
+
+        for created in main.db.q("SELECT id FROM jobs WHERE title LIKE 'Muddatli ish%'").fetchall():
+            self.assertEqual(self.client.delete(f"/admin/job/{created[0]}", headers=owner).status_code, 200)
+
     def test_10d_chat_v2_flow(self):
         owner_login = self.client.post(
             "/login",

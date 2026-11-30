@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import { api } from "../api"
+import { maxDeadlineIso, todayIso } from "../deadline"
 
 const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "")
 
@@ -92,8 +93,10 @@ export default function CreateJob() {
         description: "",
         price: "",
         currency: "UZS",
-        location: ""
+        location: "",
+        deadline: ""
     })
+    const [originalDeadline, setOriginalDeadline] = useState("")
     const [notice, setNotice] = useState("")
     const [loading, setLoading] = useState(false)
     const [priceError, setPriceError] = useState("")
@@ -168,8 +171,10 @@ export default function CreateJob() {
                 description: job.description || "",
                 price: job.price != null ? String(job.price) : "",
                 currency: job.currency || "UZS",
-                location: job.location || ""
+                location: job.location || "",
+                deadline: job.deadline || ""
             })
+            setOriginalDeadline(job.deadline || "")
             setSelectedServiceIds((job.service_ids || []).map(String))
             setCustomServices(job.custom_services || [])
             setImages((job.images || []).map((url) => ({
@@ -370,7 +375,8 @@ export default function CreateJob() {
             description: form.description.trim(),
             price,
             currency: form.currency,
-            location: form.location.trim()
+            location: form.location.trim(),
+            deadline: form.deadline || ""
         }
         if (isEdit) {
             payload.keep_images = images.filter((image) => image.existing).map((image) => image.url)
@@ -607,6 +613,30 @@ export default function CreateJob() {
                             )}
                             {imageError && <div className="field-error">{imageError}</div>}
                         </div>
+
+                        <label className="deadline-field">
+                            <span>Muddat <span className="muted">(ixtiyoriy)</span></span>
+                            <div className="deadline-input-row">
+                                <input
+                                    className="input"
+                                    type="date"
+                                    value={form.deadline}
+                                    min={originalDeadline && originalDeadline < todayIso() ? originalDeadline : todayIso()}
+                                    max={maxDeadlineIso()}
+                                    onChange={(e) => setForm({ ...form, deadline: e.target.value })}
+                                />
+                                {form.deadline && (
+                                    <button type="button" className="btn btn-secondary" onClick={() => setForm({ ...form, deadline: "" })}>
+                                        Tozalash
+                                    </button>
+                                )}
+                            </div>
+                            <span className="muted deadline-hint">
+                                {originalDeadline && originalDeadline < todayIso() && form.deadline === originalDeadline
+                                    ? "Muddat o‘tgan: e’lon boshqalarga ko‘rinmaydi. Yangi sana tanlang."
+                                    : "Shu sanadan keyin e’lon yangi takliflar uchun yopiladi."}
+                            </span>
+                        </label>
 
                         <div className="form-row">
                             <div className="price-field">

@@ -2569,3 +2569,17 @@ html[data-theme="dark"] .job-edited-chip{background:#431407;border-color:#9a3412
 /* Chat image attachments: small thumbnail in the conversation, click to open the viewer. */
 .chat-image-thumb{display:block;width:fit-content;padding:0;border:1px solid var(--border,#e2e8f0);background:transparent;border-radius:12px;overflow:hidden;cursor:zoom-in;max-width:100%}
 .chat-image-thumb img{display:block;width:auto;height:auto;max-width:220px;max-height:160px;object-fit:contain}
+
+/* Job deadlines */
+.job-deadline-chip.normal{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8}
+.job-deadline-chip.urgent{background:#fff7ed;border-color:#fdba74;color:#c2410c}
+.job-deadline-chip.expired{background:#fef2f2;border-color:#fecaca;color:#b91c1c}
+html[data-theme="dark"] .job-deadline-chip.normal{background:#172554;border-color:#1e40af;color:#bfdbfe}
+html[data-theme="dark"] .job-deadline-chip.urgent{background:#431407;border-color:#9a3412;color:#fdba74}
+html[data-theme="dark"] .job-deadline-chip.expired{background:#450a0a;border-color:#991b1b;color:#fca5a5}
+.dashboard-job-detail-facts .job-deadline-chip{margin-left:6px;padding:3px 8px;font-size:11px;vertical-align:middle}
+.deadline-field{display:grid;gap:6px}
+.deadline-field>span:first-child{font-weight:700;font-size:14px}
+.deadline-input-row{display:flex;gap:8px;align-items:center}
+.deadline-input-row .input{flex:1;min-width:0}
+.deadline-hint{font-size:12px}

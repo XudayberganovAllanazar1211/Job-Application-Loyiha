@@ -604,6 +604,12 @@ class DB:
             except Exception:
                 pass
 
+        if "deadline" not in existing_job_cols:
+            try:
+                cursor.execute("ALTER TABLE jobs ADD COLUMN deadline TEXT")
+            except Exception:
+                pass
+
         # Active ish hech qachon biriktirilgan bajaruvchiga ega bo‘lmasligi kerak.
         # Eski bazadagi active + worker_id holatini avtomatik tiklaymiz.
         try:
@@ -2733,6 +2739,42 @@ def _read_job_request():
     return request.get_json(silent=True) or {}, [], None
 
 
+MAX_DEADLINE_DAYS = 730
+
+
+def _today_iso():
+    return datetime.date.today().isoformat()
+
+
+def _parse_deadline(raw, current=None):
+    """Validate an optional YYYY-MM-DD deadline. Returns (value_or_None, error_response).
+
+    A deadline must be today or later and at most two years ahead. When editing,
+    an unchanged deadline that has already passed is accepted so the owner can
+    save other fields; extending it is the normal way to reopen the job.
+    """
+    value = str(raw or "").strip()
+    if not value:
+        return None, None
+    try:
+        parsed = datetime.date.fromisoformat(value)
+    except ValueError:
+        return None, (jsonify({"msg": "Muddat sanasi noto‘g‘ri (YYYY-MM-DD)"}), 400)
+    value = parsed.isoformat()
+    if value == (current or ""):
+        return value, None
+    today = datetime.date.today()
+    if parsed < today:
+        return None, (jsonify({"msg": "Muddat bugundan oldin bo‘lishi mumkin emas"}), 400)
+    if (parsed - today).days > MAX_DEADLINE_DAYS:
+        return None, (jsonify({"msg": "Muddat ko‘pi bilan 2 yil keyin bo‘lishi mumkin"}), 400)
+    return value, None
+
+
+def _deadline_passed(deadline):
+    return bool(deadline) and deadline < _today_iso()
+
+
 def _validate_job_fields(d):
     """Validate the editable job fields. Returns (fields, error_response)."""
     title = str(d.get("title", "")).strip()
@@ -2869,6 +2911,9 @@ def add_job():
     fields, error = _validate_job_fields(d)
     if error:
         return error
+    deadline, error = _parse_deadline(d.get("deadline"))
+    if error:
+        return error
 
     prepared_images, image_error = _prepare_job_images(image_files)
     if image_error:
@@ -2880,8 +2925,8 @@ def add_job():
     now_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     insert_result = db.q(
-        """INSERT INTO jobs(user_id,service_id,custom_service,title,description,price,location,worker_id,status,created_at,currency,agreed_price)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+        """INSERT INTO jobs(user_id,service_id,custom_service,title,description,price,location,worker_id,status,created_at,currency,agreed_price,deadline)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (
             request.uid,
             primary_service_id,
@@ -2895,6 +2940,7 @@ def add_job():
             now_time,
             fields["currency"],
             None,
+            deadline,
         ),
     )
     job_id = insert_result.lastrowid
@@ -2914,7 +2960,7 @@ def update_job(job_id):
     if block_response: return block_response
 
     job = db.q(
-        "SELECT user_id, status, title, description, price, location FROM jobs WHERE id=?",
+        "SELECT user_id, status, title, description, price, location, deadline FROM jobs WHERE id=?",
         (job_id,),
     ).fetchone()
     if not job or job[0] != request.uid:
@@ -2922,6 +2968,7 @@ def update_job(job_id):
     if job[1] != "active":
         return jsonify({"msg": "Faqat faol (hali qabul qilinmagan) ishni tahrirlash mumkin"}), 409
     old_title, old_description, old_price, old_location = job[2], job[3], job[4], job[5]
+    old_deadline = job[6] or None
     old_services = _job_service_labels(job_id)
 
     d, image_files, error = _read_job_request()
@@ -2930,6 +2977,13 @@ def update_job(job_id):
     fields, error = _validate_job_fields(d)
     if error:
         return error
+    # Omitting "deadline" keeps the current one; an empty value clears it.
+    if "deadline" in d:
+        deadline, error = _parse_deadline(d.get("deadline"), current=old_deadline)
+        if error:
+            return error
+    else:
+        deadline = old_deadline
 
     current_images = _job_image_urls(job_id)
     keep_images = d.get("keep_images", current_images)
@@ -2950,8 +3004,10 @@ def update_job(job_id):
     service_ids = fields["service_ids"]
     removed = [url for url in current_images if url not in kept]
     price_changed = float(old_price or 0) != float(fields["price"])
+    deadline_changed = (old_deadline or None) != (deadline or None)
     content_changed = (
         price_changed
+        or deadline_changed
         or (old_title or "") != fields["title"]
         or (old_description or "") != fields["description"]
         or (old_location or "") != fields["location"]
@@ -2963,7 +3019,7 @@ def update_job(job_id):
 
     result = db.q(
         """UPDATE jobs SET service_id=?, custom_service=?, title=?, description=?, price=?, location=?, currency=?,
-                  edited_at=CASE WHEN ? THEN ? ELSE edited_at END
+                  deadline=?, edited_at=CASE WHEN ? THEN ? ELSE edited_at END
            WHERE id=? AND user_id=? AND status='active'""",
         (
             service_ids[0] if service_ids else None,
@@ -2973,6 +3029,7 @@ def update_job(job_id):
             fields["price"],
             fields["location"],
             fields["currency"],
+            deadline,
             1 if content_changed else 0,
             now_time,
             job_id,
@@ -3000,10 +3057,12 @@ def update_job(job_id):
 
     notified = 0
     if content_changed:
+        changes = []
         if price_changed:
-            detail = f"Narx {float(old_price or 0):,.0f} UZS dan {float(fields['price']):,.0f} UZS ga o‘zgardi."
-        else:
-            detail = "Ish tavsifi yoki shartlari yangilandi."
+            changes.append(f"Narx {float(old_price or 0):,.0f} UZS dan {float(fields['price']):,.0f} UZS ga o‘zgardi.")
+        if deadline_changed:
+            changes.append(f"Muddat: {old_deadline or 'belgilanmagan'} → {deadline or 'belgilanmagan'}.")
+        detail = " ".join(changes) or "Ish tavsifi yoki shartlari yangilandi."
         message = (
             f"Siz taklif yuborgan «{fields['title']}» ishi tahrirlandi. {detail} "
             "Taklifingiz hali ham mos kelishini tekshiring."
@@ -3052,19 +3111,22 @@ def get_jobs():
                c.first_name as creator_first, c.last_name as creator_last, c.username as creator_username,
                (SELECT ji.url FROM job_images ji WHERE ji.job_id = j.id ORDER BY ji.position, ji.id LIMIT 1) as image_url,
                (SELECT COUNT(*) FROM job_images ji WHERE ji.job_id = j.id) as image_count,
-               j.edited_at
+               j.edited_at, j.deadline
         FROM jobs j
         LEFT JOIN users w ON j.worker_id = w.id
         LEFT JOIN users c ON j.user_id = c.id
         LEFT JOIN services s ON j.service_id = s.id
-        WHERE j.status = 'active'
+        WHERE (
+               j.status = 'active'
+               AND (j.deadline IS NULL OR j.deadline = '' OR j.deadline >= ? OR j.user_id = ?)
+           )
            OR (
                j.status IN ('payment_pending', 'accepted', 'pending_finish', 'finished')
                AND (j.user_id = ? OR j.worker_id = ?)
            )
         ORDER BY j.id DESC
     """,
-        (request.uid, request.uid),
+        (_today_iso(), request.uid, request.uid, request.uid),
     ).fetchall()
 
     jobs = rows(
@@ -3094,6 +3156,7 @@ def get_jobs():
             "image_url",
             "image_count",
             "edited_at",
+            "deadline",
         ],
     )
 
@@ -3112,6 +3175,7 @@ def get_jobs():
         images_by_job.setdefault(image_job_id, []).append(image_url)
     for job in jobs:
         job["images"] = images_by_job.get(job["id"], [])
+        job["is_expired"] = job["status"] == "active" and _deadline_passed(job["deadline"])
 
     return jsonify(jobs)
 
@@ -3136,7 +3200,7 @@ def get_job_detail(job_id):
                j.created_at,
                j.owner_finished, j.worker_finished,
                c.first_name as creator_first, c.last_name as creator_last, c.username as creator_username,
-               j.edited_at
+               j.edited_at, j.deadline
         FROM jobs j
         LEFT JOIN users u ON j.worker_id = u.id
         LEFT JOIN users c ON j.user_id = c.id
@@ -3173,6 +3237,8 @@ def get_job_detail(job_id):
         "creator_last": r[19],
         "creator_username": r[20],
         "edited_at": r[21],
+        "deadline": r[22],
+        "is_expired": r[5] == "active" and _deadline_passed(r[22]),
         "images": _job_image_urls(r[0]),
         "service_ids": [
             row[0]
@@ -3200,13 +3266,13 @@ def job_proposals(job_id):
 
     
     job = db.q(
-        "SELECT user_id, worker_id, status, price, title FROM jobs WHERE id=?",
+        "SELECT user_id, worker_id, status, price, title, deadline FROM jobs WHERE id=?",
         (job_id,),
     ).fetchone()
     if not job:
         return jsonify({"msg": "Ish topilmadi"}), 404
 
-    owner_id, assigned_worker_id, job_status, job_price, job_title = job
+    owner_id, assigned_worker_id, job_status, job_price, job_title, job_deadline = job
 
     if request.method == "GET":
         if request.uid == owner_id:
@@ -3247,6 +3313,8 @@ def job_proposals(job_id):
         return jsonify({"msg": "Ish egasi o‘zi uchun taklif yubora olmaydi"}), 400
     if job_status != "active" or assigned_worker_id is not None:
         return jsonify({"msg": "Bu ish hozir takliflar uchun ochiq emas"}), 409
+    if _deadline_passed(job_deadline):
+        return jsonify({"msg": "Bu ishning muddati o‘tgan, yangi taklif qabul qilinmaydi"}), 409
 
     data = request.json or {}
     try:
@@ -3478,13 +3546,15 @@ def accept():
     except (TypeError, ValueError):
         return jsonify({"msg": "Ish identifikatori noto‘g‘ri"}), 400
 
-    job = db.q("SELECT user_id, status, worker_id, title FROM jobs WHERE id=?", (job_id,)).fetchone()
+    job = db.q("SELECT user_id, status, worker_id, title, deadline FROM jobs WHERE id=?", (job_id,)).fetchone()
     if not job:
         return jsonify({"msg": "Ish topilmadi"}), 404
     if job[0] == request.uid:
         return jsonify({"msg": "O'zingiz yaratgan ishni qabul qila olmaysiz!"}), 400
     if job[1] != "active":
         return jsonify({"msg": "Bu ish hozir qabul qilish uchun mavjud emas"}), 409
+    if _deadline_passed(job[4]):
+        return jsonify({"msg": "Bu ishning muddati o‘tgan"}), 409
     if job[2] is not None:
         return jsonify({"msg": "Ushbu ish allaqachon qabul qilingan"}), 409
 

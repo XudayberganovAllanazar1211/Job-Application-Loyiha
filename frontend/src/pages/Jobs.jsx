@@ -5,6 +5,8 @@ import { api } from "../api"
 import { JobCardImage, JobImageGallery } from "../components/JobImages"
 import { revealOnNarrowScreen } from "../mobile"
 import EditedChip from "../components/EditedChip"
+import DeadlineChip from "../components/DeadlineChip"
+import { daysUntil } from "../deadline"
 
 function formatTimeAgo(dateString) {
     if (!dateString) return "Vaqt noma'lum"
@@ -47,6 +49,8 @@ export default function Jobs() {
     const [minPrice, setMinPrice] = useState("")
     const [maxPrice, setMaxPrice] = useState("")
     const [timeFilter, setTimeFilter] = useState("all")
+    const [deadlineFilter, setDeadlineFilter] = useState("all")
+    const [sortBy, setSortBy] = useState("match")
     const [locationFilter, setLocationFilter] = useState("")
     const [profileSkills, setProfileSkills] = useState([])
     const [notice, setNotice] = useState("")
@@ -170,10 +174,16 @@ export default function Jobs() {
             const textMatches = !query || text.includes(query)
             const serviceMatches = !selectedServices.length || selectedServices.some((service) => jobServices.includes(service))
             const savedMatches = !savedOnly || favoriteJobIds.includes(Number(job.id))
+            const daysLeft = daysUntil(job.deadline)
+            const deadlineMatches =
+                deadlineFilter === "all" ||
+                (deadlineFilter === "none" && daysLeft === null) ||
+                (deadlineFilter === "three_days" && daysLeft !== null && daysLeft >= 0 && daysLeft <= 3) ||
+                (deadlineFilter === "week" && daysLeft !== null && daysLeft >= 0 && daysLeft <= 7)
 
-            return textMatches && serviceMatches && priceMatches && timeMatches && locationMatches && savedMatches
+            return textMatches && serviceMatches && priceMatches && timeMatches && locationMatches && savedMatches && deadlineMatches
         })
-    }, [jobs, search, selectedServices, serviceMap, minPrice, maxPrice, timeFilter, locationFilter, savedOnly, favoriteJobIds])
+    }, [jobs, search, selectedServices, serviceMap, minPrice, maxPrice, timeFilter, locationFilter, savedOnly, favoriteJobIds, deadlineFilter])
 
     const recommendationData = useMemo(() => {
         const normalizedSkills = profileSkills.map((skill) => skill.toLowerCase().trim()).filter(Boolean)
@@ -200,11 +210,17 @@ export default function Jobs() {
             return { job, score, matchedSkills }
         })
         scored.sort((a, b) => b.score - a.score || new Date(String(b.job.created_at || "").replace(" ", "T")).getTime() - new Date(String(a.job.created_at || "").replace(" ", "T")).getTime())
-        return {
-            recommended: scored.filter((item) => item.score > 0).slice(0, 6),
-            ranked: scored
+        const recommended = scored.filter((item) => item.score > 0).slice(0, 6)
+        if (sortBy === "deadline") {
+            // Nearest upcoming deadline first; jobs without a deadline (or already expired) go last.
+            const rank = (item) => {
+                const days = daysUntil(item.job.deadline)
+                return days === null || days < 0 ? Number.POSITIVE_INFINITY : days
+            }
+            scored.sort((a, b) => rank(a) - rank(b))
         }
-    }, [filtered, profileSkills, serviceMap])
+        return { recommended, ranked: scored }
+    }, [filtered, profileSkills, serviceMap, sortBy])
 
     const totalPages = Math.max(1, Math.ceil(recommendationData.ranked.length / pageSize))
     const pagedRanked = useMemo(() => {
@@ -214,7 +230,7 @@ export default function Jobs() {
 
     useEffect(() => {
         setCurrentPage(1)
-    }, [search, selectedServices, minPrice, maxPrice, timeFilter, locationFilter, savedOnly, pageSize])
+    }, [search, selectedServices, minPrice, maxPrice, timeFilter, locationFilter, savedOnly, pageSize, deadlineFilter, sortBy])
 
     useEffect(() => {
         if (currentPage > totalPages) setCurrentPage(totalPages)
@@ -345,6 +361,8 @@ export default function Jobs() {
         setMinPrice("")
         setMaxPrice("")
         setTimeFilter("all")
+        setDeadlineFilter("all")
+        setSortBy("match")
         setLocationFilter("")
         setSavedOnly(false)
         setShowServiceMenu(false)
@@ -362,6 +380,8 @@ export default function Jobs() {
         (minPrice !== "" ? 1 : 0) +
         (maxPrice !== "" ? 1 : 0) +
         (timeFilter !== "all" ? 1 : 0) +
+        (deadlineFilter !== "all" ? 1 : 0) +
+        (sortBy !== "match" ? 1 : 0) +
         (locationFilter.trim() ? 1 : 0) +
         (savedOnly ? 1 : 0)
 
@@ -704,6 +724,22 @@ export default function Jobs() {
                                                 <option value="month">Oxirgi oy</option>
                                             </select>
                                         </label>
+                                        <label>
+                                            <span>Muddat</span>
+                                            <select className="input" value={deadlineFilter} onChange={(e) => setDeadlineFilter(e.target.value)}>
+                                                <option value="all">Barchasi</option>
+                                                <option value="three_days">3 kun ichida tugaydi</option>
+                                                <option value="week">7 kun ichida tugaydi</option>
+                                                <option value="none">Muddatsiz</option>
+                                            </select>
+                                        </label>
+                                        <label>
+                                            <span>Saralash</span>
+                                            <select className="input" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+                                                <option value="match">Menga mosligi bo‘yicha</option>
+                                                <option value="deadline">Muddati yaqinlari birinchi</option>
+                                            </select>
+                                        </label>
                                     </div>
                                     <button className="btn btn-secondary" type="button" onClick={clearAllFilters}>Filtrlarni tozalash</button>
                                 </div>
@@ -758,6 +794,7 @@ export default function Jobs() {
                                                 <h3 className="job-title">{job.title}</h3>
                                                 <p className="job-desc">{job.description || "Tavsif kiritilmagan"}</p>
                                                 <div className="meta">
+                                                    <DeadlineChip deadline={job.deadline} />
                                                     <EditedChip editedAt={job.edited_at} />
                                                     <span className="chip">Narx: {job.price != null ? Number(job.price).toLocaleString("uz-UZ") : "-"} {job.currency || "UZS"}</span>
                                                     <span className="chip">Manzil: {job.location || "-"}</span>
@@ -813,6 +850,7 @@ export default function Jobs() {
                                             <p className="job-desc">{job.description || "Tavsif kiritilmagan"}</p>
                                             <div className="meta">
                                                 <span className="chip">{formatTimeAgo(job.created_at)}</span>
+                                                <DeadlineChip deadline={job.deadline} />
                                                 <EditedChip editedAt={job.edited_at} />
                                                 <span className="chip">Narx: {job.price != null ? Number(job.price).toLocaleString("uz-UZ") : "-"} {job.currency || "UZS"}</span>
                                                 <span className="chip">Manzil: {job.location || "-"}</span>
@@ -933,6 +971,7 @@ export default function Jobs() {
                                 <div><span>Joylashuv</span><strong>{activeJobDetails.location || "—"}</strong></div>
                                 <div><span>Soha</span><strong>{activeJobDetails.service_name || serviceMap[String(activeJobDetails.service_id)] || "Noma’lum"}</strong></div>
                                 <div><span>Yaratilgan</span><strong>{activeJobDetails.created_at || "—"}</strong></div>
+                                {activeJobDetails.deadline && <div><span>Muddat</span><strong>{activeJobDetails.deadline} <DeadlineChip deadline={activeJobDetails.deadline} /></strong></div>}
                                 {activeJobDetails.edited_at && <div><span>Tahrirlangan</span><strong>{activeJobDetails.edited_at}</strong></div>}
                                 <div><span>Holat</span><strong>{detailStatusLabel}</strong></div>
                                 <div>

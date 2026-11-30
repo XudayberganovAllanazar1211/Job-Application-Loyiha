@@ -5,6 +5,7 @@ import { api } from "../api"
 import { ImageViewer, JobCardImage, JobImageGallery } from "../components/JobImages"
 import { revealOnNarrowScreen } from "../mobile"
 import EditedChip from "../components/EditedChip"
+import DeadlineChip from "../components/DeadlineChip"
 
 function formatTimeAgo(dateString) {
     if (!dateString) return "Vaqt noma'lum"
@@ -389,6 +390,7 @@ export default function Dashboard() {
                                     <p className="job-desc">{job.description || "Tavsif kiritilmagan"}</p>
                                     <div className="meta" style={{ marginBottom: 12 }}>
                                         <span className="chip job-time-chip">{formatTimeAgo(job.created_at)}</span>
+                                        <DeadlineChip deadline={job.deadline} />
                                         <EditedChip editedAt={job.edited_at} />
                                         <span className="chip">Narx: {job.price != null ? Number(job.price).toLocaleString("uz-UZ") : "-"} {job.currency || "UZS"}</span>
                                         <span className="chip">Manzil: {job.location || "-"}</span>
@@ -600,6 +602,7 @@ export default function Dashboard() {
                                 <div><span>Joylashuv</span><strong>{selectedJob.location || "—"}</strong></div>
                                 <div><span>Soha</span><strong>{selectedJob.service_name || serviceMap[String(selectedJob.service_id)] || "Noma’lum"}</strong></div>
                                 <div><span>Yaratilgan</span><strong>{selectedJob.created_at || "—"}</strong></div>
+                                {selectedJob.deadline && <div><span>Muddat</span><strong>{selectedJob.deadline} <DeadlineChip deadline={selectedJob.deadline} /></strong></div>}
                                 {selectedJob.edited_at && <div><span>Tahrirlangan</span><strong>{selectedJob.edited_at}</strong></div>}
                                 <div><span>Holat</span><strong>{({ active: "Faol", payment_pending: "To‘lov kutilmoqda", accepted: "Qabul qilingan", pending_finish: "Tasdiqlash kutilmoqda", finished: "Yakunlangan" }[String(selectedJob.status || "").toLowerCase()] || selectedJob.status || "—")}</strong></div>
                                 <div>
