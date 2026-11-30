@@ -7,7 +7,7 @@ import { formatMoney, formatTimeAgo } from "../jobs/jobFormat"
 import { useConversations } from "../chat/useConversations"
 import { Avatar } from "../chat/ConversationList"
 import { formatListTime, messagePreview } from "../chat/chatUtils"
-import { buildTodos, gettingStarted, greeting, groupMyJobs, profileCompleteness, suggestedJobs, todayLabel } from "../dashboard/dashboardData"
+import { buildTodos, describeTransaction, gettingStarted, greeting, groupMyJobs, profileCompleteness, suggestedJobs, todayLabel } from "../dashboard/dashboardData"
 
 const TABS = [
     { key: "all", label: "Barchasi" },
@@ -40,10 +40,12 @@ export default function Dashboard() {
     const [showAllTodos, setShowAllTodos] = useState(false)
     const [showAllJobs, setShowAllJobs] = useState(false)
     const [acceptingId, setAcceptingId] = useState(null)
+    const [wallet, setWallet] = useState({ loaded: false, transactions: [] })
     const conversations = useConversations(token)
 
     const load = useCallback(async () => {
-        const [jobResult, profileResult] = await Promise.all([api("/jobs", { token }), api("/profile", { token })])
+        const [jobResult, profileResult, walletResult] = await Promise.all([api("/jobs", { token }), api("/profile", { token }), api("/wallet", { token })])
+        setWallet({ loaded: true, transactions: Array.isArray(walletResult?.transactions) ? walletResult.transactions : [] })
         if (Array.isArray(jobResult)) setJobs(jobResult)
         else setNotice({ tone: "warn", text: jobResult?.msg || "Ma’lumotlarni yuklab bo‘lmadi." })
         if (profileResult?.id) {
@@ -226,6 +228,40 @@ export default function Dashboard() {
                                 <span>{search.trim() ? "Boshqa so‘z bilan qidirib ko‘ring." : EMPTY_TEXT[tab][1]}</span>
                                 {!search.trim() && (tab === "posted" || tab === "all") && <Link className="btn btn-primary" to="/create">Ish e’lon qilish</Link>}
                                 {!search.trim() && tab === "inProgress" && <Link className="btn btn-secondary" to="/jobs">Ochiq ishlarni ko‘rish</Link>}
+                            </div>
+                        )}
+                    </section>
+
+                    <section className="db-card">
+                        <header className="db-card-head compact">
+                            <h2>So‘nggi to‘lovlar</h2>
+                            <Link to="/payments" className="db-link">Hammasi</Link>
+                        </header>
+                        {!wallet.loaded ? (
+                            <div className="db-skeleton-list">{[0, 1].map((index) => <span key={index} className="skeleton" />)}</div>
+                        ) : wallet.transactions.length ? (
+                            <ul className="db-tx">
+                                {wallet.transactions.slice(0, 5).map((tx, index) => {
+                                    const info = describeTransaction(tx)
+                                    return (
+                                        <li key={`${tx.created_at}-${index}`}>
+                                            <span className={`db-tx-icon ${info.incoming ? "in" : "out"}`} aria-hidden="true">{info.icon}</span>
+                                            <span className="db-tx-text">
+                                                <strong>{info.label}</strong>
+                                                <small>{tx.description || "—"} · {formatTimeAgo(tx.created_at)}</small>
+                                            </span>
+                                            <span className={`db-tx-amount ${info.incoming ? "in" : "out"}`}>
+                                                {info.incoming ? "+" : "−"}{formatMoney(Math.abs(info.amount))}
+                                            </span>
+                                        </li>
+                                    )
+                                })}
+                            </ul>
+                        ) : (
+                            <div className="db-mini-empty">
+                                <span aria-hidden="true">👛</span>
+                                <p>Hali to‘lovlar yo‘q. Hamyonni to‘ldirsangiz yoki ish haqi tushsa, shu yerda ko‘rinadi.</p>
+                                <Link to="/payments" className="db-link">Hamyonni to‘ldirish →</Link>
                             </div>
                         )}
                     </section>

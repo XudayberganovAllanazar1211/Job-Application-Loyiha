@@ -121,3 +121,19 @@ export function gettingStarted(jobs, userId, profilePercent) {
         { key: "rate", label: "Birinchi bahoni qoldiring", hint: "Yakunlangan ish uchun hamkoringizni baholang", done: jobs.some((job) => job.rated_by_me === true), to: "/jobs" }
     ]
 }
+
+const TX_TYPES = {
+    payme_deposit: { label: "Hamyon to‘ldirildi", icon: "⬇" },
+    admin_topup: { label: "Balans qo‘shildi", icon: "⬇" },
+    payment_hold: { label: "Ish uchun to‘lov", icon: "🔒" },
+    payment_release: { label: "Ish haqi tushdi", icon: "✓" },
+    payment_refund: { label: "To‘lov qaytarildi", icon: "↩" },
+    withdrawal: { label: "Pul yechildi", icon: "⬆" }
+}
+
+// Label, icon and direction for a wallet transaction row.
+export function describeTransaction(tx) {
+    const known = TX_TYPES[tx?.type] || { label: "Hamyon amali", icon: "•" }
+    const amount = Number(tx?.amount || 0)
+    return { ...known, amount, incoming: amount > 0 }
+}
