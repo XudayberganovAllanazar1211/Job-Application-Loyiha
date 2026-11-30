@@ -67,11 +67,9 @@ export default function Dashboard() {
     const todos = useMemo(() => buildTodos(jobs, userId, conversations.items), [jobs, userId, conversations.items])
     const suggestions = useMemo(() => suggestedJobs(jobs, userId, splitSkills(skillsKey)), [jobs, userId, skillsKey])
     const completeness = profileCompleteness(profile)
-    const unreadTotal = conversations.items.reduce((sum, item) => sum + Number(item.unread || 0), 0)
     const fullName = `${profile?.first_name || ""} ${profile?.last_name || ""}`.trim() || profile?.username || "Profil"
     const firstName = profile?.first_name || profile?.username || "do‘stim"
     const rating = Number(profile?.avg_rating ?? profile?.average_rating ?? 0)
-    const openForOthers = jobs.filter((job) => String(job.status).toLowerCase() === "active" && String(job.user_id) !== userId && job.worker_id == null).length
 
     const tabJobs = useMemo(() => {
         const list = groups[tab] || []
@@ -83,12 +81,6 @@ export default function Dashboard() {
     }, [groups, tab, search])
     const visibleJobs = showAllJobs ? tabJobs : tabJobs.slice(0, JOBS_LIMIT)
     const visibleTodos = showAllTodos ? todos : todos.slice(0, TODO_LIMIT)
-
-    const summary = loading
-        ? "Ma’lumotlar yuklanmoqda..."
-        : todos.length
-            ? `E’tiboringizni kutayotgan ${todos.length} ta ish bor.`
-            : "Hammasi joyida — kutilayotgan vazifa yo‘q."
 
     const quickAccept = async (job) => {
         const confirmed = window.confirm(`“${job.title}” ishini ${formatMoney(job.price, job.currency)} narxida darhol qabul qilasizmi? Shundan so‘ng ish egasi to‘lov qiladi.`)
@@ -107,15 +99,8 @@ export default function Dashboard() {
         setShowAllJobs(false)
     }
 
-    const stats = [
-        { key: "posted", label: "Faol e’lonlarim", value: groups.posted.length, hint: `${groups.posted.reduce((sum, job) => sum + Number(job.proposal_count || 0), 0)} ta taklif` },
-        { key: "inProgress", label: "Jarayonda", value: groups.inProgress.length, hint: `${groups.inProgress.filter((job) => String(job.status).toLowerCase() === "payment_pending").length} ta to‘lov kutilmoqda` },
-        { key: "finished", label: "Yakunlangan", value: groups.finished.length, hint: `${groups.finished.filter((job) => job.rated_by_me === false).length} ta baho kutilmoqda` },
-        { key: "rating", label: "Reytingim", value: rating ? rating.toFixed(1) : "—", hint: rating ? "o‘rtacha baho" : "hali baho yo‘q" }
-    ]
-
     return (
-        <AppLayout title={`${greeting(new Date().getHours())}, ${firstName}!`} subtitle={`${todayLabel()} · ${summary}`}>
+        <AppLayout title={`${greeting(new Date().getHours())}, ${firstName}!`} subtitle={todayLabel()}>
             {notice && (
                 <div className={`notice ${notice.tone} db-notice`} role="status">
                     <span>{notice.text}</span>
@@ -123,56 +108,11 @@ export default function Dashboard() {
                 </div>
             )}
 
-            <nav className="db-quick" aria-label="Tezkor amallar">
-                <Link to="/create" className="db-quick-item primary">
-                    <span className="db-quick-icon" aria-hidden="true">＋</span>
-                    <span className="db-quick-text"><strong>Ish e’lon qilish</strong><small>Mutaxassis toping</small></span>
-                </Link>
-                <Link to="/jobs" className="db-quick-item">
-                    <span className="db-quick-icon" aria-hidden="true">🔎</span>
-                    <span className="db-quick-text"><strong>Ish topish</strong><small>{openForOthers} ta ochiq e’lon</small></span>
-                </Link>
-                <Link to="/conversations" className="db-quick-item">
-                    <span className="db-quick-icon" aria-hidden="true">💬</span>
-                    <span className="db-quick-text"><strong>Suhbatlar</strong><small>{unreadTotal ? `${unreadTotal} ta o‘qilmagan` : "Yangi xabar yo‘q"}</small></span>
-                    {unreadTotal > 0 && <b className="db-dot">{unreadTotal > 99 ? "99+" : unreadTotal}</b>}
-                </Link>
-                <Link to="/payments" className="db-quick-item">
-                    <span className="db-quick-icon" aria-hidden="true">👛</span>
-                    <span className="db-quick-text"><strong>Hamyon</strong><small>{formatMoney(profile?.balance ?? 0)}</small></span>
-                </Link>
-            </nav>
-
-            <div className="db-stats">
-                {stats.map((item) => (
-                    <button
-                        type="button"
-                        key={item.key}
-                        className={`db-stat ${tab === item.key ? "active" : ""}`}
-                        onClick={() => {
-                            if (item.key === "rating") {
-                                navigate("/profile")
-                                return
-                            }
-                            showTab(item.key)
-                            document.getElementById("db-my-jobs")?.scrollIntoView({ behavior: "smooth", block: "start" })
-                        }}
-                    >
-                        <span className="db-stat-label">{item.label}</span>
-                        <strong className="db-stat-value">{loading ? "…" : item.value}</strong>
-                        <small>{loading ? " " : item.hint}</small>
-                    </button>
-                ))}
-            </div>
-
             <div className="db-grid">
                 <div className="db-main">
                     <section className="db-card">
                         <header className="db-card-head">
-                            <div>
-                                <h2>Sizdan kutilmoqda</h2>
-                                <p>Javob, to‘lov yoki tasdiq kutayotgan ishlar.</p>
-                            </div>
+                            <h2>Sizdan kutilmoqda</h2>
                             {todos.length > 0 && <span className="jobs-count-pill">{todos.length}</span>}
                         </header>
                         {loading ? (
@@ -180,10 +120,7 @@ export default function Dashboard() {
                         ) : todos.length === 0 ? (
                             <div className="db-allclear">
                                 <span aria-hidden="true">✓</span>
-                                <div>
-                                    <strong>Hammasi joyida</strong>
-                                    <p>Hozircha sizning harakatingizni kutayotgan narsa yo‘q.</p>
-                                </div>
+                                <strong>Hammasi joyida — hozircha hech narsa kutilmayapti.</strong>
                             </div>
                         ) : (
                             <>
@@ -210,18 +147,15 @@ export default function Dashboard() {
 
                     <section className="db-card" id="db-my-jobs">
                         <header className="db-card-head">
-                            <div>
-                                <h2>Mening ishlarim</h2>
-                                <p>Siz joylagan va bajarayotgan ishlar.</p>
-                            </div>
-                            <input
+                            <h2>Mening ishlarim</h2>
+                            {groups.all.length > JOBS_LIMIT && <input
                                 className="input db-search"
                                 type="search"
                                 placeholder="Ishlarim ichidan qidirish"
                                 value={search}
                                 onChange={(event) => setSearch(event.target.value)}
                                 aria-label="Ishlarim ichidan qidirish"
-                            />
+                            />}
                         </header>
                         <div className="db-tabs" role="tablist" aria-label="Ishlar guruhi">
                             {TABS.map((item) => (
@@ -265,34 +199,28 @@ export default function Dashboard() {
 
                 <aside className="db-side">
                     <section className="db-card db-profile">
-                        <div className="db-profile-head">
+                        <Link to="/profile" className="db-profile-head">
                             <Avatar url={profile?.avatar_url} name={fullName} />
-                            <div>
+                            <span className="db-profile-name">
                                 <strong>{fullName}</strong>
-                                <small>@{profile?.username || "—"}{rating ? ` · ${rating.toFixed(1)} ★` : ""}</small>
-                            </div>
-                        </div>
-                        <div className="db-profile-meter">
-                            <div className="db-profile-meter-top">
-                                <span>Profil to‘liqligi</span>
-                                <strong>{completeness.percent}%</strong>
-                            </div>
-                            <div className="cj-progress" role="progressbar" aria-valuenow={completeness.percent} aria-valuemin={0} aria-valuemax={100}>
-                                <span style={{ width: `${completeness.percent}%` }} />
-                            </div>
-                        </div>
-                        {completeness.missing.length > 0 ? (
-                            <>
-                                <p className="db-soft">To‘liq profil ko‘proq ishonch va taklif olib keladi. Qo‘shing:</p>
-                                <ul className="db-missing">
-                                    {completeness.missing.map((item) => <li key={item.key}>{item.label}</li>)}
-                                </ul>
-                            </>
-                        ) : <p className="db-soft">Ajoyib! Profilingiz to‘liq.</p>}
-                        <Link className="btn btn-secondary db-block-btn" to="/profile">Profilni tahrirlash</Link>
+                                <small>{rating ? `${rating.toFixed(1)} ★ · ` : ""}{formatMoney(profile?.balance ?? 0)}</small>
+                            </span>
+                            <span className="db-profile-go" aria-hidden="true">›</span>
+                        </Link>
+                        {completeness.percent < 100 && (
+                            <Link to="/profile" className="db-profile-meter" title={`Qo‘shing: ${completeness.missing.map((item) => item.label).join(", ")}`}>
+                                <span className="db-profile-meter-top">
+                                    <span>Profilni to‘ldiring</span>
+                                    <strong>{completeness.percent}%</strong>
+                                </span>
+                                <span className="cj-progress" role="progressbar" aria-valuenow={completeness.percent} aria-valuemin={0} aria-valuemax={100}>
+                                    <span style={{ width: `${completeness.percent}%` }} />
+                                </span>
+                            </Link>
+                        )}
                     </section>
 
-                    <section className="db-card">
+                    {(conversations.loading || conversations.items.length > 0) && <section className="db-card">
                         <header className="db-card-head compact">
                             <h2>So‘nggi suhbatlar</h2>
                             <Link to="/conversations" className="db-link">Barchasi</Link>
@@ -316,10 +244,10 @@ export default function Dashboard() {
                                     )
                                 })}
                             </div>
-                        ) : <p className="db-soft">Ish qabul qilingach, bu yerda suhbatlar paydo bo‘ladi.</p>}
-                    </section>
+                        ) : null}
+                    </section>}
 
-                    <section className="db-card">
+                    {(loading || suggestions.length > 0) && <section className="db-card">
                         <header className="db-card-head compact">
                             <h2>{skills.length ? "Sizga mos ishlar" : "Yangi ishlar"}</h2>
                             <Link to="/jobs" className="db-link">Barchasi</Link>
@@ -343,10 +271,8 @@ export default function Dashboard() {
                                     </div>
                                 ))}
                             </div>
-                        ) : (
-                            <p className="db-soft">Hozircha boshqalardan ochiq e’lon yo‘q.{skills.length ? "" : " Profilingizga ko‘nikmalar qo‘shsangiz, mos ishlar shu yerda chiqadi."}</p>
-                        )}
-                    </section>
+                        ) : null}
+                    </section>}
                 </aside>
             </div>
         </AppLayout>
