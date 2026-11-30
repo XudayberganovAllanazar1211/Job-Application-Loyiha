@@ -336,7 +336,7 @@ export default function Dashboard() {
                     <div className="stat-card-icon">03</div>
                     <div className="stat-card-kicker">Platform</div>
                     <div className="stat-label">Tizim rejimi</div>
-                    <div className="stat-value" style={{ fontSize: 22, color: "#10b981" }}>
+                    <div className="stat-value" style={{ fontSize: 22 }}>
                         Ko‘p yo‘nalishli bitta profil
                     </div>
                 </div>
@@ -574,6 +574,7 @@ export default function Dashboard() {
                     )}
                 </section>
 
+                <div className="dashboard-side">
                 <aside className="card dashboard-job-details">
                     <div className="dashboard-panel-head">
                         <div>
@@ -746,6 +747,7 @@ export default function Dashboard() {
                         <div className="empty-state">Suhbatni ko‘rish uchun ish tanlang.</div>
                     )}
                 </aside>
+                </div>
             </div>
         {proposalModalJob && (
             <div

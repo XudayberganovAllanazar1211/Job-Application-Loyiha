@@ -12,6 +12,15 @@ const navItems = [
     ["/leaderboard", "Reyting", "trophy"]
 ]
 
+// Desktop masthead links. "Ish yaratish" is a separate call-to-action button.
+const mastheadItems = [
+    ["/", "Bosh sahifa"],
+    ["/jobs", "Ishlar"],
+    ["/conversations", "Suhbatlar"],
+    ["/payments", "To‘lovlar"],
+    ["/leaderboard", "Reyting"]
+]
+
 export default function AppLayout({ title, subtitle, children }) {
     const navigate = useNavigate()
     const location = useLocation()
@@ -21,7 +30,9 @@ export default function AppLayout({ title, subtitle, children }) {
     const [unreadMessages, setUnreadMessages] = useState(0)
     const [showNotifications, setShowNotifications] = useState(false)
     const [showMobileMenu, setShowMobileMenu] = useState(false)
+    const [showAccountMenu, setShowAccountMenu] = useState(false)
     const notificationRef = useRef(null)
+    const accountRef = useRef(null)
     const token = localStorage.getItem("token") || ""
     const [user, setUser] = useState(() => JSON.parse(localStorage.getItem("user") || "null"))
     const isAdmin = user?.role === "admin"
@@ -116,7 +127,24 @@ export default function AppLayout({ title, subtitle, children }) {
     if (menuPath !== location.pathname) {
         setMenuPath(location.pathname)
         setShowMobileMenu(false)
+        setShowAccountMenu(false)
     }
+
+    useEffect(() => {
+        if (!showAccountMenu) return
+        const closeOnOutside = (event) => {
+            if (accountRef.current && !accountRef.current.contains(event.target)) setShowAccountMenu(false)
+        }
+        const closeOnEscape = (event) => {
+            if (event.key === "Escape") setShowAccountMenu(false)
+        }
+        document.addEventListener("mousedown", closeOnOutside)
+        document.addEventListener("keydown", closeOnEscape)
+        return () => {
+            document.removeEventListener("mousedown", closeOnOutside)
+            document.removeEventListener("keydown", closeOnEscape)
+        }
+    }, [showAccountMenu])
 
     useEffect(() => {
         if (!showNotifications) return
@@ -182,60 +210,102 @@ export default function AppLayout({ title, subtitle, children }) {
         }
     }
 
+    const notificationsMenu = (
+        <div className="notification-wrap" ref={notificationRef}>
+            <button className="masthead-icon-btn notification-button" type="button" onClick={openNotifications} aria-label="Bildirishnomalar" aria-expanded={showNotifications}>
+                <span className="notification-icon" aria-hidden="true"><Icon name="bell" size={18} /></span>
+                {unreadNotifications > 0 && <b>{unreadNotifications > 99 ? "99+" : unreadNotifications}</b>}
+            </button>
+            {showNotifications && (
+                <div className="notification-panel">
+                    <div className="notification-head">
+                        <div><strong>Bildirishnomalar</strong><span>{unreadNotifications > 0 ? `${unreadNotifications} ta yangi` : "Hammasi ko‘rilgan"}</span></div>
+                        <div className="notification-head-actions">
+                            {unreadNotifications > 0 && (
+                                <button type="button" className="notification-mark-all" onClick={markAllNotificationsRead}>Hammasini o‘qildi</button>
+                            )}
+                            <button type="button" aria-label="Yopish" onClick={() => setShowNotifications(false)}>×</button>
+                        </div>
+                    </div>
+                    <div className="notification-list">
+                        {notifications.length ? notifications.slice(0, 20).map((item) => (
+                            <button key={item.id} type="button" className={item.is_read ? "notification-item" : "notification-item unread"} onClick={() => openNotification(item)}>
+                                <strong>{!item.is_read && <span className="notification-dot" aria-label="O‘qilmagan" />}{item.title}</strong><span>{item.message}</span><small>{formatNotificationTime(item.created_at)}</small>
+                            </button>
+                        )) : <div className="notification-empty">Hozircha yangi bildirishnoma yo‘q.</div>}
+                    </div>
+                </div>
+            )}
+        </div>
+    )
+
     return (
-        <div className="shell">
-            <aside className="sidebar">
-                <div className="sidebar-top">
-                    <button className="brand" onClick={() => navigate("/")} style={{background:"none",border:0,padding:0,cursor:"pointer",textAlign:"left"}}>
-                        <div className="brand-badge">FJ</div>
-                        <div>
-                            <div className="brand-name">FinJob</div>
-                            
-                        </div>
-                    </button>
-                    <div className="sidebar-profile">
-                        <div style={{display:"flex",alignItems:"center",gap:10}}>
-                            <div className="sidebar-user-avatar">{avatarSrc ? <img src={avatarSrc} alt="" /> : initials}</div>
-                            <div style={{minWidth:0}}>
-                                <div className="sidebar-profile-name" style={{whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{fullName}</div>
-                                <div className="helper">{user?.email || (isAdmin ? "Administrator" : "FinJob foydalanuvchisi")}</div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <nav className="sidebar-menu">
-                    {navItems.map(([to, label, icon]) => (
-                        <NavLink key={to} to={to} end={to === "/"} className={({isActive}) => `nav-link ${isActive ? "active" : ""}`}>
-                            <span className="nav-link-icon"><Icon name={icon} /></span><span className="nav-link-label">{label}</span>
-                        </NavLink>
-                    ))}
-                </nav>
-                <NavLink to="/conversations" className={({isActive}) => `nav-link ${isActive ? "active" : ""}`}>
-                    <span className="nav-link-icon"><Icon name="chat" /></span>
-                    <span className="nav-link-label">Suhbatlar</span>
-                    {unreadMessages > 0 && <span className="notification-sidebar-badge">{unreadMessages > 99 ? "99+" : unreadMessages}</span>}
-                </NavLink>
-                <NavLink to="/appeals" className={({isActive}) => `nav-link ${isActive ? "active" : ""}`}>
-                    <span className="nav-link-icon"><Icon name="flag" /></span><span className="nav-link-label">Appeals</span>
-                </NavLink>
-                {isAdmin && (
-                    <NavLink to="/admin" className={({isActive}) => `nav-link admin-nav-link ${isActive ? "active" : ""}`}>
-                        <span className="nav-link-icon"><Icon name="shield" /></span><span className="nav-link-label">Administrator</span>
+        <div className="app-frame">
+            <header className="masthead">
+                <div className="masthead-inner">
+                    <NavLink to="/" className="masthead-brand" aria-label="FinJob bosh sahifa">
+                        <span className="brand-badge">FJ</span>
+                        <span className="masthead-brand-name">FinJob</span>
                     </NavLink>
-                )}
-                <div className="legal-footer">
-                    <div className="legal-footer-title">FinJob huquqiy bo‘limi</div>
-                    <div className="legal-footer-links">
-                        <NavLink to="/privacy">Maxfiylik</NavLink>
-                        <NavLink to="/terms">Shartlar</NavLink>
-                        <NavLink to="/community-rules">Qoidalar</NavLink>
+
+                    <nav className="masthead-nav" aria-label="Asosiy navigatsiya">
+                        {mastheadItems.map(([to, label]) => (
+                            <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `masthead-link ${isActive || (to === "/conversations" && location.pathname.startsWith("/chat")) ? "active" : ""}`}>
+                                {label}
+                                {to === "/conversations" && unreadMessages > 0 && (
+                                    <span className="masthead-badge">{unreadMessages > 99 ? "99+" : unreadMessages}</span>
+                                )}
+                            </NavLink>
+                        ))}
+                    </nav>
+
+                    <div className="masthead-actions">
+                        <button type="button" className="btn btn-primary masthead-cta" onClick={() => navigate("/create")}>
+                            <Icon name="plus" size={16} /> <span>Ish yaratish</span>
+                        </button>
+                        {notificationsMenu}
+                        <div className="account-wrap" ref={accountRef}>
+                            <button
+                                type="button"
+                                className="account-trigger"
+                                onClick={() => setShowAccountMenu((value) => !value)}
+                                aria-haspopup="menu"
+                                aria-expanded={showAccountMenu}
+                                aria-label="Hisob menyusi"
+                            >
+                                <span className="topbar-avatar">{avatarSrc ? <img src={avatarSrc} alt="" /> : initials}</span>
+                            </button>
+                            {showAccountMenu && (
+                                <div className="account-menu" role="menu">
+                                    <div className="account-menu-head">
+                                        <span className="sidebar-user-avatar">{avatarSrc ? <img src={avatarSrc} alt="" /> : initials}</span>
+                                        <div>
+                                            <strong>{fullName}</strong>
+                                            <span>{user?.email || (isAdmin ? "Administrator" : "FinJob foydalanuvchisi")}</span>
+                                        </div>
+                                    </div>
+                                    <div className="account-menu-group">
+                                        <NavLink to="/profile" role="menuitem" className="account-menu-item"><Icon name="user" size={16} /> Profil</NavLink>
+                                        <NavLink to="/appeals" role="menuitem" className="account-menu-item"><Icon name="flag" size={16} /> Appeals</NavLink>
+                                        {isAdmin && <NavLink to="/admin" role="menuitem" className="account-menu-item"><Icon name="shield" size={16} /> Administrator</NavLink>}
+                                        <button type="button" role="menuitem" className="account-menu-item" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+                                            <span className="theme-toggle-indicator" aria-hidden="true"></span>
+                                            {theme === "dark" ? "Yorug‘ rejim" : "Qorong‘i rejim"}
+                                        </button>
+                                    </div>
+                                    <div className="account-menu-legal">
+                                        <NavLink to="/privacy">Maxfiylik</NavLink>
+                                        <NavLink to="/terms">Shartlar</NavLink>
+                                        <NavLink to="/community-rules">Qoidalar</NavLink>
+                                    </div>
+                                    <button type="button" role="menuitem" className="account-menu-item account-menu-logout" onClick={logout}>Chiqish</button>
+                                </div>
+                            )}
+                        </div>
                     </div>
                 </div>
-                <div className="sidebar-footer">
-                    <button className="btn btn-secondary" onClick={() => navigate("/profile")} style={{width:"100%",marginBottom:8}}>Profil</button>
-                    <button className="btn btn-danger" onClick={logout} style={{width:"100%"}}>Chiqish</button>
-                </div>
-            </aside>
+            </header>
+
             <nav className="mobile-nav" aria-label="Mobil navigatsiya">
                 {mobileNavItems.map(([to, label, icon]) => (
                     <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `mobile-nav-item ${isActive ? "active" : ""}`}>
@@ -274,54 +344,24 @@ export default function AppLayout({ title, subtitle, children }) {
                             <NavLink to="/terms" className="mobile-menu-link"><Icon name="file" /> <span>Shartlar</span></NavLink>
                             <NavLink to="/community-rules" className="mobile-menu-link"><Icon name="book" /> <span>Qoidalar</span></NavLink>
                         </div>
+                        <button type="button" className="btn btn-secondary mobile-menu-theme" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+                            {theme === "dark" ? "Yorug‘ rejim" : "Qorong‘i rejim"}
+                        </button>
                         <button type="button" className="btn btn-danger mobile-menu-logout" onClick={logout}>Chiqish</button>
                     </div>
                 </div>
             )}
-            <main className="main">
-                <div className="app-topbar">
+
+            <main className="app-main">
+                <header className="page-header">
                     <div className="page-head">
-                        
                         <h1 className="page-title">{title}</h1>
-                        <p className="page-subtitle">{subtitle}</p>
+                        {subtitle && <p className="page-subtitle">{subtitle}</p>}
                     </div>
-                    <div className="topbar-actions">
-                        <div className="notification-wrap" ref={notificationRef}>
-                            <button className="notification-button" type="button" onClick={openNotifications} aria-label="Bildirishnomalar">
-                                <span className="notification-icon" aria-hidden="true"><Icon name="bell" size={18} /></span>
-                                {unreadNotifications > 0 && <b>{unreadNotifications > 99 ? "99+" : unreadNotifications}</b>}
-                            </button>
-                            {showNotifications && (
-                                <div className="notification-panel">
-                                    <div className="notification-head">
-                                        <div><strong>Bildirishnomalar</strong><span>{unreadNotifications > 0 ? `${unreadNotifications} ta yangi` : "Hammasi ko‘rilgan"}</span></div>
-                                        <div className="notification-head-actions">
-                                            {unreadNotifications > 0 && (
-                                                <button type="button" className="notification-mark-all" onClick={markAllNotificationsRead}>Hammasini o‘qildi</button>
-                                            )}
-                                            <button type="button" aria-label="Yopish" onClick={() => setShowNotifications(false)}>×</button>
-                                        </div>
-                                    </div>
-                                    <div className="notification-list">
-                                        {notifications.length ? notifications.slice(0, 20).map((item) => (
-                                            <button key={item.id} type="button" className={item.is_read ? "notification-item" : "notification-item unread"} onClick={() => openNotification(item)}>
-                                                <strong>{!item.is_read && <span className="notification-dot" aria-label="O‘qilmagan" />}{item.title}</strong><span>{item.message}</span><small>{formatNotificationTime(item.created_at)}</small>
-                                            </button>
-                                        )) : <div className="notification-empty">Hozircha yangi bildirishnoma yo‘q.</div>}
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                        <button className="theme-toggle" type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Yorug‘ rejimga o‘tish" : "Qorong‘i rejimga o‘tish"}>
-                            <span className="theme-toggle-indicator" aria-hidden="true"></span>
-                            <span>{theme === "dark" ? "Yorug‘ rejim" : "Qorong‘i rejim"}</span>
-                        </button>
-                        <button className="btn btn-secondary topbar-profile-btn" onClick={() => navigate("/profile")} aria-label="Profilni ochish">
-                        <span className="topbar-avatar">{avatarSrc ? <img src={avatarSrc} alt="" /> : initials}</span>
-                        </button>
-                    </div>
+                </header>
+                <div className="page-body">
+                    {children}
                 </div>
-                {children}
             </main>
         </div>
     )
