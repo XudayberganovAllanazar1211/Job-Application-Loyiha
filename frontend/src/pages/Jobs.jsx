@@ -76,7 +76,8 @@ function createdTime(job) {
 }
 
 function formatAmount(value) {
-    return Number(value).toLocaleString("uz-UZ")
+    // Space-grouped like the price presets ("1 000 000"), whatever the browser locale does.
+    return String(Math.round(Number(value))).replace(/\B(?=(\d{3})+(?!\d))/g, " ")
 }
 
 export default function Jobs() {
