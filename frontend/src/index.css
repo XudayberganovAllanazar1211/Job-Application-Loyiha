@@ -2846,3 +2846,27 @@ html[data-theme="dark"] .account-menu-logout:hover{background:#2a1714}
     .app-main .stat-grid .stat-card+.stat-card{border-left:0;border-top:1px solid var(--hairline)}
     .account-menu{position:fixed;left:12px;right:12px;top:66px;width:auto}
 }
+
+/* App footer: legal links + FAQ at the bottom of every logged-in page */
+.app-footer{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:48px;padding:22px 0 4px;border-top:1px solid var(--hairline);color:var(--muted);font-size:13px}
+.app-footer-brand{font:600 17px/1 var(--serif);color:var(--ink);letter-spacing:-.01em}
+.app-footer-links{display:flex;gap:20px;flex-wrap:wrap}
+.app-footer-links a{color:var(--muted);transition:color .15s}
+.app-footer-links a:hover,.app-footer-links a.active{color:var(--ink)}
+.app-footer-links a:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+@media(max-width:600px){.app-footer{flex-direction:column;align-items:flex-start;gap:12px;margin-top:32px}}
+
+/* FAQ page */
+.faq-intro{color:var(--muted);margin:0 0 8px}
+.faq-section{margin-top:28px}
+.faq-section h2{margin:0 0 10px;font:600 21px/1.2 var(--serif);color:var(--ink)}
+.faq-item{border-top:1px solid var(--hairline)}
+.faq-item:last-child{border-bottom:1px solid var(--hairline)}
+.faq-item summary{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:15px 2px;cursor:pointer;list-style:none;font-weight:600;color:var(--ink)}
+.faq-item summary::-webkit-details-marker{display:none}
+.faq-item summary:after{content:"+";flex:0 0 auto;width:26px;height:26px;display:grid;place-items:center;border:1px solid var(--hairline);border-radius:50%;color:var(--accent);font-weight:500;font-size:17px;line-height:1;transition:transform .2s}
+.faq-item[open] summary:after{transform:rotate(45deg)}
+.faq-item summary:hover{color:var(--accent)}
+.faq-item summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+.faq-item p{margin:0 0 16px;padding-right:40px;color:var(--text);line-height:1.65}
+.faq-card .legal-note{margin-top:30px}

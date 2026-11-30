@@ -294,6 +294,7 @@ export default function AppLayout({ title, subtitle, children }) {
                                         </button>
                                     </div>
                                     <div className="account-menu-legal">
+                                        <NavLink to="/faq">FAQ</NavLink>
                                         <NavLink to="/privacy">Maxfiylik</NavLink>
                                         <NavLink to="/terms">Shartlar</NavLink>
                                         <NavLink to="/community-rules">Qoidalar</NavLink>
@@ -340,6 +341,7 @@ export default function AppLayout({ title, subtitle, children }) {
                             <NavLink to="/profile" className="mobile-menu-link"><Icon name="user" /> <span>Profil</span></NavLink>
                             <NavLink to="/appeals" className="mobile-menu-link"><Icon name="flag" /> <span>Appeals</span></NavLink>
                             {isAdmin && <NavLink to="/admin" className="mobile-menu-link"><Icon name="shield" /> <span>Administrator</span></NavLink>}
+                            <NavLink to="/faq" className="mobile-menu-link"><Icon name="book" /> <span>FAQ</span></NavLink>
                             <NavLink to="/privacy" className="mobile-menu-link"><Icon name="lock" /> <span>Maxfiylik</span></NavLink>
                             <NavLink to="/terms" className="mobile-menu-link"><Icon name="file" /> <span>Shartlar</span></NavLink>
                             <NavLink to="/community-rules" className="mobile-menu-link"><Icon name="book" /> <span>Qoidalar</span></NavLink>
@@ -362,6 +364,16 @@ export default function AppLayout({ title, subtitle, children }) {
                 <div className="page-body">
                     {children}
                 </div>
+                <footer className="app-footer">
+                    <span className="app-footer-brand">FinJob</span>
+                    <nav className="app-footer-links" aria-label="Huquqiy havolalar">
+                        <NavLink to="/faq">FAQ</NavLink>
+                        <NavLink to="/privacy">Maxfiylik</NavLink>
+                        <NavLink to="/terms">Shartlar</NavLink>
+                        <NavLink to="/community-rules">Qoidalar</NavLink>
+                    </nav>
+                    <span className="app-footer-copy">© {new Date().getFullYear()} FinJob</span>
+                </footer>
             </main>
         </div>
     )

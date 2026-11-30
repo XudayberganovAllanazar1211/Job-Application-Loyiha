@@ -169,8 +169,10 @@ export default function Landing() {
                 <Link to="/" className="landing-footer-brand">FinJob</Link>
                 <span>Ish va xizmatlar uchun yagona platforma.</span>
                 <div>
+                    <Link to="/faq">FAQ</Link>
                     <Link to="/terms">Foydalanish shartlari</Link>
                     <Link to="/privacy">Maxfiylik</Link>
+                    <Link to="/community-rules">Qoidalar</Link>
                 </div>
             </footer>
         </div>
