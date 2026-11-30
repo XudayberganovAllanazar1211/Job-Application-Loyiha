@@ -2478,37 +2478,39 @@ html{scroll-padding-top:100px}
 .job-image-preview img{width:100%;height:100%;object-fit:cover;display:block}
 .job-image-preview button{position:absolute;top:5px;right:5px;width:24px;height:24px;border:0;border-radius:999px;background:rgba(15,23,42,.72);color:#fff;font-size:16px;line-height:1;cursor:pointer}
 .job-image-preview button:hover{background:rgba(220,38,38,.9)}
-.job-card-image{position:relative;height:170px;border-radius:14px;overflow:hidden;background:#f1f5f9}
+.job-card-image{position:relative;height:120px;border-radius:14px;overflow:hidden;background:#f1f5f9}
 .job-card-image img{width:100%;height:100%;object-fit:cover;display:block}
 .job-card-image-count{position:absolute;right:8px;bottom:8px;padding:3px 8px;border-radius:999px;background:rgba(15,23,42,.72);color:#fff;font-size:12px;font-weight:700}
-.job-detail-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-top:8px}
+.job-detail-gallery{display:grid;grid-template-columns:repeat(auto-fill,88px);gap:8px;margin-top:10px}
 .job-detail-gallery button{display:block;aspect-ratio:1;padding:0;border-radius:12px;overflow:hidden;border:1px solid var(--border,#e2e8f0);background:none;cursor:zoom-in}
 .job-detail-gallery button:focus-visible{outline:2px solid var(--primary,#2563eb);outline-offset:2px}
 .job-detail-gallery img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .18s}
 .job-detail-gallery button:hover img{transform:scale(1.04)}
 
-/* Zoomable image viewer */
-.image-viewer{position:fixed;inset:0;z-index:5000;background:rgba(2,6,23,.92);display:flex;align-items:center;justify-content:center;animation:image-viewer-in .15s ease-out}
+/* Image viewer: a centred window over a dimmed page, not full-screen */
+.image-viewer{position:fixed;inset:0;z-index:5000;background:rgba(2,6,23,.6);display:flex;align-items:center;justify-content:center;padding:24px;animation:image-viewer-in .15s ease-out}
 @keyframes image-viewer-in{from{opacity:0}to{opacity:1}}
-.image-viewer-stage{position:absolute;inset:64px 72px 56px;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none;cursor:zoom-in;user-select:none}
+.image-viewer-window{display:flex;flex-direction:column;width:min(760px,100%);height:min(560px,calc(100dvh - 48px));background:#0f172a;border:1px solid rgba(148,163,184,.25);border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.45);overflow:hidden}
+.image-viewer-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 8px 8px 16px;border-bottom:1px solid rgba(148,163,184,.18)}
+.image-viewer-counter{color:#cbd5e1;font-size:13px;font-weight:600}
+.image-viewer-actions{display:flex;align-items:center;gap:4px}
+.image-viewer-actions button,.image-viewer-actions a{min-width:34px;height:34px;padding:0 8px;border:0;border-radius:999px;background:transparent;color:#f8fafc;font:600 18px/34px "DM Sans",system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer}
+.image-viewer-actions button:hover:not(:disabled),.image-viewer-actions a:hover{background:rgba(148,163,184,.22)}
+.image-viewer-actions button:disabled{opacity:.35;cursor:default}
+.image-viewer-actions .image-viewer-scale{min-width:58px;font-size:13px}
+.image-viewer-stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:12px;touch-action:none;cursor:zoom-in;user-select:none;background:#020617}
 .image-viewer-stage.zoomed{cursor:grab}
 .image-viewer-stage.dragging{cursor:grabbing}
-.image-viewer-stage img{max-width:100%;max-height:100%;object-fit:contain;transform-origin:center;transition:transform .08s ease-out;will-change:transform;border-radius:6px;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.image-viewer-stage img{max-width:100%;max-height:100%;object-fit:contain;transform-origin:center;transition:transform .08s ease-out;will-change:transform;border-radius:6px}
 .image-viewer-stage.dragging img{transition:none}
-.image-viewer-toolbar{position:absolute;top:14px;right:14px;z-index:2;display:flex;align-items:center;gap:6px;padding:6px;border-radius:999px;background:rgba(15,23,42,.8);border:1px solid rgba(148,163,184,.25)}
-.image-viewer-toolbar button,.image-viewer-toolbar a{min-width:36px;height:36px;padding:0 8px;border:0;border-radius:999px;background:transparent;color:#f8fafc;font:600 18px/36px "DM Sans",system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer}
-.image-viewer-toolbar button:hover:not(:disabled),.image-viewer-toolbar a:hover{background:rgba(148,163,184,.22)}
-.image-viewer-toolbar button:disabled{opacity:.35;cursor:default}
-.image-viewer-toolbar .image-viewer-scale{min-width:62px;font-size:13px}
-.image-viewer-nav{position:absolute;top:50%;z-index:2;width:48px;height:48px;margin-top:-24px;border:0;border-radius:999px;background:rgba(15,23,42,.8);color:#f8fafc;font-size:30px;line-height:44px;cursor:pointer}
+.image-viewer-nav{position:absolute;top:50%;z-index:2;width:40px;height:40px;margin-top:-20px;border:0;border-radius:999px;background:rgba(15,23,42,.75);color:#f8fafc;font-size:26px;line-height:36px;cursor:pointer}
 .image-viewer-nav:hover{background:rgba(51,65,85,.95)}
-.image-viewer-nav.prev{left:14px}
-.image-viewer-nav.next{right:14px}
-.image-viewer-counter{position:absolute;top:22px;left:20px;color:#e2e8f0;font-size:14px;font-weight:600}
-.image-viewer-hint{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);color:#94a3b8;font-size:12px;white-space:nowrap;pointer-events:none}
+.image-viewer-nav.prev{left:10px}
+.image-viewer-nav.next{right:10px}
+.image-viewer-hint{padding:8px 12px;text-align:center;color:#94a3b8;font-size:12px;border-top:1px solid rgba(148,163,184,.18)}
 @media (max-width:640px){
-    .image-viewer-stage{inset:64px 0 48px}
-    .image-viewer-nav{top:auto;bottom:10px;margin-top:0;width:40px;height:40px;font-size:26px;line-height:36px}
+    .image-viewer{padding:12px}
+    .image-viewer-window{height:min(480px,calc(100dvh - 24px))}
     .image-viewer-hint{display:none}
 }
 html[data-theme="dark"] .job-image-preview,html[data-theme="dark"] .job-card-image{background:#1e293b}
@@ -2529,7 +2531,7 @@ html[data-theme="dark"] .job-image-preview,html[data-theme="dark"] .job-card-ima
     .app-topbar{position:relative;top:auto}
     /* Long descriptions made each card several screens tall; the full text is in the details panel. */
     .job-card .job-desc{display:-webkit-box;-webkit-line-clamp:3;line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-    .job-card-image{height:150px}
+    .job-card-image{height:110px}
     .jobs-detail-panel,.dashboard-job-details{scroll-margin-top:12px}
 }
 @media(max-width:900px){
@@ -2558,3 +2560,12 @@ html[data-theme="dark"] .job-image-preview,html[data-theme="dark"] .job-card-ima
 .mobile-nav-icon .icon{width:19px;height:19px}
 .notification-icon .icon{width:15px;height:15px}
 .mobile-menu-link .icon{width:18px;height:18px;color:var(--primary,#2563eb)}
+.job-edited-chip{background:#fff7ed;border-color:#fed7aa;color:#c2410c}
+html[data-theme="dark"] .job-edited-chip{background:#431407;border-color:#9a3412;color:#fdba74}
+@media(max-width:900px){
+    /* The bell sits at the left on phones, so a right-anchored dropdown went off-screen. */
+    .notification-panel{position:fixed!important;left:12px!important;right:12px!important;top:12px!important;width:auto!important;max-width:none!important;max-height:calc(100dvh - 110px);overflow:auto;z-index:1000!important}
+}
+/* Chat image attachments: small thumbnail in the conversation, click to open the viewer. */
+.chat-image-thumb{display:block;width:fit-content;padding:0;border:1px solid var(--border,#e2e8f0);background:transparent;border-radius:12px;overflow:hidden;cursor:zoom-in;max-width:100%}
+.chat-image-thumb img{display:block;width:auto;height:auto;max-width:220px;max-height:160px;object-fit:contain}

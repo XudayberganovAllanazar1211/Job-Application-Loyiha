@@ -1082,6 +1082,99 @@ class JobPlatformTestCase(unittest.TestCase):
             0,
         )
 
+    def test_10g_job_edit_notifications_and_proposal_fixes(self):
+        def user_headers(username):
+            row = main.db.q(
+                "SELECT id, role, COALESCE(token_version,0) FROM users WHERE username=?", (username,)
+            ).fetchone()
+            return row[0], {"Authorization": f"Bearer {main.token(row[0], row[1] or 'user', row[2])}"}
+
+        if not main.db.q("SELECT id FROM users WHERE username='tester_bidder_g'").fetchone():
+            main.db.q(
+                "INSERT INTO users(username,password,first_name,last_name,email,role,created_at) "
+                "VALUES('tester_bidder_g','!','Bidder','G','tester_bidder_g@example.com','user',datetime('now'))"
+            ).close()
+        owner_id, owner = user_headers("tester_creator")
+        worker_a_id, worker_a = user_headers("tester_worker")
+        worker_b_id, worker_b = user_headers("tester_bidder_g")
+        service_id = main.db.q("SELECT id FROM services ORDER BY id LIMIT 1").fetchone()[0]
+        payload = {"title": "Tahrir testi", "description": "Boshlang'ich", "location": "Xiva",
+                   "price": 200000, "service_ids": [service_id]}
+
+        job_id = self.client.post("/job", headers=owner, json=payload).get_json()["id"]
+        link = f"/jobs?job={job_id}"
+
+        def notifications(user_id, kind):
+            return main.db.q(
+                "SELECT title, message, link FROM notifications WHERE user_id=? AND type=? AND link=?",
+                (user_id, kind, link),
+            ).fetchall()
+
+        def proposal(headers, price):
+            return self.client.post(f"/jobs/{job_id}/proposals", headers=headers,
+                                    json={"price": price, "deadline": "3 kun", "message": "Tayyorman"})
+
+        def proposal_row(user_id):
+            return main.db.q("SELECT id, status FROM job_proposals WHERE job_id=? AND worker_id=?",
+                             (job_id, user_id)).fetchone()
+
+        self.assertEqual(proposal(worker_a, 190000).status_code, 201)
+        self.assertEqual(proposal(worker_b, 180000).status_code, 201)
+
+        # Editing the job notifies every pending bidder, links to the job and marks it edited.
+        edited = self.client.patch(f"/job/{job_id}", headers=owner, json=dict(payload, price=250000))
+        self.assertEqual(edited.status_code, 200)
+        self.assertTrue(edited.get_json()["edited"])
+        self.assertEqual(edited.get_json()["notified_bidders"], 2)
+        for bidder_id in (worker_a_id, worker_b_id):
+            sent = notifications(bidder_id, "job_edited")
+            self.assertEqual(len(sent), 1)
+            self.assertIn("250,000", sent[0][1])
+        detail = self.client.get(f"/jobs/{job_id}", headers=owner).get_json()
+        self.assertTrue(detail["edited_at"])
+        listed = next(job for job in self.client.get("/jobs", headers=worker_a).get_json() if job["id"] == job_id)
+        self.assertEqual(listed["edited_at"], detail["edited_at"])
+
+        # Saving without changes is not an edit: no badge update, no notifications.
+        unchanged = self.client.patch(f"/job/{job_id}", headers=owner, json=dict(payload, price=250000))
+        self.assertFalse(unchanged.get_json()["edited"])
+        self.assertEqual(unchanged.get_json()["notified_bidders"], 0)
+        self.assertEqual(len(notifications(worker_a_id, "job_edited")), 1)
+
+        # Withdrawing an offer that is no longer pending reports a conflict instead of success.
+        proposal_a = proposal_row(worker_a_id)[0]
+        self.assertEqual(self.client.delete(f"/proposals/{proposal_a}", headers=worker_a).status_code, 200)
+        self.assertEqual(self.client.delete(f"/proposals/{proposal_a}", headers=worker_a).status_code, 409)
+        self.assertEqual(proposal(worker_a, 185000).status_code, 201)
+
+        # Accepting one offer tells the other bidders their offers were closed.
+        proposal_b = proposal_row(worker_b_id)[0]
+        accepted = self.client.patch(f"/proposals/{proposal_b}", headers=owner, json={"action": "accept"})
+        self.assertEqual(accepted.status_code, 200)
+        self.assertEqual(proposal_row(worker_a_id)[1], "rejected")
+        self.assertEqual(len(notifications(worker_a_id, "proposal_rejected")), 1)
+
+        # Removing the worker notifies them and reopens their offer slot so they can bid again.
+        removed = self.client.post("/cancel_worker", headers=owner, json={"job_id": job_id})
+        self.assertEqual(removed.status_code, 200)
+        self.assertEqual(len(notifications(worker_b_id, "worker_removed")), 1)
+        self.assertEqual(proposal_row(worker_b_id)[1], "rejected")
+        self.assertEqual(proposal(worker_b, 175000).status_code, 201)
+
+        # Quick accept: the accepting worker's own offer is withdrawn quietly; only others are told.
+        self.assertEqual(proposal(worker_a, 170000).status_code, 201)
+        quick = self.client.post("/accept_job", headers=worker_b, json={"job_id": job_id})
+        self.assertEqual(quick.status_code, 200)
+        self.assertEqual(proposal_row(worker_b_id)[1], "withdrawn")
+        self.assertEqual(len(notifications(worker_b_id, "proposal_rejected")), 0)
+        self.assertEqual(proposal_row(worker_a_id)[1], "rejected")
+        self.assertEqual(len(notifications(worker_a_id, "proposal_rejected")), 2)
+
+        # A job that has been taken can no longer be edited.
+        self.assertEqual(self.client.patch(f"/job/{job_id}", headers=owner, json=payload).status_code, 409)
+
+        self.assertEqual(self.client.delete(f"/admin/job/{job_id}", headers=owner).status_code, 200)
+
     def test_10d_chat_v2_flow(self):
         owner_login = self.client.post(
             "/login",

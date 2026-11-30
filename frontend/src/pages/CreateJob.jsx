@@ -393,8 +393,15 @@ export default function CreateJob() {
         setLoading(false)
 
         if (result?.msg === "ok") {
-            setNotice(isEdit ? "O‘zgarishlar saqlandi" : "Ish yaratildi")
-            setTimeout(() => navigate("/jobs"), 700)
+            const notified = Number(result.notified_bidders || 0)
+            setNotice(
+                !isEdit
+                    ? "Ish yaratildi"
+                    : notified > 0
+                        ? `O‘zgarishlar saqlandi. Taklif yuborgan ${notified} ta bajaruvchiga xabar berildi.`
+                        : "O‘zgarishlar saqlandi"
+            )
+            setTimeout(() => navigate(isEdit ? `/jobs?job=${jobId}` : "/jobs"), notified > 0 ? 1600 : 700)
             return
         }
 

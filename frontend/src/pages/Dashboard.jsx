@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import { api } from "../api"
-import { JobCardImage, JobImageGallery } from "../components/JobImages"
+import { ImageViewer, JobCardImage, JobImageGallery } from "../components/JobImages"
 import { revealOnNarrowScreen } from "../mobile"
+import EditedChip from "../components/EditedChip"
 
 function formatTimeAgo(dateString) {
     if (!dateString) return "Vaqt noma'lum"
@@ -388,7 +389,8 @@ export default function Dashboard() {
                                     <p className="job-desc">{job.description || "Tavsif kiritilmagan"}</p>
                                     <div className="meta" style={{ marginBottom: 12 }}>
                                         <span className="chip job-time-chip">{formatTimeAgo(job.created_at)}</span>
-                                        <span className="chip">Narx: {job.price ?? "-"} {job.currency || "UZS"}</span>
+                                        <EditedChip editedAt={job.edited_at} />
+                                        <span className="chip">Narx: {job.price != null ? Number(job.price).toLocaleString("uz-UZ") : "-"} {job.currency || "UZS"}</span>
                                         <span className="chip">Manzil: {job.location || "-"}</span>
                                         <span className="chip job-service-chip">Xizmat: {job.service_name || serviceMap[String(job.service_id)] || job.service_id || "Noma’lum"}</span>
                                         <span className={`chip status-chip status-${status}`}><span className="status-dot" />{statusLabel}</span>
@@ -594,10 +596,11 @@ export default function Dashboard() {
                                 <JobImageGallery images={selectedJob.images} />
                             </div>
                             <div className="dashboard-job-detail-facts">
-                                <div><span>Narx</span><strong>{selectedJob.price ?? "-"} {selectedJob.currency || "UZS"}</strong></div>
+                                <div><span>Narx</span><strong>{selectedJob.price != null ? Number(selectedJob.price).toLocaleString("uz-UZ") : "-"} {selectedJob.currency || "UZS"}</strong></div>
                                 <div><span>Joylashuv</span><strong>{selectedJob.location || "—"}</strong></div>
                                 <div><span>Soha</span><strong>{selectedJob.service_name || serviceMap[String(selectedJob.service_id)] || "Noma’lum"}</strong></div>
                                 <div><span>Yaratilgan</span><strong>{selectedJob.created_at || "—"}</strong></div>
+                                {selectedJob.edited_at && <div><span>Tahrirlangan</span><strong>{selectedJob.edited_at}</strong></div>}
                                 <div><span>Holat</span><strong>{({ active: "Faol", payment_pending: "To‘lov kutilmoqda", accepted: "Qabul qilingan", pending_finish: "Tasdiqlash kutilmoqda", finished: "Yakunlangan" }[String(selectedJob.status || "").toLowerCase()] || selectedJob.status || "—")}</strong></div>
                                 <div>
                                     <span>Yaratuvchi</span>
@@ -838,6 +841,7 @@ function formatMessageDate(value) {
 function DashboardChatAttachment({ url, name, type, apiBase, token, onOpen }) {
     const [src, setSrc] = useState("")
     const [error, setError] = useState(false)
+    const [viewerOpen, setViewerOpen] = useState(false)
     const isImage = type === "image"
 
     useEffect(() => {
@@ -869,35 +873,20 @@ function DashboardChatAttachment({ url, name, type, apiBase, token, onOpen }) {
 
     if (isImage && src && !error) {
         return (
-            <button
-                type="button"
-                onClick={() => onOpen(url)}
-                style={{
-                    display: "block",
-                    padding: 0,
-                    marginTop: 8,
-                    border: 0,
-                    background: "transparent",
-                    cursor: "pointer",
-                    maxWidth: "min(420px, 100%)",
-                    borderRadius: 12,
-                    overflow: "hidden"
-                }}
-                aria-label={`Rasmni kattalashtirish: ${name}`}
-            >
-                <img
-                    src={src}
-                    alt={name}
-                    style={{
-                        display: "block",
-                        width: "100%",
-                        maxWidth: 420,
-                        maxHeight: 300,
-                        objectFit: "contain",
-                        borderRadius: 12
-                    }}
-                />
-            </button>
+            <>
+                <button
+                    type="button"
+                    className="chat-image-thumb"
+                    style={{ marginTop: 8 }}
+                    onClick={() => setViewerOpen(true)}
+                    aria-label={`Rasmni kattalashtirish: ${name}`}
+                >
+                    <img src={src} alt={name} />
+                </button>
+                {viewerOpen && (
+                    <ImageViewer images={[src]} index={0} onClose={() => setViewerOpen(false)} onNavigate={() => {}} />
+                )}
+            </>
         )
     }
 

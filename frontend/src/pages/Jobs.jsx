@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useNavigate, useSearchParams } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import { api } from "../api"
 import { JobCardImage, JobImageGallery } from "../components/JobImages"
 import { revealOnNarrowScreen } from "../mobile"
+import EditedChip from "../components/EditedChip"
 
 function formatTimeAgo(dateString) {
     if (!dateString) return "Vaqt noma'lum"
@@ -298,6 +299,35 @@ export default function Jobs() {
             setSelectedJob(pagedRanked[0].job)
         }
     }, [pagedRanked, selectedJob?.id])
+
+    // Notifications link to /jobs?job=<id>; open that job once the list has loaded.
+    const [searchParams, setSearchParams] = useSearchParams()
+    const requestedJobId = Number(searchParams.get("job")) || null
+    useEffect(() => {
+        if (!requestedJobId || loading) return
+        let cancelled = false
+        const openRequestedJob = async () => {
+            const listed = jobs.find((job) => Number(job.id) === requestedJobId)
+            const job = listed || await api(`/jobs/${requestedJobId}`, { token })
+            if (cancelled) return
+            if (job?.id) {
+                setSelectedJob(job)
+                setJobDetails(null)
+                revealOnNarrowScreen(".jobs-detail-panel", 860)
+            } else {
+                setNoticeType("warn")
+                setNotice("Bu ish endi mavjud emas yoki uni ko‘rishga ruxsatingiz yo‘q.")
+            }
+            setSearchParams((params) => {
+                params.delete("job")
+                return params
+            }, { replace: true })
+        }
+        openRequestedJob()
+        return () => {
+            cancelled = true
+        }
+    }, [requestedJobId, loading, jobs, token, setSearchParams])
 
     const addServiceFilter = (service) => {
         setSelectedServices([...selectedServices, service])
@@ -728,7 +758,8 @@ export default function Jobs() {
                                                 <h3 className="job-title">{job.title}</h3>
                                                 <p className="job-desc">{job.description || "Tavsif kiritilmagan"}</p>
                                                 <div className="meta">
-                                                    <span className="chip">Narx: {job.price ?? "-"} {job.currency || "UZS"}</span>
+                                                    <EditedChip editedAt={job.edited_at} />
+                                                    <span className="chip">Narx: {job.price != null ? Number(job.price).toLocaleString("uz-UZ") : "-"} {job.currency || "UZS"}</span>
                                                     <span className="chip">Manzil: {job.location || "-"}</span>
                                                     <span className="chip">Xizmat: {job.service_name || serviceMap[String(job.service_id)] || "Noma’lum"}</span>
                                                 </div>
@@ -782,7 +813,8 @@ export default function Jobs() {
                                             <p className="job-desc">{job.description || "Tavsif kiritilmagan"}</p>
                                             <div className="meta">
                                                 <span className="chip">{formatTimeAgo(job.created_at)}</span>
-                                                <span className="chip">Narx: {job.price ?? "-"} {job.currency || "UZS"}</span>
+                                                <EditedChip editedAt={job.edited_at} />
+                                                <span className="chip">Narx: {job.price != null ? Number(job.price).toLocaleString("uz-UZ") : "-"} {job.currency || "UZS"}</span>
                                                 <span className="chip">Manzil: {job.location || "-"}</span>
                                                 <span className="chip">Xizmat: {job.service_name || serviceMap[String(job.service_id)] || "Noma’lum"}</span>
                                                 <span className={`chip status-chip status-${String(job.status || "").toLowerCase()}`}>
@@ -897,10 +929,11 @@ export default function Jobs() {
                                 <JobImageGallery images={activeJobDetails.images} />
                             </div>
                             <div className="dashboard-job-detail-facts">
-                                <div><span>Narx</span><strong>{activeJobDetails.price ?? "-"} {activeJobDetails.currency || "UZS"}</strong></div>
+                                <div><span>Narx</span><strong>{activeJobDetails.price != null ? Number(activeJobDetails.price).toLocaleString("uz-UZ") : "-"} {activeJobDetails.currency || "UZS"}</strong></div>
                                 <div><span>Joylashuv</span><strong>{activeJobDetails.location || "—"}</strong></div>
                                 <div><span>Soha</span><strong>{activeJobDetails.service_name || serviceMap[String(activeJobDetails.service_id)] || "Noma’lum"}</strong></div>
                                 <div><span>Yaratilgan</span><strong>{activeJobDetails.created_at || "—"}</strong></div>
+                                {activeJobDetails.edited_at && <div><span>Tahrirlangan</span><strong>{activeJobDetails.edited_at}</strong></div>}
                                 <div><span>Holat</span><strong>{detailStatusLabel}</strong></div>
                                 <div>
                                     <span>Yaratuvchi</span>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import { api } from "../api"
+import { ImageViewer } from "../components/JobImages"
 
 export default function Chat() {
     const { jobId } = useParams()
@@ -513,6 +514,7 @@ function getInitials(name) {
 function ChatImage({ url, name, apiBase, token, onOpen }) {
     const [src, setSrc] = useState("")
     const [error, setError] = useState(false)
+    const [viewerOpen, setViewerOpen] = useState(false)
 
     useEffect(() => {
         let objectUrl = ""
@@ -551,33 +553,18 @@ function ChatImage({ url, name, apiBase, token, onOpen }) {
     }
 
     return (
-        <button
-            type="button"
-            onClick={() => onOpen(url)}
-            style={{
-                display: "block",
-                padding: 0,
-                border: 0,
-                background: "transparent",
-                cursor: "pointer",
-                maxWidth: "min(420px, 100%)",
-                borderRadius: 12,
-                overflow: "hidden"
-            }}
-            aria-label={`Rasmni kattalashtirish: ${name}`}
-        >
-            <img
-                src={src}
-                alt={name}
-                style={{
-                    display: "block",
-                    width: "100%",
-                    maxWidth: 420,
-                    maxHeight: 420,
-                    objectFit: "contain",
-                    borderRadius: 12
-                }}
-            />
-        </button>
+        <>
+            <button
+                type="button"
+                className="chat-image-thumb"
+                onClick={() => setViewerOpen(true)}
+                aria-label={`Rasmni kattalashtirish: ${name}`}
+            >
+                <img src={src} alt={name} />
+            </button>
+            {viewerOpen && (
+                <ImageViewer images={[src]} index={0} onClose={() => setViewerOpen(false)} onNavigate={() => {}} />
+            )}
+        </>
     )
 }

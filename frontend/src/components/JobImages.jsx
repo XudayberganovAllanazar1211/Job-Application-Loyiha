@@ -9,7 +9,7 @@ const RESET_VIEW = { scale: 1, x: 0, y: 0 }
 
 function jobImageSrc(url) {
     if (!url) return ""
-    return /^https?:\/\//i.test(url) ? url : API_BASE + url
+    return /^(https?:|blob:|data:)/i.test(url) ? url : API_BASE + url
 }
 
 // Zoom to nextScale so the point (clientX, clientY) stays under the cursor/fingers.
@@ -38,8 +38,9 @@ export function JobCardImage({ job }) {
     )
 }
 
-// Full-screen viewer: wheel / buttons / double-click / pinch to zoom, drag to pan.
-function ImageViewer({ images, index, onClose, onNavigate }) {
+// Image viewer window: wheel / buttons / double-click / pinch to zoom, drag to pan.
+// Also used for chat image attachments (pass their blob: URLs as images).
+export function ImageViewer({ images, index, onClose, onNavigate }) {
     const stageRef = useRef(null)
     const pointers = useRef(new Map())
     const gesture = useRef(null)
@@ -143,42 +144,45 @@ function ImageViewer({ images, index, onClose, onNavigate }) {
 
     const stop = (event) => event.stopPropagation()
 
+    // A centred window over a dimmed page (not full-screen); clicking outside it closes the viewer.
     return createPortal(
         <div className="image-viewer" role="dialog" aria-modal="true" aria-label="Rasmni ko‘rish" onClick={onClose}>
-            <div className="image-viewer-toolbar" onClick={stop}>
-                <button type="button" onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={view.scale <= MIN_SCALE} aria-label="Kichiklashtirish" title="Kichiklashtirish (−)">−</button>
-                <button type="button" className="image-viewer-scale" onClick={() => setView(RESET_VIEW)} title="Asl o‘lcham (0)">{Math.round(view.scale * 100)}%</button>
-                <button type="button" onClick={() => zoomBy(ZOOM_STEP)} disabled={view.scale >= MAX_SCALE} aria-label="Kattalashtirish" title="Kattalashtirish (+)">+</button>
-                <a href={src} target="_blank" rel="noopener noreferrer" aria-label="Asl rasmni ochish" title="Asl rasmni yangi oynada ochish">↗</a>
-                <button type="button" onClick={onClose} aria-label="Yopish" title="Yopish (Esc)">×</button>
-            </div>
+            <div className="image-viewer-window" onClick={stop}>
+                <div className="image-viewer-toolbar">
+                    <span className="image-viewer-counter">{count > 1 ? `${index + 1} / ${count}` : ""}</span>
+                    <div className="image-viewer-actions">
+                        <button type="button" onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={view.scale <= MIN_SCALE} aria-label="Kichiklashtirish" title="Kichiklashtirish (−)">−</button>
+                        <button type="button" className="image-viewer-scale" onClick={() => setView(RESET_VIEW)} title="Asl o‘lcham (0)">{Math.round(view.scale * 100)}%</button>
+                        <button type="button" onClick={() => zoomBy(ZOOM_STEP)} disabled={view.scale >= MAX_SCALE} aria-label="Kattalashtirish" title="Kattalashtirish (+)">+</button>
+                        <a href={src} target="_blank" rel="noopener noreferrer" aria-label="Asl rasmni ochish" title="Asl rasmni yangi oynada ochish">↗</a>
+                        <button type="button" onClick={onClose} aria-label="Yopish" title="Yopish (Esc)">×</button>
+                    </div>
+                </div>
 
-            <div
-                ref={stageRef}
-                className={`image-viewer-stage${view.scale > 1 ? " zoomed" : ""}${dragging ? " dragging" : ""}`}
-                onPointerDown={onPointerDown}
-                onPointerMove={onPointerMove}
-                onPointerUp={onPointerUp}
-                onPointerCancel={onPointerUp}
-                onDoubleClick={onDoubleClick}
-                onClick={stop}
-            >
-                <img
-                    src={src}
-                    alt=""
-                    draggable={false}
-                    style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
-                />
+                <div
+                    ref={stageRef}
+                    className={`image-viewer-stage${view.scale > 1 ? " zoomed" : ""}${dragging ? " dragging" : ""}`}
+                    onPointerDown={onPointerDown}
+                    onPointerMove={onPointerMove}
+                    onPointerUp={onPointerUp}
+                    onPointerCancel={onPointerUp}
+                    onDoubleClick={onDoubleClick}
+                >
+                    <img
+                        src={src}
+                        alt=""
+                        draggable={false}
+                        style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
+                    />
+                    {count > 1 && (
+                        <>
+                            <button type="button" className="image-viewer-nav prev" onPointerDown={stop} onDoubleClick={stop} onClick={() => go(-1)} aria-label="Oldingi rasm">‹</button>
+                            <button type="button" className="image-viewer-nav next" onPointerDown={stop} onDoubleClick={stop} onClick={() => go(1)} aria-label="Keyingi rasm">›</button>
+                        </>
+                    )}
+                </div>
+                <div className="image-viewer-hint">G‘ildirak yoki +/− bilan kattalashtiring · ikki marta bosing · sudrab suring</div>
             </div>
-
-            {count > 1 && (
-                <>
-                    <button type="button" className="image-viewer-nav prev" onClick={(event) => { stop(event); go(-1) }} aria-label="Oldingi rasm">‹</button>
-                    <button type="button" className="image-viewer-nav next" onClick={(event) => { stop(event); go(1) }} aria-label="Keyingi rasm">›</button>
-                    <div className="image-viewer-counter">{index + 1} / {count}</div>
-                </>
-            )}
-            <div className="image-viewer-hint">G‘ildirak yoki +/− bilan kattalashtiring · ikki marta bosing · sudrab suring</div>
         </div>,
         document.body
     )
