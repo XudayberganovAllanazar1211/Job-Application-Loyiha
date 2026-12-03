@@ -758,6 +758,11 @@ export default function CreateJob() {
                                     className="input cj-location-input"
                                     placeholder="Shahar, tuman yoki viloyat"
                                     value={form.location}
+                                    initialPosition={
+                                        form.location_latitude != null && form.location_longitude != null
+                                            ? { latitude: Number(form.location_latitude), longitude: Number(form.location_longitude) }
+                                            : null
+                                    }
                                     onChange={(value) => {
                                         setLocation(value)
                                         setLocationError("")
