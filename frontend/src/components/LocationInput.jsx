@@ -87,6 +87,11 @@ export default function LocationInput({
         }).slice(0, 8)
     }, [suggestions, value])
 
+    // Keep free-form locations usable when they are not in the curated suggestions.
+    const customValue = String(value || "").trim()
+    const customOnly = options.length === 0 && Boolean(customValue)
+    const displayOptions = customOnly ? [customValue] : options
+
     const choose = (location) => {
         onChange(location)
         setOpen(false)
@@ -98,17 +103,17 @@ export default function LocationInput({
             setOpen(false)
             return
         }
-        if (event.key === "ArrowDown" && options.length) {
+        if (event.key === "ArrowDown" && displayOptions.length) {
             event.preventDefault()
             setOpen(true)
-            setActiveIndex((index) => (index + 1) % options.length)
-        } else if (event.key === "ArrowUp" && options.length) {
+            setActiveIndex((index) => (index + 1) % displayOptions.length)
+        } else if (event.key === "ArrowUp" && displayOptions.length) {
             event.preventDefault()
             setOpen(true)
-            setActiveIndex((index) => (index - 1 + options.length) % options.length)
-        } else if (event.key === "Enter" && open && options[activeIndex]) {
+            setActiveIndex((index) => (index - 1 + displayOptions.length) % displayOptions.length)
+        } else if (event.key === "Enter" && open && displayOptions[activeIndex]) {
             event.preventDefault()
-            choose(options[activeIndex])
+            choose(displayOptions[activeIndex])
         }
     }
 
@@ -119,9 +124,9 @@ export default function LocationInput({
                 className={`${className}${invalid ? " invalid" : ""}`}
                 role="combobox"
                 aria-autocomplete="list"
-                aria-expanded={open && options.length > 0}
+                aria-expanded={open && displayOptions.length > 0}
                 aria-controls={listId}
-                aria-activedescendant={open && options[activeIndex] ? `${listId}-${activeIndex}` : undefined}
+                aria-activedescendant={open && displayOptions[activeIndex] ? `${listId}-${activeIndex}` : undefined}
                 autoComplete="off"
                 placeholder={placeholder}
                 value={value}
@@ -138,9 +143,9 @@ export default function LocationInput({
                 onKeyDown={handleKeyDown}
                 aria-invalid={invalid}
             />
-            {open && options.length > 0 && (
+            {open && displayOptions.length > 0 && (
                 <div className="fj-location-menu" id={listId} role="listbox">
-                    {options.map((location, index) => (
+                    {displayOptions.map((location, index) => (
                         <button
                             type="button"
                             id={`${listId}-${index}`}
@@ -151,8 +156,12 @@ export default function LocationInput({
                             onMouseDown={(event) => event.preventDefault()}
                             onClick={() => choose(location)}
                         >
-                            <span aria-hidden="true">⌖</span>
-                            <span>{location}</span>
+                            <span className="fj-location-option-icon" aria-hidden="true">⌖</span>
+                            <span className="fj-location-option-copy">
+                                <span className="fj-location-option-name">{location}</span>
+                                {customOnly && <small className="fj-location-option-detail">Kiritilgan manzilni ishlatish</small>}
+                            </span>
+                            {index === activeIndex && <span className="fj-location-option-enter" aria-hidden="true">Enter ↵</span>}
                         </button>
                     ))}
                 </div>
