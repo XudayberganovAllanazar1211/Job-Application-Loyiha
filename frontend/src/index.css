@@ -3870,12 +3870,12 @@ html[data-theme="dark"] .pay-result.refund{background:#2a2722}
 /* Location autocomplete */
 .fj-location-field{position:relative;z-index:1;width:100%;min-width:0}
 .fj-location-field:focus-within{z-index:82}
-.fj-location-field:before{
+.fj-location-input-wrap:before{
     content:"⌖";position:absolute;z-index:1;left:14px;top:50%;transform:translateY(-50%);
     color:var(--muted);font-size:19px;line-height:1;pointer-events:none;transition:color .16s ease
 }
-.fj-location-field:focus-within:before{color:var(--accent)}
-.fj-location-field>input{
+.fj-location-input-wrap:focus-within:before{color:var(--accent)}
+.fj-location-input-wrap>input{
     width:100%;padding-left:43px!important;transition:border-color .16s ease,box-shadow .16s ease
 }
 .fj-location-menu{
