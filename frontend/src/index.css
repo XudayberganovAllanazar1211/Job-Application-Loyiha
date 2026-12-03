@@ -3865,3 +3865,20 @@ html[data-theme="dark"] .pay-result.refund{background:#2a2722}
     .pay-steps li{font-size:10.5px}
     .pay-head{flex-direction:column}
 }
+
+
+/* Location autocomplete */
+.fj-location-field{position:relative;width:100%;min-width:0}
+.fj-location-field>input{width:100%}
+.fj-location-menu{
+    position:absolute;z-index:80;top:calc(100% + 6px);left:0;right:0;
+    max-height:260px;overflow:auto;padding:5px;border:1px solid var(--hairline);
+    border-radius:13px;background:var(--paper-raised);box-shadow:var(--shadow-soft,0 12px 32px rgba(0,0,0,.12))
+}
+.fj-location-option{
+    display:flex;width:100%;align-items:center;gap:10px;padding:10px 11px;border:0;
+    border-radius:9px;background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer
+}
+.fj-location-option>span:first-child{color:var(--muted);font-size:17px}
+.fj-location-option:hover,.fj-location-option.active{background:var(--paper)}
+.fj-location-option:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
