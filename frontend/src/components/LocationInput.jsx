@@ -1,61 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { api } from "../api"
-
-const LOCATIONS = [
-    { name: "Toshkent shahri", aliases: ["Tashkent", "Ташкент", "Toshkent City"] },
-    { name: "Toshkent viloyati", aliases: ["Tashkent Region", "Ташкентская область"] },
-    { name: "Andijon", aliases: ["Andijan", "Андижан"] },
-    { name: "Andijon viloyati", aliases: ["Andijan Region", "Андижанская область"] },
-    { name: "Buxoro", aliases: ["Bukhara", "Бухара"] },
-    { name: "Buxoro viloyati", aliases: ["Bukhara Region", "Бухарская область"] },
-    { name: "Farg‘ona", aliases: ["Fergana", "Фергана"] },
-    { name: "Farg‘ona viloyati", aliases: ["Fergana Region", "Ферганская область"] },
-    { name: "Jizzax", aliases: ["Jizzakh", "Джизак"] },
-    { name: "Jizzax viloyati", aliases: ["Jizzakh Region", "Джизакская область"] },
-    { name: "Xiva", aliases: ["Khiva", "Хива"] },
-    { name: "Xorazm viloyati", aliases: ["Khorezm", "Хорезмская область"] },
-    { name: "Namangan", aliases: ["Наманган"] },
-    { name: "Namangan viloyati", aliases: ["Namangan Region", "Наманганская область"] },
-    { name: "Navoiy", aliases: ["Navoi", "Навои"] },
-    { name: "Navoiy viloyati", aliases: ["Navoi Region", "Навоийская область"] },
-    { name: "Nukus", aliases: ["Нукус"] },
-    { name: "Qoraqalpog‘iston Respublikasi", aliases: ["Karakalpakstan", "Каракалпакстан"] },
-    { name: "Qarshi", aliases: ["Karshi", "Карши"] },
-    { name: "Qashqadaryo viloyati", aliases: ["Kashkadarya", "Кашкадарьинская область"] },
-    { name: "Samarqand", aliases: ["Samarkand", "Самарканд"] },
-    { name: "Samarqand viloyati", aliases: ["Samarkand Region", "Самаркандская область"] },
-    { name: "Guliston", aliases: ["Gulistan", "Гулистан"] },
-    { name: "Sirdaryo viloyati", aliases: ["Syrdarya", "Сырдарьинская область"] },
-    { name: "Termiz", aliases: ["Termez", "Термез"] },
-    { name: "Surxondaryo viloyati", aliases: ["Surkhandarya", "Сурхандарьинская область"] },
-    { name: "Urganch", aliases: ["Urgench", "Ургенч"] }
-]
-
-export function normalizeLocation(value) {
-    return String(value || "")
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .toLocaleLowerCase()
-        .replace(/[‘’'\u02bc`]/g, "")
-        .replace(/[–—-]/g, " ")
-        .replace(/\s+/g, " ")
-        .trim()
-}
-
-function locationTerms(value) {
-    const query = normalizeLocation(value)
-    if (!query) return []
-    const match = LOCATIONS.find((item) =>
-        normalizeLocation(item.name) === query ||
-        item.aliases.some((alias) => normalizeLocation(alias) === query)
-    )
-    return match ? [match.name, ...match.aliases].map(normalizeLocation) : [query]
-}
-
-export function matchesLocationQuery(location, query) {
-    const target = normalizeLocation(location)
-    return locationTerms(query).some((term) => term && target.includes(term))
-}
+import { LOCATIONS, locationTerms, normalizeLocation } from "./locationUtils"
 
 export default function LocationInput({
     value,
@@ -69,41 +14,32 @@ export default function LocationInput({
 }) {
     const [open, setOpen] = useState(false)
     const [activeIndex, setActiveIndex] = useState(0)
-    const [remoteOptions, setRemoteOptions] = useState([])
-    const [searchState, setSearchState] = useState("idle")
+    const [remoteSearch, setRemoteSearch] = useState({ query: "", results: [], status: "idle" })
     const searchCache = useRef(new Map())
-    const selectedValue = useRef("")
     const listId = id ? `${id}-suggestions` : "finjob-location-suggestions"
+    const currentQuery = String(value || "").trim()
+    const remoteOptions = remoteSearch.query === currentQuery ? remoteSearch.results : []
+    const searchState = currentQuery.length < 3
+        ? "idle"
+        : remoteSearch.query === currentQuery
+            ? remoteSearch.status
+            : open ? "waiting" : "idle"
 
     useEffect(() => {
+        if (!open) return undefined
         const query = String(value || "").trim()
-        if (selectedValue.current && selectedValue.current === query) {
-            selectedValue.current = ""
-            setSearchState("idle")
-            setRemoteOptions([])
-            return undefined
-        }
-        selectedValue.current = ""
-
-        if (query.length < 3) {
-            setRemoteOptions([])
-            setSearchState("idle")
-            return undefined
-        }
+        if (query.length < 3) return undefined
 
         const cacheKey = query.toLocaleLowerCase()
-        if (searchCache.current.has(cacheKey)) {
-            const cached = searchCache.current.get(cacheKey)
-            setRemoteOptions(cached)
-            setSearchState(cached.length ? "ready" : "empty")
-            return undefined
-        }
-
-        setRemoteOptions([])
-        setSearchState("waiting")
+        const cached = searchCache.current.get(cacheKey)
         const controller = new AbortController()
         const timer = window.setTimeout(async () => {
-            setSearchState("loading")
+            if (cached) {
+                setRemoteSearch({ query, results: cached, status: cached.length ? "ready" : "empty" })
+                return
+            }
+
+            setRemoteSearch({ query, results: [], status: "loading" })
             const result = await api(`/location-search?q=${encodeURIComponent(query)}`, {
                 signal: controller.signal
             })
@@ -116,19 +52,17 @@ export default function LocationInput({
                     const oldestKey = searchCache.current.keys().next().value
                     searchCache.current.delete(oldestKey)
                 }
-                setRemoteOptions(found)
-                setSearchState(found.length ? "ready" : "empty")
+                setRemoteSearch({ query, results: found, status: found.length ? "ready" : "empty" })
             } else {
-                setRemoteOptions([])
-                setSearchState("error")
+                setRemoteSearch({ query, results: [], status: "error" })
             }
-        }, 500)
+        }, cached ? 0 : 500)
 
         return () => {
             window.clearTimeout(timer)
             controller.abort()
         }
-    }, [value])
+    }, [value, open])
 
     const options = useMemo(() => {
         const query = normalizeLocation(value)
@@ -169,9 +103,7 @@ export default function LocationInput({
         : options
 
     const choose = (option) => {
-        selectedValue.current = option.label
         onChange(option.label)
-        setRemoteOptions([])
         setOpen(false)
         setActiveIndex(0)
     }
