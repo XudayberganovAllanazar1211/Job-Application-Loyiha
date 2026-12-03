@@ -39,10 +39,12 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
         }).setView(initialCenter, hasInitialPosition ? 18 : 14)
 
         const tileUrl = import.meta.env.VITE_MAP_TILE_URL || "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+        const tileAttribution = import.meta.env.VITE_MAP_TILE_ATTRIBUTION
+            || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         L.tileLayer(tileUrl, {
             minZoom: 3,
             maxZoom: 19,
-            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            attribution: tileAttribution
         }).addTo(map)
         L.control.zoom({ position: "bottomright" }).addTo(map)
 
