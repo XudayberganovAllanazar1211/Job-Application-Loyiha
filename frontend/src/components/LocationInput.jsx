@@ -147,11 +147,18 @@ export default function LocationInput({
 
         const all = [...unique.values()]
         if (!query) return all.slice(0, 10)
-        return all.filter((item) => {
+
+        // Photon already ranks fuzzy matches; don't discard valid typo-tolerant results
+        // just because the returned spelling does not literally contain the query.
+        const remoteLabels = new Set(remoteOptions.map((item) => normalizeLocation(item.label)))
+        const remoteMatches = all.filter((item) => remoteLabels.has(normalizeLocation(item.label)))
+        const localMatches = all.filter((item) => {
+            if (remoteLabels.has(normalizeLocation(item.label))) return false
             const terms = locationTerms(item.label)
             return terms.some((term) => term.includes(query) || query.includes(term))
                 || normalizeLocation(item.label).includes(query)
-        }).slice(0, 12)
+        })
+        return [...remoteMatches, ...localMatches].slice(0, 12)
     }, [remoteOptions, suggestions, value])
 
     // Users can still enter an address when map data has no matching feature.
