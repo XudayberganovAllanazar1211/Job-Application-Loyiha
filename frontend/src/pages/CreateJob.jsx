@@ -16,7 +16,7 @@ const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"]
 const TITLE_MAX = 160
 const DESCRIPTION_MAX = 5000
 const DRAFT_KEY = "finjob-job-draft"
-const EMPTY_FORM = { title: "", description: "", price: "", currency: "UZS", location: "", deadline: "" }
+const EMPTY_FORM = { title: "", description: "", price: "", currency: "UZS", location: "", location_latitude: null, location_longitude: null, deadline: "" }
 const LOCATION_SHORTCUTS = ["Toshkent shahri", "Andijon", "Buxoro", "Farg‘ona", "Jizzax", "Guliston", "Navoiy", "Namangan", "Nukus", "Qarshi", "Samarqand", "Termiz", "Urganch", "Xiva"]
 const DEADLINE_SHORTCUTS = [
     { label: "3 kun", days: 3 },
@@ -157,6 +157,12 @@ export default function CreateJob() {
     const descriptionRef = useRef(null)
 
     const setField = (name, value) => setForm((current) => ({ ...current, [name]: value }))
+    const setLocation = (value, coordinates = null) => setForm((current) => ({
+        ...current,
+        location: value,
+        location_latitude: coordinates?.latitude ?? null,
+        location_longitude: coordinates?.longitude ?? null
+    }))
 
     const filteredServices = useMemo(() => {
         const query = serviceSearch.trim().toLowerCase()
@@ -245,6 +251,8 @@ export default function CreateJob() {
                 price: job.price != null ? String(job.price) : "",
                 currency: job.currency || "UZS",
                 location: job.location || "",
+                location_latitude: job.location_latitude ?? null,
+                location_longitude: job.location_longitude ?? null,
                 deadline: job.deadline || ""
             })
             setOriginalDeadline(job.deadline || "")
@@ -385,7 +393,7 @@ export default function CreateJob() {
             }
             const result = await api(`/reverse-geocode?lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}`, { token })
             if (result?.ok && result.location) {
-                setField("location", result.location)
+                setLocation(result.location, { latitude, longitude })
                 setLocationError(accuracy > 1000 ? `Joylashuv topildi, lekin aniqlik taxminan ${Math.round(accuracy)} metr.` : "")
             } else {
                 setLocationError(result?.msg || "Joylashuv manzilini aniqlab bo‘lmadi.")
@@ -469,6 +477,8 @@ export default function CreateJob() {
             price: priceNumber,
             currency: form.currency,
             location: form.location.trim(),
+            location_latitude: form.location_latitude,
+            location_longitude: form.location_longitude,
             deadline: form.deadline || ""
         }
         if (isEdit) payload.keep_images = images.filter((image) => image.existing).map((image) => image.url)
@@ -749,9 +759,10 @@ export default function CreateJob() {
                                     placeholder="Shahar, tuman yoki viloyat"
                                     value={form.location}
                                     onChange={(value) => {
-                                        setField("location", value)
+                                        setLocation(value)
                                         setLocationError("")
                                     }}
+                                    onMapSelect={(selection) => setLocation(selection.location, selection)}
                                     invalid={Boolean(errors.location)}
                                 />
                                 <div className="cj-location-meta">
@@ -771,7 +782,7 @@ export default function CreateJob() {
                                                 className={`cj-location-chip${form.location === location ? " selected" : ""}`}
                                                 aria-pressed={form.location === location}
                                                 onClick={() => {
-                                                    setField("location", location)
+                                                    setLocation(location)
                                                     setLocationError("")
                                                 }}
                                             >
