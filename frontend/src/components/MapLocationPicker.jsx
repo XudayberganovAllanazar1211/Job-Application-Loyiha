@@ -105,7 +105,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
             map.remove()
             if (mapRef.current === map) mapRef.current = null
         }
-    }, [open])
+    }, [open, initialPosition])
 
     useEffect(() => {
         if (!open || searchQuery.trim().length < 3) return undefined
