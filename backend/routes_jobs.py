@@ -4,6 +4,10 @@ import datetime
 import json
 import math
 import sqlite3
+import os
+import threading
+import time
+from collections import OrderedDict
 from flask import jsonify, request, send_from_directory
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -45,6 +49,141 @@ from reminders import maybe_run_deadline_sweep
 def get_services():
     r = db.q("SELECT id,name,parent_id FROM services").fetchall()
     return jsonify(rows(r, ["id", "name", "parent_id"]))
+
+
+# -------- LOCATION SEARCH (PHOTON / OPENSTREETMAP) --------
+_LOCATION_SEARCH_CACHE = OrderedDict()
+_LOCATION_SEARCH_CACHE_LOCK = threading.Lock()
+_LOCATION_SEARCH_CACHE_TTL = 900
+_LOCATION_SEARCH_CACHE_MAX = 512
+
+
+def _photon_location_option(feature):
+    properties = feature.get("properties") or {}
+    name = str(properties.get("name") or "").strip()
+    street = str(properties.get("street") or "").strip()
+    house = str(properties.get("housenumber") or "").strip()
+
+    if name:
+        primary = name
+    elif street:
+        primary = f"{street} {house}".strip()
+    else:
+        primary = house or str(properties.get("city") or properties.get("district") or "").strip()
+
+    if not primary:
+        return None
+
+    context = []
+    candidates = []
+    if street and street.casefold() != primary.casefold():
+        candidates.append(f"{street} {house}".strip() if house else street)
+    candidates.extend([
+        properties.get("neighbourhood"),
+        properties.get("suburb"),
+        properties.get("district"),
+        properties.get("city"),
+        properties.get("county"),
+        properties.get("state"),
+    ])
+
+    for value in candidates:
+        part = str(value or "").strip()
+        if part and part.casefold() != primary.casefold() and part.casefold() not in {
+            item.casefold() for item in context
+        }:
+            context.append(part)
+
+    layer = str(properties.get("type") or "").lower()
+    osm_key = str(properties.get("osm_key") or "").lower()
+    kind = {
+        "house": "Bino / manzil",
+        "street": "Ko‘cha",
+        "locality": "Mahalla / hudud",
+        "district": "Tuman",
+        "city": "Shahar",
+        "county": "Tuman / hudud",
+        "state": "Viloyat",
+    }.get(layer, "Ko‘cha" if osm_key == "highway" else "Joy")
+
+    label = ", ".join([primary, *context])
+    coordinates = (feature.get("geometry") or {}).get("coordinates") or []
+    return {
+        "label": label,
+        "primary": primary,
+        "context": ", ".join(context),
+        "kind": kind,
+        "coordinates": coordinates[:2] if len(coordinates) >= 2 else None,
+    }
+
+
+@app.route("/location-search")
+def location_search():
+    query = str(request.args.get("q") or "").strip()
+    if len(query) < 3:
+        return jsonify({"results": []})
+    if len(query) > 100:
+        return jsonify({"msg": "Qidiruv matni juda uzun", "results": []}), 400
+
+    cache_key = query.casefold()
+    now = time.monotonic()
+    with _LOCATION_SEARCH_CACHE_LOCK:
+        cached = _LOCATION_SEARCH_CACHE.get(cache_key)
+        if cached and cached[0] > now:
+            _LOCATION_SEARCH_CACHE.move_to_end(cache_key)
+            return jsonify({"results": cached[1], "source": "OpenStreetMap"})
+        if cached:
+            _LOCATION_SEARCH_CACHE.pop(cache_key, None)
+
+    base_url = os.environ.get("LOCATION_SEARCH_URL", "https://photon.komoot.io/api/").strip()
+    if not base_url:
+        base_url = "https://photon.komoot.io/api/"
+    separator = "&" if "?" in base_url else "?"
+    search_url = base_url + separator + urlencode({
+        "q": query,
+        "countrycode": "UZ",
+        "limit": 12,
+        "lang": "uz",
+    })
+
+    try:
+        geocoder_request = URLRequest(
+            search_url,
+            headers={
+                "User-Agent": "FinJob/1.0 (+https://github.com/XudayberganovAllanazar1211/Job-Application-Loyiha)",
+                "Accept": "application/json",
+            },
+        )
+        with urlopen(geocoder_request, timeout=7) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except (HTTPError, URLError, TimeoutError, ValueError, OSError):
+        return jsonify({
+            "msg": "Manzil qidiruvi hozircha ishlamayapti. Manzilni qo‘lda kiritishingiz mumkin.",
+            "results": [],
+        }), 502
+
+    features = data.get("features") if isinstance(data, dict) else []
+    results = []
+    seen = set()
+    for feature in features or []:
+        option = _photon_location_option(feature)
+        if not option:
+            continue
+        key = option["label"].casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        results.append(option)
+        if len(results) >= 12:
+            break
+
+    with _LOCATION_SEARCH_CACHE_LOCK:
+        _LOCATION_SEARCH_CACHE[cache_key] = (time.monotonic() + _LOCATION_SEARCH_CACHE_TTL, results)
+        _LOCATION_SEARCH_CACHE.move_to_end(cache_key)
+        while len(_LOCATION_SEARCH_CACHE) > _LOCATION_SEARCH_CACHE_MAX:
+            _LOCATION_SEARCH_CACHE.popitem(last=False)
+
+    return jsonify({"results": results, "source": "OpenStreetMap"})
 
 
 # -------- REVERSE GEOCODING --------
