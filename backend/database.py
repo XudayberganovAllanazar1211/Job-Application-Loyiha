@@ -382,19 +382,6 @@ class DB:
                 except Exception:
                     pass
 
-        # Keep the map coordinate columns at the end in both fresh and upgraded databases.
-        if "location_latitude" not in existing_job_cols:
-            try:
-                cursor.execute("ALTER TABLE jobs ADD COLUMN location_latitude REAL")
-            except Exception:
-                pass
-
-        if "location_longitude" not in existing_job_cols:
-            try:
-                cursor.execute("ALTER TABLE jobs ADD COLUMN location_longitude REAL")
-            except Exception:
-                pass
-
         # Active ish hech qachon biriktirilgan bajaruvchiga ega bo‘lmasligi kerak.
         # Eski bazadagi active + worker_id holatini avtomatik tiklaymiz.
         try:

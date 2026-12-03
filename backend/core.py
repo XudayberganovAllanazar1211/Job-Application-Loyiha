@@ -84,8 +84,6 @@ _RATE_LIMIT_RULES = {
     "/payments/create/": (10, 60),
     "/payments/dummy/": (10, 60),
     "/reverse-geocode": (20, 60),
-    "/location-search": (60, 60),
-    "/location-reverse": (30, 60),
 }
 
 
@@ -132,7 +130,7 @@ def apply_rate_limits():
         return None
     if request.method in {"POST", "PATCH", "DELETE"}:
         blocked, retry_after = _rate_limited(request.path)
-    elif request.method == "GET" and request.path in {"/reverse-geocode", "/location-search", "/location-reverse"}:
+    elif request.method == "GET" and request.path == "/reverse-geocode":
         blocked, retry_after = _rate_limited(request.path)
     else:
         blocked, retry_after = False, 0
