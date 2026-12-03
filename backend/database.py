@@ -73,8 +73,6 @@ class DB:
                 price INTEGER,
                 currency TEXT DEFAULT 'UZS',
                 location TEXT,
-                location_latitude REAL,
-                location_longitude REAL,
                 worker_id INTEGER,
                 status TEXT,
                 created_at TEXT,
@@ -375,6 +373,16 @@ class DB:
             except Exception:
                 pass
 
+        # The deadline value a reminder / expiry notice was last sent for, so each is sent once
+        # per deadline (extending the deadline allows a fresh reminder).
+        for column in ("deadline_reminder_for", "deadline_expired_notice_for"):
+            if column not in existing_job_cols:
+                try:
+                    cursor.execute(f"ALTER TABLE jobs ADD COLUMN {column} TEXT")
+                except Exception:
+                    pass
+
+        # Keep the map coordinate columns at the end in both fresh and upgraded databases.
         if "location_latitude" not in existing_job_cols:
             try:
                 cursor.execute("ALTER TABLE jobs ADD COLUMN location_latitude REAL")
@@ -386,15 +394,6 @@ class DB:
                 cursor.execute("ALTER TABLE jobs ADD COLUMN location_longitude REAL")
             except Exception:
                 pass
-
-        # The deadline value a reminder / expiry notice was last sent for, so each is sent once
-        # per deadline (extending the deadline allows a fresh reminder).
-        for column in ("deadline_reminder_for", "deadline_expired_notice_for"):
-            if column not in existing_job_cols:
-                try:
-                    cursor.execute(f"ALTER TABLE jobs ADD COLUMN {column} TEXT")
-                except Exception:
-                    pass
 
         # Active ish hech qachon biriktirilgan bajaruvchiga ega bo‘lmasligi kerak.
         # Eski bazadagi active + worker_id holatini avtomatik tiklaymiz.
