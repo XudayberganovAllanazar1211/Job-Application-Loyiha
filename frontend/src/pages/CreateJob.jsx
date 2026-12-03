@@ -4,6 +4,7 @@ import AppLayout from "../components/AppLayout"
 import { api } from "../api"
 import { maxDeadlineIso, toIsoDate, todayIso } from "../deadline"
 import JobCard from "../jobs/JobCard"
+import LocationInput from "../components/LocationInput"
 import { formatDate, formatPrice, jobFormChecklist } from "../jobs/jobFormat"
 
 const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "")
@@ -741,15 +742,15 @@ export default function CreateJob() {
                             </label>
                             <label className="cj-field">
                                 <span className="cj-label">Manzil</span>
-                                <input
-                                    className={`input ${errors.location ? "invalid" : ""}`}
-                                    placeholder="Masalan: Toshkent, Chilonzor"
+                                <LocationInput
+                                    className="input"
+                                    placeholder="Shahar, tuman yoki viloyat"
                                     value={form.location}
-                                    onChange={(event) => {
-                                        setField("location", event.target.value)
+                                    onChange={(value) => {
+                                        setField("location", value)
                                         setLocationError("")
                                     }}
-                                    aria-invalid={Boolean(errors.location)}
+                                    invalid={Boolean(errors.location)}
                                 />
                                 <button type="button" className="cj-link-btn" onClick={detectLocation} disabled={locationLoading}>
                                     {locationLoading ? "Aniqlanmoqda..." : "📍 Joylashuvimni aniqlash"}
