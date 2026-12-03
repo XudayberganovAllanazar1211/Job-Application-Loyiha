@@ -1,4 +1,4 @@
-const LOCATIONS = [
+export const LOCATIONS = [
     { name: "Toshkent shahri", aliases: ["Tashkent", "Ташкент", "Toshkent City"] },
     { name: "Toshkent viloyati", aliases: ["Tashkent Region", "Ташкентская область"] },
     { name: "Andijon", aliases: ["Andijan", "Андижан"] },
@@ -39,7 +39,7 @@ export function normalizeLocation(value) {
         .trim()
 }
 
-function locationTerms(value) {
+export function locationTerms(value) {
     const query = normalizeLocation(value)
     if (!query) return []
     const match = LOCATIONS.find((item) =>
