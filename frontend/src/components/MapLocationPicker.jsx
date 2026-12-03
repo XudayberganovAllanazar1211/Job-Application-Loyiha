@@ -5,7 +5,7 @@ import { api } from "../api"
 
 const DEFAULT_CENTER = [41.2995, 69.2401]
 
-export default function MapLocationPicker({ open, initialQuery = "", onClose, onConfirm }) {
+export default function MapLocationPicker({ open, initialQuery = "", initialPosition = null, onClose, onConfirm }) {
     const mapContainerRef = useRef(null)
     const mapRef = useRef(null)
     const [searchQuery, setSearchQuery] = useState(initialQuery)
@@ -26,12 +26,17 @@ export default function MapLocationPicker({ open, initialQuery = "", onClose, on
     useEffect(() => {
         if (!open || !mapContainerRef.current) return undefined
 
+        const hasInitialPosition = Number.isFinite(Number(initialPosition?.latitude))
+            && Number.isFinite(Number(initialPosition?.longitude))
+        const initialCenter = hasInitialPosition
+            ? [Number(initialPosition.latitude), Number(initialPosition.longitude)]
+            : DEFAULT_CENTER
         const map = L.map(mapContainerRef.current, {
             zoomControl: false,
             scrollWheelZoom: true,
             doubleClickZoom: true,
             tap: true
-        }).setView(DEFAULT_CENTER, 14)
+        }).setView(initialCenter, hasInitialPosition ? 18 : 14)
 
         const tileUrl = import.meta.env.VITE_MAP_TILE_URL || "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         L.tileLayer(tileUrl, {
