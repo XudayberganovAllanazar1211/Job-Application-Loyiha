@@ -220,13 +220,15 @@ export default function LocationInput({
                 <span aria-hidden="true">⌖</span>
                 Xaritadan tanlash
             </button>
-            <MapLocationPicker
-                open={mapOpen}
-                initialQuery={value || ""}
-                initialPosition={initialPosition}
-                onClose={closeMap}
-                onConfirm={confirmMapSelection}
-            />
+            {mapOpen && (
+                <MapLocationPicker
+                    open={mapOpen}
+                    initialQuery={value || ""}
+                    initialPosition={initialPosition}
+                    onClose={closeMap}
+                    onConfirm={confirmMapSelection}
+                />
+            )}
         </div>
     )
 }
