@@ -10,7 +10,8 @@ import EditedChip from "../components/EditedChip"
 import DeadlineChip from "../components/DeadlineChip"
 import { daysUntil } from "../deadline"
 import { useNow } from "../useNow"
-import LocationInput, { matchesLocationQuery } from "../components/LocationInput"
+import LocationInput from "../components/LocationInput"
+import { matchesLocationQuery } from "../components/locationUtils"
 
 
 const FILTER_STORAGE_KEY = "finjob-job-filters"
