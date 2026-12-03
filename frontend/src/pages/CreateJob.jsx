@@ -17,7 +17,7 @@ const TITLE_MAX = 160
 const DESCRIPTION_MAX = 5000
 const DRAFT_KEY = "finjob-job-draft"
 const EMPTY_FORM = { title: "", description: "", price: "", currency: "UZS", location: "", deadline: "" }
-const LOCATION_SHORTCUTS = ["Toshkent shahri", "Samarqand", "Urganch", "Buxoro"]
+const LOCATION_SHORTCUTS = ["Toshkent shahri", "Andijon", "Buxoro", "Farg‘ona", "Jizzax", "Guliston", "Navoiy", "Namangan", "Nukus", "Qarshi", "Samarqand", "Termiz", "Urganch", "Xiva"]
 const DEADLINE_SHORTCUTS = [
     { label: "3 kun", days: 3 },
     { label: "1 hafta", days: 7 },
