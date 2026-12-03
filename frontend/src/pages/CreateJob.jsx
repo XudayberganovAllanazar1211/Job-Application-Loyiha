@@ -740,10 +740,11 @@ export default function CreateJob() {
                                 </div>
                                 <span className="cj-soft">{form.price && !priceError ? `${formatPrice(form.price)} so‘m` : "Taxminiy narx — mutaxassislar o‘z narxini taklif qilishi mumkin."}</span>
                             </label>
-                            <label className="cj-field">
-                                <span className="cj-label">Manzil</span>
+                            <div className="cj-field cj-location-control">
+                                <label className="cj-label" htmlFor="cj-job-location">Manzil</label>
                                 <LocationInput
-                                    className="input"
+                                    id="cj-job-location"
+                                    className="input cj-location-input"
                                     placeholder="Shahar, tuman yoki viloyat"
                                     value={form.location}
                                     onChange={(value) => {
@@ -752,11 +753,15 @@ export default function CreateJob() {
                                     }}
                                     invalid={Boolean(errors.location)}
                                 />
-                                <button type="button" className="cj-link-btn" onClick={detectLocation} disabled={locationLoading}>
-                                    {locationLoading ? "Aniqlanmoqda..." : "📍 Joylashuvimni aniqlash"}
-                                </button>
-                                {locationError && <span className="cj-soft warn">{locationError}</span>}
-                            </label>
+                                <div className="cj-location-meta">
+                                    <button type="button" className="cj-location-detect" onClick={detectLocation} disabled={locationLoading} aria-busy={locationLoading}>
+                                        <span className="cj-location-detect-icon" aria-hidden="true">⌖</span>
+                                        <span>{locationLoading ? "Joylashuv aniqlanmoqda..." : "Joylashuvimni aniqlash"}</span>
+                                    </button>
+                                    <span className="cj-location-hint">Shahar yoki tumanni ko‘rsatish yetarli. Uy manzilingizni kiritmang.</span>
+                                </div>
+                                {locationError && <span className="cj-soft warn cj-location-error" role="status">{locationError}</span>}
+                            </div>
                         </div>
                         <div className="cj-attribution">Manzil ma’lumoti: © OpenStreetMap hissadorlari</div>
                     </Section>
