@@ -571,7 +571,7 @@ def get_jobs():
                (SELECT ji.url FROM job_images ji WHERE ji.job_id = j.id ORDER BY ji.position, ji.id LIMIT 1) as image_url,
                (SELECT COUNT(*) FROM job_images ji WHERE ji.job_id = j.id) as image_count,
                j.edited_at, j.deadline,
-               EXISTS(SELECT 1 FROM ratings rt WHERE rt.job_id = j.id AND rt.from_user = ?) as rated_by_me
+               EXISTS(SELECT 1 FROM ratings rt WHERE rt.job_id = j.id AND rt.from_user = ?) as rated_by_me, j.location_latitude, j.location_longitude
         FROM jobs j
         LEFT JOIN users w ON j.worker_id = w.id
         LEFT JOIN users c ON j.user_id = c.id
@@ -665,7 +665,7 @@ def get_job_detail(job_id):
                j.created_at,
                j.owner_finished, j.worker_finished,
                c.first_name as creator_first, c.last_name as creator_last, c.username as creator_username,
-               j.edited_at, j.deadline
+               j.edited_at, j.deadline, j.location_latitude, j.location_longitude
         FROM jobs j
         LEFT JOIN users u ON j.worker_id = u.id
         LEFT JOIN users c ON j.user_id = c.id
