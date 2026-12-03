@@ -7,6 +7,7 @@ export default function LocationInput({
     value,
     onChange,
     onMapSelect,
+    initialPosition = null,
     suggestions = [],
     placeholder = "Shahar, tuman yoki viloyatni kiriting",
     className = "input",
@@ -222,6 +223,7 @@ export default function LocationInput({
             <MapLocationPicker
                 open={mapOpen}
                 initialQuery={value || ""}
+                initialPosition={initialPosition}
                 onClose={closeMap}
                 onConfirm={confirmMapSelection}
             />
