@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { api } from "../api"
 import { LOCATIONS, locationTerms, normalizeLocation } from "./locationUtils"
+import MapLocationPicker from "./MapLocationPicker"
 
 export default function LocationInput({
     value,
     onChange,
+    onMapSelect,
     suggestions = [],
     placeholder = "Shahar, tuman yoki viloyatni kiriting",
     className = "input",
@@ -13,6 +15,7 @@ export default function LocationInput({
     onBlur
 }) {
     const [open, setOpen] = useState(false)
+    const [mapOpen, setMapOpen] = useState(false)
     const [activeIndex, setActiveIndex] = useState(0)
     const [remoteSearch, setRemoteSearch] = useState({ query: "", results: [], status: "idle" })
     const searchCache = useRef(new Map())
@@ -75,15 +78,14 @@ export default function LocationInput({
             const key = normalizeLocation(label)
             if (!label || !key || unique.has(key)) continue
             unique.set(key, typeof item === "string"
-                ? { label, primary: label, context: "", kind: "" }
+                ? { label, primary: label, context: "", kind: "", coordinates: null }
                 : { ...item, label, primary: item.primary || label })
         }
 
         const all = [...unique.values()]
         if (!query) return all.slice(0, 10)
 
-        // Photon already ranks fuzzy matches; don't discard valid typo-tolerant results
-        // just because the returned spelling does not literally contain the query.
+        // Photon already ranks typo-tolerant results; don't discard valid fuzzy matches.
         const remoteLabels = new Set(remoteOptions.map((item) => normalizeLocation(item.label)))
         const remoteMatches = all.filter((item) => remoteLabels.has(normalizeLocation(item.label)))
         const localMatches = all.filter((item) => {
@@ -95,18 +97,33 @@ export default function LocationInput({
         return [...remoteMatches, ...localMatches].slice(0, 12)
     }, [remoteOptions, suggestions, value])
 
-    // Users can still enter an address when map data has no matching feature.
     const customValue = String(value || "").trim()
     const customOnly = options.length === 0 && Boolean(customValue) && !["waiting", "loading"].includes(searchState)
     const displayOptions = customOnly
-        ? [{ label: customValue, primary: customValue, context: "", kind: "Kiritilgan manzil" }]
+        ? [{ label: customValue, primary: customValue, context: "", kind: "Kiritilgan manzil", coordinates: null }]
         : options
 
     const choose = (option) => {
         onChange(option.label)
+        const coordinates = option.coordinates
+        if (Array.isArray(coordinates) && coordinates.length >= 2) {
+            const longitude = Number(coordinates[0])
+            const latitude = Number(coordinates[1])
+            if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+                onMapSelect?.({ location: option.label, latitude, longitude })
+            }
+        }
         setOpen(false)
         setActiveIndex(0)
     }
+
+    const closeMap = useCallback(() => setMapOpen(false), [])
+    const confirmMapSelection = useCallback((selection) => {
+        onChange(selection.location)
+        onMapSelect?.(selection)
+        setOpen(false)
+        setMapOpen(false)
+    }, [onChange, onMapSelect])
 
     const handleKeyDown = (event) => {
         if (event.key === "Escape") {
@@ -129,66 +146,85 @@ export default function LocationInput({
 
     return (
         <div className="fj-location-field">
-            <input
-                id={id}
-                className={`${className}${invalid ? " invalid" : ""}`}
-                role="combobox"
-                aria-autocomplete="list"
-                aria-expanded={open && displayOptions.length > 0}
-                aria-controls={listId}
-                aria-activedescendant={open && displayOptions[activeIndex] ? `${listId}-${activeIndex}` : undefined}
-                autoComplete="off"
-                placeholder={placeholder}
-                value={value}
-                onChange={(event) => {
-                    onChange(event.target.value)
-                    setActiveIndex(0)
-                    setOpen(true)
+            <div className="fj-location-input-wrap">
+                <input
+                    id={id}
+                    className={`${className}${invalid ? " invalid" : ""}`}
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={open && displayOptions.length > 0}
+                    aria-controls={listId}
+                    aria-activedescendant={open && displayOptions[activeIndex] ? `${listId}-${activeIndex}` : undefined}
+                    autoComplete="off"
+                    placeholder={placeholder}
+                    value={value}
+                    onChange={(event) => {
+                        onChange(event.target.value)
+                        setActiveIndex(0)
+                        setOpen(true)
+                    }}
+                    onFocus={() => setOpen(true)}
+                    onBlur={(event) => {
+                        window.setTimeout(() => setOpen(false), 120)
+                        onBlur?.(event)
+                    }}
+                    onKeyDown={handleKeyDown}
+                    aria-invalid={invalid}
+                />
+                {open && displayOptions.length > 0 && (
+                    <div className="fj-location-menu" id={listId} role="listbox">
+                        {displayOptions.map((option, index) => (
+                            <button
+                                type="button"
+                                id={`${listId}-${index}`}
+                                key={normalizeLocation(option.label)}
+                                className={`fj-location-option${index === activeIndex ? " active" : ""}`}
+                                role="option"
+                                aria-selected={index === activeIndex}
+                                onMouseDown={(event) => event.preventDefault()}
+                                onClick={() => choose(option)}
+                            >
+                                <span className="fj-location-option-icon" aria-hidden="true">⌖</span>
+                                <span className="fj-location-option-copy">
+                                    <span className="fj-location-option-name">{option.primary}</span>
+                                    {option.context && <small className="fj-location-option-detail">{option.context}</small>}
+                                </span>
+                                {option.kind && <span className="fj-location-option-kind">{option.kind}</span>}
+                                {index === activeIndex && <span className="fj-location-option-enter" aria-hidden="true">Enter ↵</span>}
+                            </button>
+                        ))}
+                        {remoteOptions.length > 0 && <div className="fj-location-attribution">© OpenStreetMap contributors</div>}
+                    </div>
+                )}
+                {open && ["waiting", "loading"].includes(searchState) && (
+                    <div className="fj-location-search-status" role="status" aria-live="polite">
+                        <span className="fj-location-search-spinner" aria-hidden="true" />
+                        Xaritadan shahar, tuman va ko‘chalar qidirilmoqda…
+                    </div>
+                )}
+                {open && searchState === "error" && (
+                    <div className="fj-location-search-status" role="status">
+                        Xaritadan qidiruv vaqtincha ishlamayapti. Manzilni qo‘lda kiritishingiz mumkin.
+                    </div>
+                )}
+            </div>
+            <button
+                type="button"
+                className="fj-location-map-button"
+                onClick={() => {
+                    setOpen(false)
+                    setMapOpen(true)
                 }}
-                onFocus={() => setOpen(true)}
-                onBlur={(event) => {
-                    window.setTimeout(() => setOpen(false), 120)
-                    onBlur?.(event)
-                }}
-                onKeyDown={handleKeyDown}
-                aria-invalid={invalid}
+            >
+                <span aria-hidden="true">⌖</span>
+                Xaritadan tanlash
+            </button>
+            <MapLocationPicker
+                open={mapOpen}
+                initialQuery={value || ""}
+                onClose={closeMap}
+                onConfirm={confirmMapSelection}
             />
-            {open && displayOptions.length > 0 && (
-                <div className="fj-location-menu" id={listId} role="listbox">
-                    {displayOptions.map((option, index) => (
-                        <button
-                            type="button"
-                            id={`${listId}-${index}`}
-                            key={normalizeLocation(option.label)}
-                            className={`fj-location-option${index === activeIndex ? " active" : ""}`}
-                            role="option"
-                            aria-selected={index === activeIndex}
-                            onMouseDown={(event) => event.preventDefault()}
-                            onClick={() => choose(option)}
-                        >
-                            <span className="fj-location-option-icon" aria-hidden="true">⌖</span>
-                            <span className="fj-location-option-copy">
-                                <span className="fj-location-option-name">{option.primary}</span>
-                                {option.context && <small className="fj-location-option-detail">{option.context}</small>}
-                            </span>
-                            {option.kind && <span className="fj-location-option-kind">{option.kind}</span>}
-                            {index === activeIndex && <span className="fj-location-option-enter" aria-hidden="true">Enter ↵</span>}
-                        </button>
-                    ))}
-                    {remoteOptions.length > 0 && <div className="fj-location-attribution">© OpenStreetMap contributors</div>}
-                </div>
-            )}
-            {open && ["waiting", "loading"].includes(searchState) && (
-                <div className="fj-location-search-status" role="status" aria-live="polite">
-                    <span className="fj-location-search-spinner" aria-hidden="true" />
-                    Xaritadan shahar, tuman va ko‘chalar qidirilmoqda…
-                </div>
-            )}
-            {open && searchState === "error" && (
-                <div className="fj-location-search-status" role="status">
-                    Xaritadan qidiruv vaqtincha ishlamayapti. Manzilni qo‘lda kiritishingiz mumkin.
-                </div>
-            )}
         </div>
     )
 }
