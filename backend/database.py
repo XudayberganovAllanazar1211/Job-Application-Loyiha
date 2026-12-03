@@ -73,6 +73,8 @@ class DB:
                 price INTEGER,
                 currency TEXT DEFAULT 'UZS',
                 location TEXT,
+                location_latitude REAL,
+                location_longitude REAL,
                 worker_id INTEGER,
                 status TEXT,
                 created_at TEXT,
@@ -370,6 +372,18 @@ class DB:
         if "deadline" not in existing_job_cols:
             try:
                 cursor.execute("ALTER TABLE jobs ADD COLUMN deadline TEXT")
+            except Exception:
+                pass
+
+        if "location_latitude" not in existing_job_cols:
+            try:
+                cursor.execute("ALTER TABLE jobs ADD COLUMN location_latitude REAL")
+            except Exception:
+                pass
+
+        if "location_longitude" not in existing_job_cols:
+            try:
+                cursor.execute("ALTER TABLE jobs ADD COLUMN location_longitude REAL")
             except Exception:
                 pass
 
