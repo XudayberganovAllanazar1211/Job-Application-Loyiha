@@ -3917,7 +3917,7 @@ html[data-theme="dark"] .pay-result.refund{background:#2a2722}
 .cj-location-chips{display:flex;flex-wrap:wrap;gap:6px}
 .cj-location-chip{
     display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:5px 10px;border:1px solid var(--hairline);
-    border-radius:999px;background:var(--paper-raised);color:var(--ink);font:600 11.5px/1.2 inherit;
+    border-radius:999px;background:var(--paper-raised);color:var(--ink);font-family:inherit;font-size:11.5px;font-weight:600;line-height:1.2;
     cursor:pointer;transition:border-color .14s ease,background .14s ease,color .14s ease
 }
 .cj-location-chip:hover{border-color:color-mix(in srgb,var(--accent) 52%,var(--hairline));color:var(--accent)}
