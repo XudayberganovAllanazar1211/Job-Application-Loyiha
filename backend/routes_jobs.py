@@ -86,6 +86,8 @@ def _photon_location_option(feature):
     candidates.extend([
         properties.get("neighbourhood"),
         properties.get("suburb"),
+        properties.get("city_district"),
+        properties.get("postcode"),
         properties.get("district"),
         properties.get("city"),
         properties.get("county"),
@@ -109,7 +111,18 @@ def _photon_location_option(feature):
         "city": "Shahar",
         "county": "Tuman / hudud",
         "state": "Viloyat",
-    }.get(layer, "Ko‘cha" if osm_key == "highway" else "Joy")
+    }.get(layer)
+    if not kind:
+        kind = (
+            "Bino / manzil" if osm_key == "building"
+            else "Ko‘cha" if osm_key == "highway"
+            else "Mo‘ljal" if osm_key in {
+                "amenity", "tourism", "historic", "leisure", "shop", "healthcare",
+                "office", "craft", "sport", "club", "public_transport", "railway",
+                "aeroway", "natural", "man_made"
+            }
+            else "Joy"
+        )
 
     coordinates = None
     geometry = feature.get("geometry") or {}
@@ -264,7 +277,7 @@ def location_search():
     search_url = base_url + separator + urlencode({
         "q": query,
         "countrycode": "UZ",
-        "limit": 8,
+        "limit": 20,
         "lang": "uz",
     })
 
@@ -296,7 +309,7 @@ def location_search():
             continue
         seen.add(key)
         results.append(option)
-        if len(results) >= 12:
+        if len(results) >= 20:
             break
 
     with _LOCATION_SEARCH_CACHE_LOCK:

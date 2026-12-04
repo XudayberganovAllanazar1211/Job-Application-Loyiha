@@ -2340,6 +2340,35 @@ class JobPlatformTestCase(unittest.TestCase):
         self.assertIn("Toshkent", fallback_result.get_json()["location"])
         self.assertIn("nominatim.openstreetmap.org/reverse", fallback_geocoder.call_args.args[0].full_url)
 
+        # Forward search must request a sufficiently broad set of detailed address results.
+        detailed_query = "FinJob-location-detailed-search-regression"
+        detailed_feature = {
+            "type": "Feature",
+            "properties": {
+                "name": "Business Center",
+                "street": "Amir Temur ko‘chasi",
+                "housenumber": "15",
+                "neighbourhood": "Yunusobod",
+                "city_district": "Yunusobod",
+                "postcode": "100000",
+                "city": "Toshkent",
+                "type": "house",
+            },
+            "geometry": {"type": "Point", "coordinates": [69.25, 41.31]},
+        }
+        detailed_response = mock.MagicMock()
+        detailed_response.__enter__.return_value.read.return_value = json.dumps({
+            "features": [detailed_feature]
+        }).encode("utf-8")
+        with mock.patch("routes_jobs.urlopen", return_value=detailed_response) as detailed_geocoder:
+            detailed = self.client.get(f"/location-search?q={detailed_query}")
+        self.assertEqual(detailed.status_code, 200, detailed.get_json())
+        self.assertEqual(detailed.get_json()["results"][0]["kind"], "Bino / manzil")
+        self.assertIn("Amir Temur ko‘chasi 15", detailed.get_json()["results"][0]["context"])
+        self.assertIn("Yunusobod", detailed.get_json()["results"][0]["context"])
+        self.assertIn("100000", detailed.get_json()["results"][0]["context"])
+        self.assertIn("limit=20", detailed_geocoder.call_args.args[0].full_url)
+
         # Empty provider responses expire quickly, and requests never wait for the old 7s timeout.
         empty_query = "FinJob-location-empty-cache-regression"
         empty_response = mock.MagicMock()
