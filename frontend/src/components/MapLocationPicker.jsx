@@ -166,7 +166,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
     const confirmSelection = async () => {
         if (!position || resolving) return
 
-        const manual = manualLocation.trim()
+        const manual = getUsableLocationFallback(manualLocation)
         if (manual) {
             onConfirm({
                 location: manual,
@@ -303,7 +303,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
                     </div>
                     <div className="fj-map-footer-actions">
                         <button type="button" className="fj-map-cancel" onClick={onClose}>Bekor qilish</button>
-                        <button type="button" className="fj-map-confirm" onClick={confirmSelection} disabled={!position || resolving || (needsManualLocation && !manualLocation.trim())}>
+                        <button type="button" className="fj-map-confirm" onClick={confirmSelection} disabled={!position || resolving || (needsManualLocation && !getUsableLocationFallback(manualLocation))}>
                             {resolving ? "Joy nomi aniqlanmoqda…" : "Shu joyni tanlash"} <span aria-hidden="true">→</span>
                         </button>
                     </div>
