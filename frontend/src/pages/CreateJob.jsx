@@ -5,6 +5,7 @@ import { api } from "../api"
 import { maxDeadlineIso, toIsoDate, todayIso } from "../deadline"
 import JobCard from "../jobs/JobCard"
 import LocationInput from "../components/LocationInput"
+import { resolveLocationCoordinates } from "../components/locationResolver"
 import { formatDate, formatPrice, jobFormChecklist } from "../jobs/jobFormat"
 
 const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "")
@@ -387,12 +388,20 @@ export default function CreateJob() {
                     return
                 }
 
-                setLocation("Tanlangan joy", { latitude, longitude })
-                setLocationError(
-                    accuracy > 1000
-                        ? `Joylashuv taxminan ${Math.round(accuracy)} metr aniqlikda topildi. Xaritada tekshirib oling.`
-                        : "Yaqin joy e’lon yuborilganda aniqlanadi."
-                )
+                try {
+                    const result = await resolveLocationCoordinates(latitude, longitude, token, api)
+                    if (!result.ok) {
+                        setLocationError(result.msg)
+                        setLocationLoading(false)
+                        return
+                    }
+                    setLocation(result.location, { latitude, longitude })
+                    setLocationError(accuracy > 1000
+                        ? `Joylashuv taxminan ${Math.round(accuracy)} metr aniqlikda topildi. Manzilni tekshirib oling.`
+                        : "")
+                } catch {
+                    setLocationError("Yaqin joy nomini aniqlab bo‘lmadi. Internet aloqasini tekshiring va qayta urinib ko‘ring.")
+                }
                 setLocationLoading(false)
             },
             (error) => {
@@ -438,19 +447,30 @@ export default function CreateJob() {
             return
         }
 
+        if (locationLoading) {
+            setNotice({ tone: "warn", text: "Joylashuv aniqlanishini kuting." })
+            return
+        }
+
         setLoading(true)
         let resolvedLocation = form.location.trim()
 
-        // Resolve the nearest named place only at submission time. While the
-        // user is choosing a pin, the app stores coordinates without geocoding.
-        if (form.location_latitude != null && form.location_longitude != null) {
+        // Normally map and GPS selections are resolved immediately. This is a
+        // compatibility fallback for older saved drafts with placeholder labels.
+        if (
+            form.location_latitude != null &&
+            form.location_longitude != null &&
+            ["", "Tanlangan joy", "Tanlangan nuqta"].includes(resolvedLocation)
+        ) {
             try {
-                const locationResult = await api(
-                    `/location-reverse?lat=${encodeURIComponent(form.location_latitude)}&lon=${encodeURIComponent(form.location_longitude)}`,
-                    { token }
+                const locationResult = await resolveLocationCoordinates(
+                    form.location_latitude,
+                    form.location_longitude,
+                    token,
+                    api
                 )
-                if (!locationResult?.ok || !locationResult.location || locationResult.location === "Tanlangan joy") {
-                    const message = locationResult?.msg || "Yaqin atrofda nomlangan joy topilmadi. Xaritadan boshqa nuqtani tanlang yoki manzilni qo‘lda kiriting."
+                if (!locationResult.ok) {
+                    const message = locationResult.msg
                     setLocationError(message)
                     setNotice({ tone: "warn", text: message })
                     setLoading(false)
@@ -758,6 +778,7 @@ export default function CreateJob() {
                                 <label className="cj-label" htmlFor="cj-job-location">Manzil</label>
                                 <LocationInput
                                     id="cj-job-location"
+                                    token={token}
                                     className="input cj-location-input"
                                     placeholder="Shahar, tuman yoki viloyat"
                                     value={form.location}
@@ -858,7 +879,7 @@ export default function CreateJob() {
 
                         {notice && <div className={`notice ${notice.tone}`} role="status">{notice.text}</div>}
 
-                        <button className="btn btn-primary cj-submit" type="submit" disabled={loading || imageProcessing}>
+                        <button className="btn btn-primary cj-submit" type="submit" disabled={loading || imageProcessing || locationLoading}>
                             {loading ? "Yuborilmoqda..." : isEdit ? "O‘zgarishlarni saqlash" : "E’lonni joylash"}
                         </button>
                         {!isEdit && <div className="cj-soft center">Qoralama avtomatik saqlanadi.</div>}

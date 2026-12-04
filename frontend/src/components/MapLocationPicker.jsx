@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react"
 import L from "leaflet"
 import "leaflet/dist/leaflet.css"
 import { api } from "../api"
+import { resolveLocationCoordinates } from "./locationResolver"
 
 const DEFAULT_CENTER = [41.2995, 69.2401]
 
-export default function MapLocationPicker({ open, initialQuery = "", initialPosition = null, onClose, onConfirm }) {
+export default function MapLocationPicker({ open, initialQuery = "", initialPosition = null, token = "", onClose, onConfirm }) {
     const mapContainerRef = useRef(null)
     const mapRef = useRef(null)
     const skipSearchRef = useRef(false)
@@ -15,6 +16,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
     const [address, setAddress] = useState("")
     const [addressError, setAddressError] = useState("")
     const [locating, setLocating] = useState(false)
+    const [resolving, setResolving] = useState(false)
 
     const visibleResults = searchResult.query === searchQuery ? searchResult.results : []
     const searchStatus = searchQuery.trim().length < 3
@@ -60,7 +62,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
             setPosition({ latitude, longitude })
             // Do not reverse-geocode while the user is still moving the map.
             // The nearest readable place is resolved only when the form submits.
-            setAddress("Tanlangan nuqta")
+            setAddress("Pin ostidagi nuqta")
             setAddressError("")
         }
 
@@ -159,11 +161,18 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
         )
     }
 
-    const confirmSelection = () => {
-        if (!position) return
+    const confirmSelection = async () => {
+        if (!position || resolving) return
+        setResolving(true)
+        setAddressError("")
+        const result = await resolveLocationCoordinates(position.latitude, position.longitude, token, api)
+        setResolving(false)
+        if (!result.ok) {
+            setAddressError(result.msg)
+            return
+        }
         onConfirm({
-            // The nearest readable place is resolved later, when the form submits.
-            location: "Tanlangan joy",
+            location: result.location,
             latitude: position.latitude,
             longitude: position.longitude
         })
@@ -237,13 +246,13 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
                         <span className="fj-map-address-icon" aria-hidden="true">⌖</span>
                         <div>
                             <strong>{address || "Nuqta tanlanmagan"}</strong>
-                            <small>{addressError || "Yaqin joy e’lon yuborilganda aniqlanadi."}</small>
+                            <small>{addressError || "Tanlangan nuqtaga eng yaqin joy nomi shu yerda ko‘rinadi."}</small>
                         </div>
                     </div>
                     <div className="fj-map-footer-actions">
                         <button type="button" className="fj-map-cancel" onClick={onClose}>Bekor qilish</button>
-                        <button type="button" className="fj-map-confirm" onClick={confirmSelection} disabled={!position}>
-                            Shu joyni tanlash <span aria-hidden="true">→</span>
+                        <button type="button" className="fj-map-confirm" onClick={confirmSelection} disabled={!position || resolving}>
+                            {resolving ? "Joy nomi aniqlanmoqda…" : "Shu joyni tanlash"} <span aria-hidden="true">→</span>
                         </button>
                     </div>
                 </footer>
