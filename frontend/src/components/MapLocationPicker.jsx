@@ -23,8 +23,12 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
             ? searchResult.status
             : "waiting"
 
-    const initialLatitude = Number.isFinite(Number(initialPosition?.latitude)) ? Number(initialPosition.latitude) : null
-    const initialLongitude = Number.isFinite(Number(initialPosition?.longitude)) ? Number(initialPosition.longitude) : null
+    const initialLatitude = initialPosition?.latitude == null || initialPosition.latitude === ""
+        ? null
+        : Number.isFinite(Number(initialPosition.latitude)) ? Number(initialPosition.latitude) : null
+    const initialLongitude = initialPosition?.longitude == null || initialPosition.longitude === ""
+        ? null
+        : Number.isFinite(Number(initialPosition.longitude)) ? Number(initialPosition.longitude) : null
 
     useEffect(() => {
         if (!open || !mapContainerRef.current) return undefined
