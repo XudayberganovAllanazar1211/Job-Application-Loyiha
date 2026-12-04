@@ -21,6 +21,15 @@ export default function JobCard({
     const status = String(job.status || "active").toLowerCase()
     const proposals = Number(job.proposal_count || 0)
     const hasImage = Boolean(job.image_url || job.images?.length)
+    const latitude = Number(job.location_latitude)
+    const longitude = Number(job.location_longitude)
+    const hasCoordinates =
+        job.location_latitude != null && job.location_longitude != null &&
+        Number.isFinite(latitude) && Number.isFinite(longitude) &&
+        latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180
+    const mapUrl = hasCoordinates
+        ? `https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=16/${latitude}/${longitude}`
+        : ""
     const interactive = !preview && typeof onSelect === "function"
 
     return (
@@ -77,6 +86,17 @@ export default function JobCard({
                 <p className="jc-desc">{job.description || "Tavsif kiritilmagan"}</p>
                 <div className="jc-meta">
                     {job.location && <span title="Manzil">📍 {job.location}</span>}
+                    {mapUrl && (
+                        <a
+                            className="jc-map-link"
+                            href={mapUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            onClick={(event) => event.stopPropagation()}
+                        >
+                            Xaritada ko‘rish ↗
+                        </a>
+                    )}
                     <span title={job.created_at || ""}>🕒 {preview ? "Hozirgina" : formatTimeAgo(job.created_at)}</span>
                     {!preview && status === "active" && <span>💬 {proposals ? `${proposals} ta taklif` : "Taklif yo‘q"}</span>}
                 </div>
