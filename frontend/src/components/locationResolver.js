@@ -25,3 +25,12 @@ export async function resolveLocationCoordinates(latitude, longitude, token = ""
     }
     return { ok: true, location }
 }
+
+
+export function getUsableLocationFallback(value) {
+    const label = String(value || "").trim()
+    if (/^(tanlangan joy|tanlangan nuqta|hudud(?: \(nomi aniqlanmadi\))?)$/i.test(label)) {
+        return ""
+    }
+    return label
+}
