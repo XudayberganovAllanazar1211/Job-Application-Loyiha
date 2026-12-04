@@ -24,6 +24,12 @@ test("unknown manually entered districts remain searchable as literal text", () 
     assert.ok(matchesLocationQuery("Qo‘shko‘pir tumani, Xorazm", "Qo‘shko‘pir"))
 })
 
+test("combined city and district filters require every part to match", () => {
+    assert.ok(matchesLocationQuery("Yashnobod tumani, Toshkent shahri", "Toshkent, Yashnobod"))
+    assert.ok(matchesLocationQuery("Urganch, Xorazm viloyati", "Urgench, Khorezm"))
+    assert.equal(matchesLocationQuery("Urganch, Xorazm viloyati", "Urgench, Andijon"), false)
+})
+
 test("static suggestion names are unique after normalization", () => {
     const names = LOCATIONS.map((location) => normalizeLocation(location.name))
     assert.equal(new Set(names).size, names.length)
