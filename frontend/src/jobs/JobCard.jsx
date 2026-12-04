@@ -12,6 +12,7 @@ export default function JobCard({
     isMine = false,
     canPropose = false,
     matchedSkills = null,
+    nearbyDistance = null,
     preview = false,
     onSelect,
     onToggleSave,
@@ -86,6 +87,11 @@ export default function JobCard({
                 <p className="jc-desc">{job.description || "Tavsif kiritilmagan"}</p>
                 <div className="jc-meta">
                     {job.location && <span title="Manzil">📍 {job.location}</span>}
+                    {Number.isFinite(nearbyDistance) && (
+                        <span title="Sizning joylashuvingizdan to‘g‘ri chiziq bo‘yicha masofa">
+                            ↗ {nearbyDistance < 1 ? `${Math.round(nearbyDistance * 1000)} m` : `${nearbyDistance.toFixed(1)} km`}
+                        </span>
+                    )}
                     {mapUrl && (
                         <a
                             className="jc-map-link"
