@@ -226,6 +226,7 @@ export const LOCAL_LOCATION_OPTIONS = LOCATIONS.map((item) => ({
     label: item.label,
     primary: item.primary,
     context: item.context,
+    region: item.region,
     kind: item.kind,
     aliases: item.aliases,
     coordinates: null
@@ -308,13 +309,26 @@ export function searchLocalLocations(query, selectedRegion = "", limit = 12) {
 export function locationTerms(value) {
     const query = normalizeLocation(value)
     if (!query) return []
-    const match = LOCATIONS.find((item) =>
-        normalizeLocation(item.name) === query ||
-        (item.aliases || []).some((alias) => normalizeLocation(alias) === query)
-    )
-    return match
-        ? [...new Set([match.name, match.primary, match.label, ...(match.aliases || []), match.region].filter(Boolean).map(normalizeLocation))]
-        : [query]
+
+    const match = LOCATIONS.find((item) => {
+        const aliases = [...(item.aliases || []), ...(REGION_ALIASES[item.region] || [])]
+        return normalizeLocation(item.name) === query ||
+            aliases.some((alias) => {
+                const normalizedAlias = normalizeLocation(alias)
+                return normalizedAlias === query || normalizedAlias.startsWith(query)
+            })
+    })
+
+    if (!match) return [query]
+    const canonicalRegion = match.region || (match.kind === "Viloyat" ? match.name : "")
+    return [...new Set([
+        match.name,
+        match.primary,
+        match.label,
+        ...(match.aliases || []),
+        canonicalRegion,
+        ...(REGION_ALIASES[canonicalRegion] || [])
+    ].filter(Boolean).map(normalizeLocation))]
 }
 
 export function matchesLocationQuery(location, query) {
