@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { api } from "../api"
-import { searchLocalLocations, normalizeLocation } from "./locationUtils"
+import { searchLocalLocations, normalizeLocation, parsePhotonLocationResults } from "./locationUtils"
 import MapLocationPicker from "./MapLocationPicker"
 
 const EMPTY_LOCATION_OPTIONS = []
+const PHOTON_API_URL = import.meta.env.VITE_PHOTON_API_URL || "https://photon.komoot.io/api/"
 
 export default function LocationInput({
     value,
@@ -52,20 +52,22 @@ export default function LocationInput({
             }
 
             setRemoteSearch({ query, results: [], status: "loading" })
-            const result = await api(`/location-search?q=${encodeURIComponent(query)}`, {
-                signal: controller.signal
-            })
-            if (controller.signal.aborted) return
-
-            if (result?.ok && Array.isArray(result.results)) {
-                const found = result.results.filter((item) => item && item.label)
+            try {
+                const searchUrl = new URL(PHOTON_API_URL)
+                searchUrl.search = new URLSearchParams({ q: query, countrycode: "UZ", limit: "20", lang: "uz" }).toString()
+                const response = await fetch(searchUrl, { signal: controller.signal, headers: { Accept: "application/json" } })
+                if (!response.ok) throw new Error("Photon HTTP " + response.status)
+                const payload = await response.json()
+                if (controller.signal.aborted) return
+                const found = parsePhotonLocationResults(payload)
                 if (found.length) searchCache.current.set(cacheKey, found)
                 if (searchCache.current.size > 100) {
                     const oldestKey = searchCache.current.keys().next().value
                     searchCache.current.delete(oldestKey)
                 }
                 setRemoteSearch({ query, results: found, status: found.length ? "ready" : "empty" })
-            } else {
+            } catch (error) {
+                if (controller.signal.aborted || error?.name === "AbortError") return
                 setRemoteSearch({ query, results: [], status: "error" })
             }
         }, cached !== undefined ? 0 : 220)
