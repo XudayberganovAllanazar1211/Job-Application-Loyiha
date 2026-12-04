@@ -312,7 +312,7 @@ def get_messages(job_id):
         return jsonify({
             "messages": serialize(page_rows),
             "changed": [],
-            "last_id": page_rows[-1]["id"] if page_rows else 0,
+            "last_id": page_rows[-1][0] if page_rows else 0,
             "cursor": snapshot_cursor,
             "has_more": has_more,
             "resync": bool(resync),
