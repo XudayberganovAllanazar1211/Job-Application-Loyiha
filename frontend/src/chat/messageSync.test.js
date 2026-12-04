@@ -137,3 +137,16 @@ test("resync replaces stale history after a database restore", () => {
     assert.equal(sync.lastId, 4)
     assert.equal(sync.cursor, 4)
 })
+
+test("older-page quote refresh never overwrites a newer loaded original", () => {
+    const reply = msg(5, { reply_to: quote(1, { message: "latest" }) })
+    let sync = applyPoll(emptySync(), {
+        messages: [msg(1, { message: "latest", change_seq: 10 }), reply],
+        last_id: 5, cursor: 10, has_more: true
+    })
+    sync = applyOlder(sync, {
+        messages: [msg(1, { message: "stale", change_seq: 4 }), msg(2), msg(3)],
+        has_more: false
+    })
+    assert.equal(sync.items.find((item) => item.id === 5).reply_to.message, "latest")
+})
