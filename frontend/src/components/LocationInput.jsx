@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { api } from "../api"
-import { LOCATIONS, locationTerms, normalizeLocation } from "./locationUtils"
+import { LOCATION_REGIONS, LOCATIONS, locationTerms, normalizeLocation } from "./locationUtils"
 import MapLocationPicker from "./MapLocationPicker"
 
 export default function LocationInput({
@@ -18,23 +18,29 @@ export default function LocationInput({
     const [open, setOpen] = useState(false)
     const [mapOpen, setMapOpen] = useState(false)
     const [activeIndex, setActiveIndex] = useState(0)
+    const [selectedRegion, setSelectedRegion] = useState("")
     const [remoteSearch, setRemoteSearch] = useState({ query: "", results: [], status: "idle" })
     const searchCache = useRef(new Map())
     const listId = id ? `${id}-suggestions` : "finjob-location-suggestions"
     const currentQuery = String(value || "").trim()
-    const remoteOptions = remoteSearch.query === currentQuery ? remoteSearch.results : []
-    const searchState = currentQuery.length < 3
+    const remoteQuery = [currentQuery, selectedRegion].filter(Boolean).filter((part, index, all) =>
+        all.findIndex((item) => normalizeLocation(item) === normalizeLocation(part)) === index
+    ).join(", ")
+    const remoteOptions = remoteSearch.query === remoteQuery ? remoteSearch.results : []
+    const searchState = remoteQuery.length < 3
         ? "idle"
-        : remoteSearch.query === currentQuery
+        : remoteSearch.query === remoteQuery
             ? remoteSearch.status
             : open ? "waiting" : "idle"
 
     useEffect(() => {
         if (!open) return undefined
-        const query = String(value || "").trim()
+        const query = [String(value || "").trim(), selectedRegion].filter(Boolean).filter((part, index, all) =>
+            all.findIndex((item) => normalizeLocation(item) === normalizeLocation(part)) === index
+        ).join(", ")
         if (query.length < 3) return undefined
 
-        const cacheKey = query.toLocaleLowerCase()
+        const cacheKey = normalizeLocation(query)
         const cached = searchCache.current.get(cacheKey)
         const controller = new AbortController()
         const timer = window.setTimeout(async () => {
@@ -66,7 +72,7 @@ export default function LocationInput({
             window.clearTimeout(timer)
             controller.abort()
         }
-    }, [value, open])
+    }, [value, open, selectedRegion])
 
     const options = useMemo(() => {
         const query = normalizeLocation(value)
@@ -147,6 +153,24 @@ export default function LocationInput({
 
     return (
         <div className="fj-location-field">
+            <label className="fj-location-region-field" htmlFor={id ? `${id}-region` : "finjob-location-region"}>
+                <span>Viloyat yoki hudud</span>
+                <select
+                    id={id ? `${id}-region` : "finjob-location-region"}
+                    className="input fj-location-region-select"
+                    value={selectedRegion}
+                    onChange={(event) => {
+                        const region = event.target.value
+                        setSelectedRegion(region)
+                        if (region && !String(value || "").trim()) onChange(region)
+                    }}
+                >
+                    <option value="">Barcha hududlar</option>
+                    {LOCATION_REGIONS.map((region) => (
+                        <option key={region.name} value={region.name}>{region.name}</option>
+                    ))}
+                </select>
+            </label>
             <div className="fj-location-input-wrap">
                 <input
                     id={id}
