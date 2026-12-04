@@ -172,7 +172,7 @@ def location_search():
                 "Accept": "application/json",
             },
         )
-        with urlopen(geocoder_request, timeout=3.5) as response:
+        with urlopen(geocoder_request, timeout=2.0) as response:
             data = json.loads(response.read().decode("utf-8"))
     except (HTTPError, URLError, TimeoutError, ValueError, OSError):
         return jsonify({
@@ -278,7 +278,7 @@ def location_reverse():
                 "Accept": "application/json",
             },
         )
-        with urlopen(geocoder_request, timeout=7) as response:
+        with urlopen(geocoder_request, timeout=2.5) as response:
             data = json.loads(response.read().decode("utf-8"))
     except (HTTPError, URLError, TimeoutError, ValueError, OSError):
         return jsonify({"msg": "Xaritadagi manzilni aniqlab bo‘lmadi"}), 502
@@ -333,7 +333,7 @@ def reverse_geocode():
                 "Accept": "application/json",
             },
         )
-        with urlopen(geocoder_request, timeout=6) as response:
+        with urlopen(geocoder_request, timeout=3.0) as response:
             data = json.loads(response.read().decode("utf-8"))
     except (HTTPError, URLError, TimeoutError, ValueError):
         return jsonify({"msg": "Joylashuv manzilini aniqlab bo'lmadi"}), 502
