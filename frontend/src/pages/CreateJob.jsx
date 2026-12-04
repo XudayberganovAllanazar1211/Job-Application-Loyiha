@@ -5,6 +5,7 @@ import { api } from "../api"
 import { maxDeadlineIso, toIsoDate, todayIso } from "../deadline"
 import JobCard from "../jobs/JobCard"
 import LocationInput from "../components/LocationInput"
+import { resolveLocationCoordinates } from "../components/locationResolver"
 import { formatDate, formatPrice, jobFormChecklist } from "../jobs/jobFormat"
 
 const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "")
@@ -388,12 +389,9 @@ export default function CreateJob() {
                 }
 
                 try {
-                    const result = await api(
-                        `/location-reverse?lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}`,
-                        { token }
-                    )
-                    if (!result?.ok || !result.location || ["Tanlangan joy", "Tanlangan nuqta"].includes(result.location)) {
-                        setLocationError(result?.msg || "Yaqin atrofdagi joy nomini aniqlab bo‘lmadi. Qayta urinib ko‘ring yoki manzilni qo‘lda kiriting.")
+                    const result = await resolveLocationCoordinates(latitude, longitude, token)
+                    if (!result.ok) {
+                        setLocationError(result.msg)
                         setLocationLoading(false)
                         return
                     }
@@ -465,12 +463,13 @@ export default function CreateJob() {
             ["", "Tanlangan joy", "Tanlangan nuqta"].includes(resolvedLocation)
         ) {
             try {
-                const locationResult = await api(
-                    `/location-reverse?lat=${encodeURIComponent(form.location_latitude)}&lon=${encodeURIComponent(form.location_longitude)}`,
-                    { token }
+                const locationResult = await resolveLocationCoordinates(
+                    form.location_latitude,
+                    form.location_longitude,
+                    token
                 )
-                if (!locationResult?.ok || !locationResult.location || locationResult.location === "Tanlangan joy") {
-                    const message = locationResult?.msg || "Yaqin atrofda nomlangan joy topilmadi. Xaritadan boshqa nuqtani tanlang yoki manzilni qo‘lda kiriting."
+                if (!locationResult.ok) {
+                    const message = locationResult.msg
                     setLocationError(message)
                     setNotice({ tone: "warn", text: message })
                     setLoading(false)
