@@ -221,8 +221,8 @@ def _validate_job_fields(d):
             seen_custom_services.add(key)
             custom_services.append(custom_service)
 
-    if not title or not location:
-        return None, (jsonify({"msg": "Sarlavha va manzil maydonlarini to‘ldiring"}), 400)
+    if not title:
+        return None, (jsonify({"msg": "Sarlavha maydonini to‘ldiring"}), 400)
 
     if len(title) > 160:
         return None, (jsonify({"msg": "Sarlavha 160 belgidan oshmasligi kerak"}), 400)
