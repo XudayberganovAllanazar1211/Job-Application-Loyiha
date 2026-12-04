@@ -2099,6 +2099,15 @@ class JobPlatformTestCase(unittest.TestCase):
             "location_longitude": 69.2401,
         }
 
+        # A job must still be publishable when its type of work does not need a location.
+        no_location_payload = dict(payload, title="Job without required location", location="")
+        no_location = self.client.post("/job", headers=headers, json=no_location_payload)
+        self.assertEqual(no_location.status_code, 200, no_location.get_json())
+        no_location_job_id = no_location.get_json()["id"]
+        no_location_detail = self.client.get(f"/jobs/{no_location_job_id}", headers=headers)
+        self.assertEqual(no_location_detail.status_code, 200)
+        self.assertEqual(no_location_detail.get_json()["location"], "")
+
         created = self.client.post("/job", headers=headers, json=payload)
         self.assertEqual(created.status_code, 200, created.get_json())
         job_id = created.get_json()["id"]
