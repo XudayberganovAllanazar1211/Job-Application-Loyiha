@@ -189,7 +189,7 @@ export default function LocationInput({
                                 {index === activeIndex && <span className="fj-location-option-enter" aria-hidden="true">Enter ↵</span>}
                             </button>
                         ))}
-                        {searchState === "loading" && <div className="fj-location-search-status" role="status">Ko‘cha, bino va mo‘ljallar ham qidirilmoqda…</div>}
+                        {["waiting", "loading"].includes(searchState) && <div className="fj-location-search-status" role="status">Ko‘cha, bino va mo‘ljallar ham qidirilmoqda…</div>}
                         {remoteOptions.length > 0 && <div className="fj-location-attribution">© OpenStreetMap contributors</div>}
                     </div>
                 )}
