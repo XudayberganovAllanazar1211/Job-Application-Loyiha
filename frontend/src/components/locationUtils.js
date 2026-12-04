@@ -1,3 +1,20 @@
+export const LOCATION_REGIONS = [
+    { name: "Toshkent shahri", aliases: ["Tashkent City", "Ташкент"] },
+    { name: "Toshkent viloyati", aliases: ["Tashkent Region", "Ташкентская область"] },
+    { name: "Andijon viloyati", aliases: ["Andijan Region", "Андижанская область"] },
+    { name: "Buxoro viloyati", aliases: ["Bukhara Region", "Бухарская область"] },
+    { name: "Farg‘ona viloyati", aliases: ["Fergana Region", "Ферганская область"] },
+    { name: "Jizzax viloyati", aliases: ["Jizzakh Region", "Джизакская область"] },
+    { name: "Xorazm viloyati", aliases: ["Khorezm Region", "Хорезмская область"] },
+    { name: "Namangan viloyati", aliases: ["Namangan Region", "Наманганская область"] },
+    { name: "Navoiy viloyati", aliases: ["Navoi Region", "Навоийская область"] },
+    { name: "Qoraqalpog‘iston Respublikasi", aliases: ["Karakalpakstan", "Каракалпакстан"] },
+    { name: "Qashqadaryo viloyati", aliases: ["Kashkadarya Region", "Кашкадарьинская область"] },
+    { name: "Samarqand viloyati", aliases: ["Samarkand Region", "Самаркандская область"] },
+    { name: "Sirdaryo viloyati", aliases: ["Syrdarya Region", "Сырдарьинская область"] },
+    { name: "Surxondaryo viloyati", aliases: ["Surkhandarya Region", "Сурхандарьинская область"] }
+]
+
 export const LOCATIONS = [
     { name: "Toshkent shahri", aliases: ["Tashkent", "Ташкент", "Toshkent City"] },
     { name: "Toshkent viloyati", aliases: ["Tashkent Region", "Ташкентская область"] },
