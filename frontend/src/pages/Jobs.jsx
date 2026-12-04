@@ -12,6 +12,7 @@ import { daysUntil } from "../deadline"
 import { useNow } from "../useNow"
 import LocationInput from "../components/LocationInput"
 import { matchesLocationQuery } from "../components/locationUtils"
+import { distanceKm } from "../jobs/location"
 
 
 const FILTER_STORAGE_KEY = "finjob-job-filters"
@@ -94,7 +95,11 @@ export default function Jobs() {
     const [deadlineFilter, setDeadlineFilter] = useState(DEADLINE_LABELS[savedFilters.deadlineFilter] ? savedFilters.deadlineFilter : "all")
     const [sortBy, setSortBy] = useState(SORT_OPTIONS.some((option) => option.value === savedFilters.sortBy) ? savedFilters.sortBy : "match")
     const [locationFilter, setLocationFilter] = useState(String(savedFilters.locationFilter ?? ""))
-    const [ownerFilter, setOwnerFilter] = useState(OWNER_LABELS[savedFilters.ownerFilter] ? savedFilters.ownerFilter : "all")
+    const [nearbyPosition, setNearbyPosition] = useState(null)
+    const [nearbyRadius, setNearbyRadius] = useState("10")
+    const [nearbyLoading, setNearbyLoading] = useState(false)
+    const [nearbyError, setNearbyError] = useState("")
+    const [ownerFilter, setOwnerFilter = useState(OWNER_LABELS[savedFilters.ownerFilter] ? savedFilters.ownerFilter : "all")
     const [proposalFilter, setProposalFilter] = useState(PROPOSAL_LABELS[savedFilters.proposalFilter] ? savedFilters.proposalFilter : "all")
     const [photosOnly, setPhotosOnly] = useState(savedFilters.photosOnly === true)
     const [profileSkills, setProfileSkills] = useState([])
@@ -226,6 +231,33 @@ export default function Jobs() {
     const now = useNow(60000)
     const userId = user?.id != null ? String(user.id) : ""
 
+    const enableNearbyFilter = () => {
+        if (!navigator.geolocation) {
+            setNearbyError("Brauzeringiz joylashuvni aniqlashni qo‘llab-quvvatlamaydi.")
+            return
+        }
+        setNearbyLoading(true)
+        setNearbyError("")
+        navigator.geolocation.getCurrentPosition(
+            (position) => {
+                setNearbyPosition({
+                    latitude: position.coords.latitude,
+                    longitude: position.coords.longitude
+                })
+                setNearbyLoading(false)
+            },
+            (error) => {
+                setNearbyLoading(false)
+                setNearbyError({
+                    1: "Joylashuvga ruxsat berilmadi. Brauzer sozlamalaridan ruxsat bering.",
+                    2: "Qurilma joylashuvni aniqlay olmadi.",
+                    3: "Joylashuvni aniqlash vaqti tugadi. Qayta urinib ko‘ring."
+                }[error.code] || "Joylashuvni aniqlashda xatolik yuz berdi.")
+            },
+            { enableHighAccuracy: false, timeout: 12000, maximumAge: 30000 }
+        )
+    }
+
     const availableLocations = useMemo(() => {
         const seen = new Map()
         jobs.forEach((job) => {
@@ -253,6 +285,8 @@ export default function Jobs() {
             const price = Number(job.price)
             const priceMatches = (min === null || (!Number.isNaN(price) && price >= min)) && (max === null || (!Number.isNaN(price) && price <= max))
             const locationMatches = !locationQuery || matchesLocationQuery(job.location, locationFilter)
+            const distance = nearbyPosition ? distanceKm(job, nearbyPosition) : null
+            const nearbyMatches = !nearbyPosition || (distance !== null && distance <= Number(nearbyRadius))
             const days = timeLimits[timeFilter]
             const created = new Date(String(job.created_at || "").replace(" ", "T")).getTime()
             const timeMatches = !days || (!Number.isNaN(created) && created <= now && now - created <= days * 24 * 60 * 60 * 1000)
@@ -280,9 +314,9 @@ export default function Jobs() {
                 (proposalFilter === "few" && proposals < 5)
             const photoMatches = !photosOnly || Number(job.image_count || 0) > 0
 
-            return textMatches && serviceMatches && priceMatches && timeMatches && locationMatches && savedMatches && deadlineMatches && ownerMatches && proposalMatches && photoMatches
+            return textMatches && serviceMatches && priceMatches && timeMatches && locationMatches && nearbyMatches && savedMatches && deadlineMatches && ownerMatches && proposalMatches && photoMatches
         })
-    }, [jobs, search, selectedServices, serviceMap, minPrice, maxPrice, timeFilter, locationFilter, savedOnly, favoriteJobIds, deadlineFilter, ownerFilter, proposalFilter, photosOnly, userId, now])
+    }, [jobs, search, selectedServices, serviceMap, minPrice, maxPrice, timeFilter, locationFilter, nearbyPosition, nearbyRadius, savedOnly, favoriteJobIds, deadlineFilter, ownerFilter, proposalFilter, photosOnly, userId, now])
 
     const recommendationData = useMemo(() => {
         const normalizedSkills = profileSkills.map((skill) => skill.toLowerCase().trim()).filter(Boolean)
@@ -355,7 +389,7 @@ export default function Jobs() {
     }, [selectedServices, savedOnly, minPrice, maxPrice, timeFilter, deadlineFilter, sortBy, locationFilter, ownerFilter, proposalFilter, photosOnly])
 
     // Changing any filter goes back to page 1 (adjusting state during render, as React recommends).
-    const filterKey = JSON.stringify([search, selectedServices, minPrice, maxPrice, timeFilter, locationFilter, savedOnly, pageSize, deadlineFilter, sortBy, ownerFilter, proposalFilter, photosOnly])
+    const filterKey = JSON.stringify([search, selectedServices, minPrice, maxPrice, timeFilter, locationFilter, nearbyPosition, nearbyRadius, savedOnly, pageSize, deadlineFilter, sortBy, ownerFilter, proposalFilter, photosOnly])
     const [pageFilterKey, setPageFilterKey] = useState(filterKey)
     if (pageFilterKey !== filterKey) {
         setPageFilterKey(filterKey)
@@ -883,6 +917,38 @@ export default function Jobs() {
                                                 onChange={setLocationFilter}
                                             />
                                         </label>
+                                        <div className="fj-nearby-filter" style={{ gridColumn: "1 / -1" }}>
+                                            <div className="fj-nearby-filter-head">
+                                                <div>
+                                                    <strong>Yaqin atrofdagi ishlar</strong>
+                                                    <small>Joylashuvga ruxsat berib, masofaga qarab saralang</small>
+                                                </div>
+                                                {nearbyPosition ? (
+                                                    <button type="button" className="fj-nearby-clear" onClick={() => {
+                                                        setNearbyPosition(null)
+                                                        setNearbyError("")
+                                                    }}>O‘chirish</button>
+                                                ) : (
+                                                    <button type="button" className="fj-nearby-enable" onClick={enableNearbyFilter} disabled={nearbyLoading}>
+                                                        {nearbyLoading ? "Aniqlanmoqda…" : "Joylashuvimdan foydalanish"}
+                                                    </button>
+                                                )}
+                                            </div>
+                                            {nearbyPosition && (
+                                                <label className="fj-nearby-radius">
+                                                    <span>Masofa</span>
+                                                    <select className="input" value={nearbyRadius} onChange={(event) => setNearbyRadius(event.target.value)}>
+                                                        <option value="5">5 km ichida</option>
+                                                        <option value="10">10 km ichida</option>
+                                                        <option value="25">25 km ichida</option>
+                                                        <option value="50">50 km ichida</option>
+                                                        <option value="100">100 km ichida</option>
+                                                    </select>
+                                                </label>
+                                            )}
+                                            <small className="fj-nearby-note">Masofa faqat xarita yoki GPS koordinatalari saqlangan e’lonlarda hisoblanadi. Joylashuvingiz serverga yuborilmaydi.</small>
+                                            {nearbyError && <small className="fj-nearby-error" role="alert">{nearbyError}</small>}
+                                        </div>
                                         <label>
                                             <span>E’lon egasi</span>
                                             <select className="input" value={ownerFilter} onChange={(e) => setOwnerFilter(e.target.value)}>
