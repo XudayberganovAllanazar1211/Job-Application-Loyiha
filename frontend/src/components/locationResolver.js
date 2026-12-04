@@ -1,6 +1,6 @@
 const UNRESOLVED_LABELS = new Set(["", "tanlangan joy", "tanlangan nuqta"])
 
-export async function resolveLocationCoordinates(latitude, longitude, token = "", request) {
+export async function resolveLocationCoordinates(latitude, longitude, token = "", request, signal) {
     const lat = Number(latitude)
     const lon = Number(longitude)
     if (
@@ -14,7 +14,7 @@ export async function resolveLocationCoordinates(latitude, longitude, token = ""
 
     const result = await request(
         `/location-reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`,
-        { token }
+        { token, ...(signal ? { signal } : {}) }
     )
     const location = String(result?.location || "").trim()
     if (!result?.ok || UNRESOLVED_LABELS.has(location.toLocaleLowerCase())) {
