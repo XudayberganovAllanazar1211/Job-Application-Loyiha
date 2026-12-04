@@ -168,7 +168,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
 
         let resolvedLocation = ""
         const controller = new AbortController()
-        const timeout = window.setTimeout(() => controller.abort(), 5000)
+        const timeout = window.setTimeout(() => controller.abort(), 9000)
         try {
             const result = await resolveLocationCoordinates(
                 position.latitude,

@@ -2274,6 +2274,63 @@ class JobPlatformTestCase(unittest.TestCase):
         self.assertEqual(district_result.status_code, 200, district_result.get_json())
         self.assertEqual(district_result.get_json()["location"], "Yunusobod, Toshkent")
 
+        # Named buildings are valid nearby places, not just shops and landmarks.
+        building_feature = {
+            "type": "Feature",
+            "properties": {
+                "name": "Central Business Center",
+                "osm_key": "building",
+                "type": "house",
+                "city": "Toshkent",
+            },
+            "geometry": {"type": "Point", "coordinates": [69.206, 41.281]},
+        }
+        building_response = mock.MagicMock()
+        building_response.__enter__.return_value.read.return_value = json.dumps({
+            "features": [building_feature]
+        }).encode("utf-8")
+        with mock.patch("routes_jobs.urlopen", return_value=building_response) as building_geocoder:
+            building_result = self.client.get(
+                "/location-reverse?lat=41.281&lon=69.206",
+                headers=headers,
+            )
+        self.assertEqual(building_result.status_code, 200, building_result.get_json())
+        self.assertIn("Central Business Center", building_result.get_json()["location"])
+        self.assertIn("osm_tag=building", building_geocoder.call_args.args[0].full_url)
+
+        # If Photon is unavailable, fall back to Nominatim for building/address
+        # details and administrative context rather than returning a placeholder.
+        nominatim_data = {
+            "name": "Business Tower",
+            "display_name": "Business Tower, 12, Amir Temur ko‘chasi, Yunusobod, Toshkent, Uzbekistan",
+            "address": {
+                "building": "Business Tower",
+                "house_number": "12",
+                "road": "Amir Temur ko‘chasi",
+                "suburb": "Yunusobod",
+                "city": "Toshkent",
+                "country": "Uzbekistan",
+            },
+        }
+        nominatim_response = mock.MagicMock()
+        nominatim_response.__enter__.return_value.read.return_value = json.dumps(
+            nominatim_data
+        ).encode("utf-8")
+        with mock.patch(
+            "routes_jobs.urlopen",
+            side_effect=[OSError("Photon unavailable"), nominatim_response],
+        ) as fallback_geocoder:
+            fallback_result = self.client.get(
+                "/location-reverse?lat=41.282&lon=69.207",
+                headers=headers,
+            )
+        self.assertEqual(fallback_result.status_code, 200, fallback_result.get_json())
+        self.assertIn("Business Tower", fallback_result.get_json()["location"])
+        self.assertIn("Amir Temur ko‘chasi", fallback_result.get_json()["location"])
+        self.assertIn("Yunusobod", fallback_result.get_json()["location"])
+        self.assertIn("Toshkent", fallback_result.get_json()["location"])
+        self.assertIn("nominatim.openstreetmap.org/reverse", fallback_geocoder.call_args.args[0].full_url)
+
         # Empty provider responses expire quickly, and requests never wait for the old 7s timeout.
         empty_query = "FinJob-location-empty-cache-regression"
         empty_response = mock.MagicMock()
