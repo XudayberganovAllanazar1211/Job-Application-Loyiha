@@ -84,8 +84,10 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
                     setAddress(result.location)
                     setAddressError("")
                 } else {
-                    setAddress("")
-                    setAddressError(result?.msg || "Yaqin atrofdagi taniqli joy aniqlanmadi. Pinni yaqinroq joy nomi bor manzilga ko‘chiring.")
+                    // Never block a map selection because the geocoder has no
+                    // nearby POI or is temporarily unavailable.
+                    setAddress("Tanlangan joy")
+                    setAddressError("Aniq joy nomi topilmadi. Koordinatalar ichki masofa hisoblari uchun saqlanadi.")
                 }
                 setAddressLoading(false)
             }, 300)
@@ -274,7 +276,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
                     </div>
                     <div className="fj-map-footer-actions">
                         <button type="button" className="fj-map-cancel" onClick={onClose}>Bekor qilish</button>
-                        <button type="button" className="fj-map-confirm" onClick={confirmSelection} disabled={!position || addressLoading || !address}>
+                        <button type="button" className="fj-map-confirm" onClick={confirmSelection} disabled={!position || addressLoading}>
                             Shu joyni tanlash <span aria-hidden="true">→</span>
                         </button>
                     </div>
