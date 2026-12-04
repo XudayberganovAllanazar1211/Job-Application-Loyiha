@@ -13,7 +13,6 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
     const [searchResult, setSearchResult] = useState({ query: "", results: [], status: "idle" })
     const [position, setPosition] = useState(null)
     const [address, setAddress] = useState("")
-    const [addressLoading, setAddressLoading] = useState(true)
     const [addressError, setAddressError] = useState("")
     const [locating, setLocating] = useState(false)
 
@@ -62,7 +61,6 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
             // Do not reverse-geocode while the user is still moving the map.
             // The nearest readable place is resolved only when the form submits.
             setAddress("Tanlangan nuqta")
-            setAddressLoading(false)
             setAddressError("")
         }
 
@@ -79,8 +77,6 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
         })
 
         return () => {
-            disposed = true
-            reverseRequest += 1
             map.off("moveend", updateAddress)
             map.off("click", handleMapClick)
             map.remove()
