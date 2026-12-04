@@ -10,6 +10,8 @@ import EditedChip from "../components/EditedChip"
 import DeadlineChip from "../components/DeadlineChip"
 import { daysUntil } from "../deadline"
 import { useNow } from "../useNow"
+import LocationInput from "../components/LocationInput"
+import { matchesLocationQuery } from "../components/locationUtils"
 
 
 const FILTER_STORAGE_KEY = "finjob-job-filters"
@@ -250,7 +252,7 @@ export default function Jobs() {
 
             const price = Number(job.price)
             const priceMatches = (min === null || (!Number.isNaN(price) && price >= min)) && (max === null || (!Number.isNaN(price) && price <= max))
-            const locationMatches = !locationQuery || String(job.location || "").toLowerCase().includes(locationQuery)
+            const locationMatches = !locationQuery || matchesLocationQuery(job.location, locationFilter)
             const days = timeLimits[timeFilter]
             const created = new Date(String(job.created_at || "").replace(" ", "T")).getTime()
             const timeMatches = !days || (!Number.isNaN(created) && created <= now && now - created <= days * 24 * 60 * 60 * 1000)
@@ -873,10 +875,13 @@ export default function Jobs() {
                                         <label><span>Maksimal narx</span><input className="input" type="number" min="0" placeholder="Cheklovsiz" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} /></label>
                                         <label style={{ gridColumn: "1 / -1" }}>
                                             <span>Joylashuv</span>
-                                            <input className="input" list="jobs-location-options" placeholder="Masalan: Toshkent" value={locationFilter} onChange={(e) => setLocationFilter(e.target.value)} />
-                                            <datalist id="jobs-location-options">
-                                                {availableLocations.map((location) => <option key={location} value={location} />)}
-                                            </datalist>
+                                            <LocationInput
+                                                className="input"
+                                                placeholder="Shahar, tuman yoki viloyat"
+                                                value={locationFilter}
+                                                suggestions={availableLocations}
+                                                onChange={setLocationFilter}
+                                            />
                                         </label>
                                         <label>
                                             <span>E’lon egasi</span>
