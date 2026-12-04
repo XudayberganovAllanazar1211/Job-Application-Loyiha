@@ -70,6 +70,8 @@ function MessageText({ text, highlight }) {
 
 export default function Chat() {
     const { jobId } = useParams()
+    const activeJobIdRef = useRef(jobId)
+    activeJobIdRef.current = jobId
     const location = useLocation()
     const navigate = useNavigate()
     const token = localStorage.getItem("token") || ""
@@ -152,6 +154,7 @@ export default function Chat() {
         if (document.hidden) return false
         const before = syncRef.current
         const result = await api(`/messages/${jobId}?${pollQuery(before)}`, { token })
+        if (activeJobIdRef.current !== jobId) return false
         if (result?.ok === false && Number(result.status) === 403) {
             navigate("/conversations", {
                 replace: true,
@@ -178,7 +181,7 @@ export default function Chat() {
         const previousHeight = element?.scrollHeight || 0
         try {
             const result = await api(`/messages/${jobId}?${olderQuery(before, size)}`, { token })
-            if (!Array.isArray(result?.messages)) return
+            if (activeJobIdRef.current !== jobId || !Array.isArray(result?.messages)) return
             const next = applyOlder(syncRef.current, result)
             syncRef.current = next
             setMessageState({ jobId, ...next })
@@ -202,6 +205,7 @@ export default function Chat() {
                 const element = listRef.current
                 const previousHeight = element?.scrollHeight || 0
                 const result = await api(`/messages/${jobId}?${olderQuery(before, size)}`, { token })
+                if (activeJobIdRef.current !== jobId) break
                 if (!Array.isArray(result?.messages) || !result.messages.length) {
                     if (result && Array.isArray(result.messages)) {
                         const next = applyOlder(before, result)
@@ -527,7 +531,7 @@ export default function Chat() {
             setEditing(null)
             setText("")
             requestAnimationFrame(resizeTextarea)
-            await loadMessages()
+            await refreshMessages()
             refreshConversations()
             return
         }
