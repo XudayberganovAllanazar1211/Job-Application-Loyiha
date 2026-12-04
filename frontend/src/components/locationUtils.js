@@ -144,7 +144,16 @@ const CITY_ALIASES = {
 }
 
 const DISTRICT_ALIASES = {
+    "Yunusobod": ["Yunusabad", "Юнусабад"],
+    "Chilonzor": ["Chilanzar", "Чиланзар"],
+    "Olmazor": ["Almazar", "Алмазар"],
+    "Mirzo Ulug‘bek": ["Mirzo Ulugbek", "Мирзо Улугбек"],
     "Shayxontohur": ["Shayxontoxur", "Шайхантахур"],
+    "Yakkasaroy": ["Yakkasaray", "Яккасарай"],
+    "Uchtepa": ["Учтепа"],
+    "Bektemir": ["Бектемир"],
+    "Yashnobod": ["Яшнабад"],
+    "Yangihayot": ["Янгиҳаёт"],
     "Shahrixon": ["Shaxrixon", "Шахрихан"],
     "G‘allaorol": ["Gallaorol", "Галлаорол"],
     "G‘ijduvon": ["Gijduvan", "Гиждуван"],
