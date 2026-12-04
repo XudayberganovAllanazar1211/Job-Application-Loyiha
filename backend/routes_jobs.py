@@ -142,7 +142,7 @@ def _photon_location_option(feature):
 _LOCATION_POI_OSM_KEYS = frozenset({
     "amenity", "tourism", "historic", "leisure", "shop", "healthcare",
     "office", "craft", "sport", "club", "public_transport", "railway",
-    "aeroway", "natural", "man_made",
+    "aeroway", "natural", "man_made", "building",
 })
 _LOCATION_ADMIN_LAYERS = frozenset({"locality", "district", "city", "county", "state"})
 
@@ -336,6 +336,49 @@ def _parse_location_coordinates(payload, fallback=(None, None)):
     return latitude, longitude, None
 
 
+def _nominatim_location_label(data):
+    """Build a useful place label, preferring a named building and then its address."""
+    if not isinstance(data, dict):
+        return ""
+
+    address = data.get("address") or {}
+    if not isinstance(address, dict):
+        address = {}
+
+    parts = []
+    building_name = (
+        data.get("name")
+        or address.get("building")
+        or address.get("amenity")
+        or address.get("shop")
+        or address.get("tourism")
+    )
+    if building_name:
+        parts.append(str(building_name).strip())
+
+    house_number = str(address.get("house_number") or "").strip()
+    road = str(address.get("road") or address.get("pedestrian") or address.get("residential") or "").strip()
+    street_address = " ".join(part for part in (house_number, road) if part)
+    if street_address:
+        parts.append(street_address)
+
+    # Keep neighbourhood and district context before the city and region.
+    for key in (
+        "neighbourhood", "suburb", "city_district", "district", "county",
+        "city", "town", "village", "municipality", "state_district", "state",
+    ):
+        value = str(address.get(key) or "").strip()
+        if value and value.casefold() not in {part.casefold() for part in parts}:
+            parts.append(value)
+
+    if parts:
+        return ", ".join(parts)
+
+    # Some Nominatim results have no structured address but do provide a useful
+    # display label. Never return coordinates or an invented place name.
+    return str(data.get("display_name") or "").strip()
+
+
 _LOCATION_REVERSE_CACHE = OrderedDict()
 _LOCATION_REVERSE_CACHE_TTL = 900
 _LOCATION_REVERSE_CACHE_MAX = 512
@@ -381,6 +424,7 @@ def location_reverse():
     poi_params.extend(("osm_tag", key) for key in sorted(_LOCATION_POI_OSM_KEYS))
     reverse_url = base_url.rsplit("/", 1)[0] + "/reverse?" + urlencode(poi_params)
 
+    photon_failed = False
     try:
         geocoder_request = URLRequest(
             reverse_url,
@@ -392,18 +436,18 @@ def location_reverse():
         with urlopen(geocoder_request, timeout=2.5) as response:
             data = json.loads(response.read().decode("utf-8"))
     except (HTTPError, URLError, TimeoutError, ValueError, OSError):
-        return jsonify({"msg": "Xaritadagi manzilni aniqlab bo‘lmadi"}), 502
+        data = {}
+        photon_failed = True
 
     features = data.get("features") if isinstance(data, dict) else []
-    # First prefer the nearest named POI in the immediate area.
+    # Prefer a nearby named POI or building; otherwise use the city/district.
     option = _photon_nearest_named_place(features, latitude, longitude)
-
-    # If there is no POI, resolve a city, then a district/local area. A wider
-    # reverse lookup is used because city/district centroids may be farther away.
     if not option:
         option = _photon_city_or_district(features)
 
-    if not option:
+    # A wider Photon lookup helps when administrative features are outside the
+    # immediate POI radius. Skip it if Photon itself is unavailable.
+    if not option and not photon_failed:
         wider_url = base_url.rsplit("/", 1)[0] + "/reverse?" + urlencode({
             "lat": latitude,
             "lon": longitude,
@@ -430,8 +474,39 @@ def location_reverse():
         except (HTTPError, URLError, TimeoutError, ValueError, OSError):
             option = None
 
+    # Photon has incomplete coverage in some Uzbek districts and rural areas.
+    # Nominatim is an independent OSM-backed fallback and can return buildings,
+    # house numbers, streets, neighbourhoods, districts and cities.
     if not option:
-        return jsonify({"msg": "Shahar yoki tuman nomini aniqlab bo‘lmadi"}), 404
+        nominatim_query = urlencode({
+            "format": "jsonv2",
+            "lat": latitude,
+            "lon": longitude,
+            "zoom": 18,
+            "addressdetails": 1,
+            "accept-language": "uz,ru,en",
+        })
+        nominatim_url = f"https://nominatim.openstreetmap.org/reverse?{nominatim_query}"
+        try:
+            nominatim_request = URLRequest(
+                nominatim_url,
+                headers={
+                    "User-Agent": "FinJob/1.0 (+https://github.com/XudayberganovAllanazar1211/Job-Application-Loyiha)",
+                    "Accept": "application/json",
+                },
+            )
+            with urlopen(nominatim_request, timeout=2.5) as response:
+                nominatim_data = json.loads(response.read().decode("utf-8"))
+            nominatim_label = _nominatim_location_label(nominatim_data)
+            if nominatim_label:
+                option = {"label": nominatim_label}
+        except (HTTPError, URLError, TimeoutError, ValueError, OSError):
+            option = None
+
+    if not option:
+        return jsonify({
+            "msg": "Bu nuqta uchun bino, ko‘cha, tuman yoki shahar nomi topilmadi. Qidiruvdan joy nomini tanlang yoki manzilni qo‘lda kiriting."
+        }), 404
 
     result = {
         "msg": "ok",
