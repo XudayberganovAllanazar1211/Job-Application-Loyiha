@@ -194,66 +194,156 @@ def change_message(message_id):
 @app.route("/messages/<int:job_id>")
 @auth
 def get_messages(job_id):
-    block_response=enforce_block("chat")
-    if block_response: return block_response
+    block_response = enforce_block("chat")
+    if block_response:
+        return block_response
 
-    
     job = _chat_participant(job_id, request.uid)
     if not job:
         return jsonify({"msg": "Bu chatga kirish huquqingiz yo'q"}), 403
 
-    db.q(
-        "UPDATE messages SET read_at=? WHERE job_id=? AND receiver_id=? AND read_at IS NULL",
-        (datetime.datetime.now(datetime.timezone.utc).isoformat(), job_id, request.uid),
-    ).close()
+    incremental = any(
+        key in request.args
+        for key in ("after_id", "since", "limit", "before_id", "anchor", "mark_read")
+    )
+    mark_read = request.args.get("mark_read", "1") != "0"
+    if mark_read:
+        db.q(
+            "UPDATE messages SET read_at=? WHERE job_id=? AND receiver_id=? AND read_at IS NULL",
+            (datetime.datetime.now(datetime.timezone.utc).isoformat(), job_id, request.uid),
+        ).close()
 
-    # The newest 500 messages, oldest first.
-    items = db.q(
-        """SELECT * FROM (
-               SELECT m.id,m.sender_id,m.receiver_id,m.job_id,m.message,m.sent_at,m.read_at,
-                      m.attachment_url,m.attachment_name,m.attachment_type,
-                      CASE WHEN m.sender_id=u.id THEN TRIM(COALESCE(u.first_name,'') || ' ' || COALESCE(u.last_name,'')) ELSE '' END AS sender_name,
-                      COALESCE(u.avatar_url,'') AS sender_avatar_url,
-                      m.edited_at, m.deleted_at,
-                      p.id, p.sender_id, p.message, p.attachment_name, p.attachment_type, p.deleted_at
-               FROM messages m
-               LEFT JOIN users u ON u.id=m.sender_id
-               LEFT JOIN messages p ON p.id=m.reply_to_id AND p.job_id=m.job_id
-               WHERE m.job_id=? ORDER BY m.id DESC LIMIT 500
-           ) ORDER BY 1 ASC""",
+    def serialize(rows):
+        result = []
+        for x in rows:
+            deleted = bool(x[13])
+            reply = None
+            if x[14] and not deleted:
+                reply_deleted = bool(x[19])
+                reply = {
+                    "id": x[14],
+                    "sender_id": x[15],
+                    "message": "" if reply_deleted else (x[16] or "")[:200],
+                    "attachment_name": "" if reply_deleted else (x[17] or ""),
+                    "attachment_type": "" if reply_deleted else (x[18] or ""),
+                    "deleted": reply_deleted,
+                }
+            result.append({
+                "id": x[0], "sender_id": x[1], "receiver_id": x[2], "job_id": x[3],
+                "message": "" if deleted else (x[4] or ""),
+                "sent_at": x[5] or "", "read_at": x[6],
+                "attachment_url": "" if deleted else (x[7] or ""),
+                "attachment_name": "" if deleted else (x[8] or ""),
+                "attachment_type": "" if deleted else (x[9] or ""),
+                "sender_name": x[10] or "", "sender_avatar_url": x[11] or "",
+                "edited_at": x[12] or "", "deleted": deleted,
+                "reply_to": reply,
+                "change_seq": int(x[20] or 0),
+            })
+        return result
+
+    select_sql = """SELECT m.id,m.sender_id,m.receiver_id,m.job_id,m.message,m.sent_at,m.read_at,
+                           m.attachment_url,m.attachment_name,m.attachment_type,
+                           CASE WHEN m.sender_id=u.id THEN TRIM(COALESCE(u.first_name,'') || ' ' || COALESCE(u.last_name,'')) ELSE '' END AS sender_name,
+                           COALESCE(u.avatar_url,'') AS sender_avatar_url,
+                           m.edited_at, m.deleted_at,
+                           p.id, p.sender_id, p.message, p.attachment_name, p.attachment_type, p.deleted_at,
+                           COALESCE(m.change_seq,0)
+                    FROM messages m
+                    LEFT JOIN users u ON u.id=m.sender_id
+                    LEFT JOIN messages p ON p.id=m.reply_to_id AND p.job_id=m.job_id
+                    WHERE m.job_id=?"""
+
+    if not incremental:
+        rows = db.q(
+            select_sql + " ORDER BY m.id DESC LIMIT 500",
+            (job_id,),
+        ).fetchall()
+        return jsonify(serialize(list(reversed(rows))))
+
+    try:
+        limit = max(1, min(200, int(request.args.get("limit", "100"))))
+        if "before_id" in request.args:
+            before_id = int(request.args.get("before_id", "0"))
+            if before_id <= 0:
+                raise ValueError
+            rows = db.q(
+                select_sql + " AND m.id<? ORDER BY m.id DESC LIMIT ?",
+                (job_id, before_id, limit + 1),
+            ).fetchall()
+            has_more = len(rows) > limit
+            page = serialize(list(reversed(rows[:limit])))
+            return jsonify({"messages": page, "has_more": has_more})
+
+        after_id = int(request.args.get("after_id", "0"))
+        since = int(request.args.get("since", "0"))
+        if after_id < 0 or since < 0:
+            raise ValueError
+    except (TypeError, ValueError):
+        return jsonify({"msg": "Sahifalash parametrlari noto'g'ri"}), 400
+
+    # Capture the cursor before reading rows. A concurrent write after this point will
+    # have a larger sequence and will safely be delivered by the next poll.
+    cursor_row = db.q(
+        "SELECT seq FROM chat_change_counters WHERE job_id=?",
         (job_id,),
-    ).fetchall()
+    ).fetchone()
+    snapshot_cursor = int(cursor_row[0]) if cursor_row else 0
 
-    def reply_preview(x):
-        if not x[14]:
-            return None
-        deleted = bool(x[19])
-        return {
-            "id": x[14],
-            "sender_id": x[15],
-            "message": "" if deleted else (x[16] or "")[:200],
-            "attachment_name": "" if deleted else (x[17] or ""),
-            "attachment_type": "" if deleted else (x[18] or ""),
-            "deleted": deleted,
-        }
+    anchor = request.args.get("anchor", "")
+    resync = False
+    if after_id and anchor:
+        anchor_row = db.q(
+            "SELECT sent_at FROM messages WHERE id=? AND job_id=?",
+            (after_id, job_id),
+        ).fetchone()
+        resync = not anchor_row or (anchor_row[0] or "") != anchor
 
-    result = []
-    for x in items:
-        deleted = bool(x[13])
-        result.append({
-            "id": x[0], "sender_id": x[1], "receiver_id": x[2], "job_id": x[3],
-            # Deleted messages are returned as placeholders without their content.
-            "message": "" if deleted else (x[4] or ""),
-            "sent_at": x[5] or "", "read_at": x[6],
-            "attachment_url": "" if deleted else (x[7] or ""),
-            "attachment_name": "" if deleted else (x[8] or ""),
-            "attachment_type": "" if deleted else (x[9] or ""),
-            "sender_name": x[10] or "", "sender_avatar_url": x[11] or "",
-            "edited_at": x[12] or "",
-            "deleted": deleted,
-            "reply_to": None if deleted else reply_preview(x),
+    if resync or not request.args.get("after_id"):
+        rows = db.q(
+            select_sql + " ORDER BY m.id DESC LIMIT ?",
+            (job_id, limit),
+        ).fetchall()
+        page_rows = list(reversed(rows))
+        has_more = bool(db.q(
+            "SELECT 1 FROM messages WHERE job_id=? ORDER BY id DESC LIMIT 1 OFFSET ?",
+            (job_id, limit),
+        ).fetchone())
+        return jsonify({
+            "messages": serialize(page_rows),
+            "changed": [],
+            "last_id": page_rows[-1]["id"] if page_rows else 0,
+            "cursor": snapshot_cursor,
+            "has_more": has_more,
+            "resync": bool(resync),
         })
-    return jsonify(result)
+
+    new_rows = db.q(
+        select_sql + " AND m.id>? ORDER BY m.id ASC LIMIT ?",
+        (job_id, after_id, limit),
+    ).fetchall()
+    new_messages = serialize(new_rows)
+
+    changed_rows = db.q(
+        select_sql + " AND m.change_seq>? AND m.id<=? ORDER BY m.change_seq ASC LIMIT 501",
+        (job_id, since, after_id),
+    ).fetchall()
+    changed_messages = serialize(changed_rows)
+    # If the change batch is capped, advance only to its final item so no edits are skipped.
+    next_cursor = (
+        max(since, int(changed_rows[-1][20] or 0))
+        if len(changed_rows) > 500
+        else max(since, snapshot_cursor)
+    )
+    last_id = max([after_id, *(message["id"] for message in new_messages)])
+    return jsonify({
+        "messages": new_messages,
+        "changed": changed_messages[:500],
+        "last_id": last_id,
+        "cursor": next_cursor,
+        "has_more": False,
+        "resync": False,
+    })
 
 
 @app.route("/admin/report/<int:report_id>/attachment")
