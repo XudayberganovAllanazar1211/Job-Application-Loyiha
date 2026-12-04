@@ -237,7 +237,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
                         <span className="fj-map-address-icon" aria-hidden="true">⌖</span>
                         <div>
                             <strong>{address || "Nuqta tanlanmagan"}</strong>
-                            <small>Yaqin joy e’lon yuborilganda aniqlanadi.</small>
+                            <small>{addressError || "Yaqin joy e’lon yuborilganda aniqlanadi."}</small>
                         </div>
                     </div>
                     <div className="fj-map-footer-actions">
