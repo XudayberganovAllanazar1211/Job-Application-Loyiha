@@ -135,6 +135,79 @@ def _photon_location_option(feature):
     }
 
 
+
+# Prefer a named, recognizable point of interest over a road or raw house
+# address. Photon returns reverse results by proximity; we calculate distance
+# as well so the closest candidate in each class wins deterministically.
+_LOCATION_POI_OSM_KEYS = frozenset({
+    "amenity", "tourism", "historic", "leisure", "shop", "healthcare",
+    "office", "craft", "sport", "club", "public_transport", "railway",
+    "aeroway", "natural", "man_made",
+})
+_LOCATION_ADMIN_LAYERS = frozenset({"locality", "district", "city", "county", "state"})
+
+
+def _photon_feature_distance_km(feature, latitude, longitude):
+    geometry = feature.get("geometry") or {}
+    coordinates = geometry.get("coordinates") if isinstance(geometry, dict) else None
+    if not isinstance(coordinates, (list, tuple)) or len(coordinates) < 2:
+        return float("inf")
+    try:
+        point_lon, point_lat = float(coordinates[0]), float(coordinates[1])
+    except (TypeError, ValueError):
+        return float("inf")
+    if not (
+        math.isfinite(point_lat) and math.isfinite(point_lon)
+        and -90 <= point_lat <= 90 and -180 <= point_lon <= 180
+    ):
+        return float("inf")
+
+    earth_radius_km = 6371.0088
+    lat1, lat2 = math.radians(latitude), math.radians(point_lat)
+    delta_lat = lat2 - lat1
+    delta_lon = math.radians(point_lon - longitude)
+    haversine = (
+        math.sin(delta_lat / 2) ** 2
+        + math.cos(lat1) * math.cos(lat2) * math.sin(delta_lon / 2) ** 2
+    )
+    return 2 * earth_radius_km * math.asin(math.sqrt(min(1.0, haversine)))
+
+
+def _photon_nearest_named_place(features, latitude, longitude):
+    candidates = []
+    for index, feature in enumerate(features or []):
+        if not isinstance(feature, dict):
+            continue
+        properties = feature.get("properties") or {}
+        if not isinstance(properties, dict):
+            properties = {}
+        option = _photon_location_option(feature)
+        if not option:
+            continue
+
+        name = str(properties.get("name") or "").strip()
+        layer = str(properties.get("type") or "").lower()
+        osm_key = str(properties.get("osm_key") or "").lower()
+
+        # A named POI (for example a park, market, school, mosque or mall)
+        # is the desired result. If none exists nearby, use a named local area.
+        if name and osm_key in _LOCATION_POI_OSM_KEYS:
+            priority = 0
+        elif name and layer in _LOCATION_ADMIN_LAYERS:
+            priority = 1
+        elif name and layer not in {"house", "street"} and osm_key != "highway":
+            priority = 2
+        else:
+            priority = 3
+
+        distance = _photon_feature_distance_km(feature, latitude, longitude)
+        candidates.append((priority, distance, index, option))
+
+    if not candidates:
+        return None
+    return min(candidates, key=lambda candidate: candidate[:3])[3]
+
+
 @app.route("/location-search")
 def location_search():
     query = str(request.args.get("q") or "").strip()
@@ -267,7 +340,10 @@ def location_reverse():
         "lat": latitude,
         "lon": longitude,
         "lang": "uz",
-        "radius": 0.3,
+        # Look around the pin for named points of interest, then fall back to
+        # the nearest named neighbourhood/district/city when there is no POI.
+        "radius": 1,
+        "limit": 20,
     })
 
     try:
@@ -284,9 +360,9 @@ def location_reverse():
         return jsonify({"msg": "Xaritadagi manzilni aniqlab bo‘lmadi"}), 502
 
     features = data.get("features") if isinstance(data, dict) else []
-    option = _photon_location_option(features[0]) if features else None
+    option = _photon_nearest_named_place(features, latitude, longitude)
     if not option:
-        return jsonify({"msg": "Bu nuqta uchun aniq manzil topilmadi"}), 404
+        return jsonify({"msg": "Yaqin atrofda nomlangan joy topilmadi"}), 404
 
     result = {
         "msg": "ok",
