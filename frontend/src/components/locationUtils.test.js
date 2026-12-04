@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { LOCATION_REGIONS, LOCATIONS, locationTerms, matchesLocationQuery, normalizeLocation } from "./locationUtils.js"
+import { LOCATION_REGIONS, LOCATIONS, locationTerms, matchesLocationQuery, normalizeLocation, searchLocalLocations } from "./locationUtils.js"
 
 test("Uzbekistan location dataset includes fourteen top-level regions", () => {
     assert.equal(LOCATION_REGIONS.length, 14)
@@ -28,6 +28,40 @@ test("combined city and district filters require every part to match", () => {
     assert.ok(matchesLocationQuery("Yashnobod tumani, Toshkent shahri", "Toshkent, Yashnobod"))
     assert.ok(matchesLocationQuery("Urganch, Xorazm viloyati", "Urgench, Khorezm"))
     assert.equal(matchesLocationQuery("Urganch, Xorazm viloyati", "Urgench, Andijon"), false)
+})
+
+test("offline index contains Uzbekistan regions, cities and a broad district list", () => {
+    const districts = LOCATIONS.filter((item) => item.kind === "Tuman")
+    const cities = LOCATIONS.filter((item) => item.kind === "Shahar")
+    assert.equal(LOCATION_REGIONS.length, 14)
+    assert.ok(districts.length >= 150, `Expected at least 150 districts, got ${districts.length}`)
+    assert.ok(cities.length >= 25, `Expected at least 25 city options, got ${cities.length}`)
+})
+
+test("common districts are available instantly without network lookup", () => {
+    assert.equal(searchLocalLocations("Chust")[0]?.primary, "Chust tumani")
+    assert.ok(searchLocalLocations("Yunusobod").some((item) => item.primary === "Yunusobod tumani"))
+    assert.ok(searchLocalLocations("Urgut").some((item) => item.primary === "Urgut tumani"))
+    assert.ok(searchLocalLocations("Qo‘shko‘pir").some((item) => item.primary === "Qo‘shko‘pir tumani"))
+})
+
+test("city names, alternate spellings and Cyrillic queries resolve locally", () => {
+    assert.ok(searchLocalLocations("Kokand").some((item) => item.primary === "Qo‘qon shahri"))
+    assert.ok(searchLocalLocations("Gazgan").some((item) => item.primary === "G‘ozg‘on shahri"))
+    assert.ok(searchLocalLocations("Чуст").some((item) => item.primary === "Chust tumani"))
+    assert.ok(searchLocalLocations("Shayxontohur").some((item) => item.primary === "Shayxontohur tumani"))
+})
+
+test("region selection narrows local suggestions to the selected region", () => {
+    const items = searchLocalLocations("", "Toshkent shahri", 30)
+    assert.ok(items.length >= 13)
+    assert.ok(items.every((item) => item.region === "Toshkent shahri"))
+    assert.ok(items.some((item) => item.primary === "Chilonzor tumani"))
+})
+
+test("combined region and district text is searchable in local suggestions", () => {
+    assert.ok(searchLocalLocations("Toshkent Yunusobod").some((item) => item.primary === "Yunusobod tumani"))
+    assert.ok(searchLocalLocations("Namangan Chust").some((item) => item.primary === "Chust tumani"))
 })
 
 test("static suggestion names are unique after normalization", () => {
