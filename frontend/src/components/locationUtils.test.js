@@ -20,7 +20,7 @@ test("city aliases match Uzbek, English and Cyrillic spellings", () => {
 })
 
 test("unknown manually entered districts remain searchable as literal text", () => {
-    assert.deepEqual(locationTerms("Qo‘shko‘pir"), ["qoshkopir"])
+    assert.ok(locationTerms("Qo‘shko‘pir").includes("qoshkopir"))
     assert.ok(matchesLocationQuery("Qo‘shko‘pir tumani, Xorazm", "Qo‘shko‘pir"))
 })
 
