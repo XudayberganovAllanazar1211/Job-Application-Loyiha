@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import L from "leaflet"
 import "leaflet/dist/leaflet.css"
+import { api } from "../api"
 import { resolveLocationCoordinates } from "./locationResolver"
 
 const DEFAULT_CENTER = [41.2995, 69.2401]
@@ -164,7 +165,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
         if (!position || resolving) return
         setResolving(true)
         setAddressError("")
-        const result = await resolveLocationCoordinates(position.latitude, position.longitude, token)
+        const result = await resolveLocationCoordinates(position.latitude, position.longitude, token, api)
         setResolving(false)
         if (!result.ok) {
             setAddressError(result.msg)
