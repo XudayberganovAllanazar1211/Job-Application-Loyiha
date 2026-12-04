@@ -90,7 +90,6 @@ export default function Chat() {
     const syncRef = useRef(emptySync())
     const [messageState, setMessageState] = useState({ jobId, ...emptySync() })
     if (messageState.jobId !== jobId) {
-        syncRef.current = emptySync()
         setMessageState({ jobId, ...emptySync() })
     }
     const messages = messageState.items
