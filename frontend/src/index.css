@@ -4048,6 +4048,11 @@ html[data-theme="dark"] .pay-result.refund{background:#2a2722}
 .fj-map-address>div{min-width:0;display:grid;gap:3px}
 .fj-map-address strong{overflow:hidden;color:var(--ink);font-size:12.5px;font-weight:750;line-height:1.4;text-overflow:ellipsis}
 .fj-map-address small{color:var(--muted);font-size:10.5px;line-height:1.35}
+.fj-map-manual-location{
+    width:min(100%,320px);min-height:36px;padding:8px 10px;border:1px solid var(--hairline);
+    border-radius:8px;background:var(--paper);color:var(--ink);font:inherit;font-size:12px
+}
+.fj-map-manual-location:focus{outline:2px solid color-mix(in srgb,var(--accent) 35%,transparent);border-color:var(--accent)}
 .fj-map-address .fj-map-address-error{color:#a45d12}
 .fj-map-footer-actions{flex:0 0 auto;display:flex;align-items:center;gap:8px}
 .fj-map-cancel,.fj-map-confirm{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 15px;border-radius:10px;font-size:12px;font-weight:800;cursor:pointer}
