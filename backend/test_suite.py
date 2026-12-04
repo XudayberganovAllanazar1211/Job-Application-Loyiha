@@ -2228,8 +2228,11 @@ class JobPlatformTestCase(unittest.TestCase):
         self.assertNotIn("Minor Mosque", poi_result.get_json()["location"])
         self.assertNotIn("Amir Temur ko‘chasi", poi_result.get_json()["location"])
         reverse_request_url = reverse_geocoder.call_args.args[0].full_url
-        self.assertIn("radius=1", reverse_request_url)
-        self.assertIn("limit=20", reverse_request_url)
+        self.assertIn("radius=5", reverse_request_url)
+        self.assertIn("limit=50", reverse_request_url)
+        self.assertIn("osm_tag=amenity", reverse_request_url)
+        self.assertIn("osm_tag=tourism", reverse_request_url)
+        self.assertIn("distance_sort=true", reverse_request_url)
 
         # If no nearby POI exists, fall back to the city; if no city exists,
         # use the district. The map selection must not depend on a famous landmark.
