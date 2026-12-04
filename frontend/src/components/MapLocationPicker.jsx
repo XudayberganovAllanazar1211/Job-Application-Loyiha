@@ -64,6 +64,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
             const latitude = Number(center.lat.toFixed(6))
             const longitude = Number(center.lng.toFixed(6))
             setPosition({ latitude, longitude })
+            setAddress("")
             setAddressLoading(true)
             setAddressError("")
             if (reverseTimer) window.clearTimeout(reverseTimer)
@@ -84,7 +85,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
                     setAddressError("")
                 } else {
                     setAddress("")
-                    setAddressError(result?.msg || "Bu nuqta uchun manzil topilmadi. Koordinatalarni saqlashingiz mumkin.")
+                    setAddressError(result?.msg || "Yaqin atrofdagi taniqli joy aniqlanmadi. Pinni yaqinroq joy nomi bor manzilga ko‘chiring.")
                 }
                 setAddressLoading(false)
             }, 300)
@@ -190,9 +191,11 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
     }
 
     const confirmSelection = () => {
-        if (!position) return
+        if (!position || addressLoading || !address) return
         onConfirm({
-            location: address || `${position.latitude.toFixed(6)}, ${position.longitude.toFixed(6)}`,
+            // Keep coordinates as hidden map metadata for distance filtering;
+            // the location text is always a human-readable nearby place name.
+            location: address,
             latitude: position.latitude,
             longitude: position.longitude
         })
@@ -265,16 +268,13 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
                     <div className="fj-map-address">
                         <span className="fj-map-address-icon" aria-hidden="true">⌖</span>
                         <div>
-                            <strong>{addressLoading ? "Manzil aniqlanmoqda…" : address || "Tanlangan koordinata"}</strong>
-                            {position && (
-                                <small>{position.latitude.toFixed(6)}, {position.longitude.toFixed(6)}</small>
-                            )}
+                            <strong>{addressLoading ? "Yaqin joy aniqlanmoqda…" : address || "Yaqin atrofda nomlangan joy topilmadi"}</strong>
                             {addressError && <small className="fj-map-address-error">{addressError}</small>}
                         </div>
                     </div>
                     <div className="fj-map-footer-actions">
                         <button type="button" className="fj-map-cancel" onClick={onClose}>Bekor qilish</button>
-                        <button type="button" className="fj-map-confirm" onClick={confirmSelection} disabled={!position}>
+                        <button type="button" className="fj-map-confirm" onClick={confirmSelection} disabled={!position || addressLoading || !address}>
                             Shu joyni tanlash <span aria-hidden="true">→</span>
                         </button>
                     </div>
