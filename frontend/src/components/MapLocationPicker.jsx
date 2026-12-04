@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import L from "leaflet"
 import "leaflet/dist/leaflet.css"
 import { api } from "../api"
-import { resolveLocationCoordinates } from "./locationResolver"
+import { getUsableLocationFallback, resolveLocationCoordinates } from "./locationResolver"
 
 const DEFAULT_CENTER = [41.2995, 69.2401]
 
@@ -200,9 +200,8 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
 
         // Reuse an existing meaningful location label when available, but never
         // save a generic placeholder as if it were a real city or district.
-        const fallbackLocation = String(initialQuery || "").trim()
-        const isGenericLabel = /^(tanlangan joy|tanlangan nuqta|hudud(?: \(nomi aniqlanmadi\))?)$/i.test(fallbackLocation)
-        const location = resolvedLocation || (!isGenericLabel ? fallbackLocation : "")
+        const fallbackLocation = getUsableLocationFallback(initialQuery)
+        const location = resolvedLocation || fallbackLocation
 
         setResolving(false)
         if (!location) {
