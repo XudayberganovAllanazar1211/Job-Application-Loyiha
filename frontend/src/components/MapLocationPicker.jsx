@@ -167,11 +167,21 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
         setAddressError("")
 
         let resolvedLocation = ""
+        const controller = new AbortController()
+        const timeout = window.setTimeout(() => controller.abort(), 5000)
         try {
-            const result = await resolveLocationCoordinates(position.latitude, position.longitude, token, api)
+            const result = await resolveLocationCoordinates(
+                position.latitude,
+                position.longitude,
+                token,
+                api,
+                controller.signal
+            )
             if (result.ok) resolvedLocation = result.location
         } catch {
             // Reverse-geocoding is a convenience; it must never block choosing a valid map point.
+        } finally {
+            window.clearTimeout(timeout)
         }
 
         // Keep the user's searched place as a useful fallback. If there was no search,
