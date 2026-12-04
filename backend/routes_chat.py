@@ -331,7 +331,7 @@ def get_messages(job_id):
     changed_messages = serialize(changed_rows)
     # If the change batch is capped, advance only to its final item so no edits are skipped.
     next_cursor = (
-        max(since, int(changed_rows[-1][20] or 0))
+        max(since, int(changed_rows[499][20] or 0))
         if len(changed_rows) > 500
         else max(since, snapshot_cursor)
     )
