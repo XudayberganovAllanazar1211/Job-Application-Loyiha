@@ -375,64 +375,49 @@ export default function CreateJob() {
             setLocationError("Brauzeringiz joylashuvni aniqlashni qo‘llab-quvvatlamaydi.")
             return
         }
+
         setLocationError("")
         setLocationLoading(true)
-        let bestPosition = null
-        let finished = false
-        let watchId = null
-
-        const finish = async (position) => {
-            if (finished || !position) return
-            finished = true
-            if (watchId !== null) navigator.geolocation.clearWatch(watchId)
-            const { latitude, longitude, accuracy } = position.coords
-            if (accuracy > 5000) {
-                setLocationError(`Joylashuv juda noaniq aniqlandi (taxminan ${Math.round(accuracy / 100) / 10} km). Manzilni qo‘lda kiriting.`)
-                setLocationLoading(false)
-                return
-            }
-            const result = await api(`/reverse-geocode?lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}`, { token })
-            if (result?.ok && result.location) {
-                setLocation(result.location, { latitude, longitude })
-                setLocationError(accuracy > 1000 ? `Joylashuv topildi, lekin aniqlik taxminan ${Math.round(accuracy)} metr.` : "")
-            } else {
-                setLocationError(result?.msg || "Joylashuv manzilini aniqlab bo‘lmadi.")
-            }
-            setLocationLoading(false)
-        }
-
-        watchId = navigator.geolocation.watchPosition(
-            (position) => {
-                if (!bestPosition || position.coords.accuracy < bestPosition.coords.accuracy) bestPosition = position
-                if (position.coords.accuracy <= 100) finish(position)
-            },
-            (error) => {
-                if (finished) return
-                if (bestPosition) {
-                    finish(bestPosition)
+        navigator.geolocation.getCurrentPosition(
+            async (position) => {
+                const { latitude, longitude, accuracy } = position.coords
+                if (accuracy > 5000) {
+                    setLocationError(`Joylashuv juda noaniq (taxminan ${Math.round(accuracy / 100) / 10} km). Manzilni qo‘lda tanlang.`)
+                    setLocationLoading(false)
                     return
                 }
+
+                try {
+                    const result = await api(
+                        `/location-reverse?lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}`,
+                        { token }
+                    )
+                    const location = result?.ok && result.location
+                        ? result.location
+                        : `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`
+                    setLocation(location, { latitude, longitude })
+                    setLocationError(
+                        accuracy > 1000
+                            ? `Joylashuv taxminan ${Math.round(accuracy)} metr aniqlikda topildi. Xaritada tekshirib oling.`
+                            : result?.ok ? "" : "Koordinatalar olindi, lekin manzil nomini aniqlab bo‘lmadi."
+                    )
+                } catch {
+                    setLocation(`${latitude.toFixed(6)}, ${longitude.toFixed(6)}`, { latitude, longitude })
+                    setLocationError("Koordinatalar olindi, lekin manzil nomini aniqlab bo‘lmadi.")
+                } finally {
+                    setLocationLoading(false)
+                }
+            },
+            (error) => {
+                setLocationLoading(false)
                 setLocationError({
                     1: "Joylashuvga ruxsat berilmadi. Brauzer sozlamalaridan ruxsat bering.",
-                    2: "Joylashuv aniqlanmadi. Qurilmada joylashuv xizmati yoqilganini tekshiring.",
+                    2: "Qurilma joylashuvni aniqlay olmadi. GPS yoki joylashuv xizmatini tekshiring.",
                     3: "Joylashuvni aniqlash vaqti tugadi. Qaytadan urinib ko‘ring."
                 }[error.code] || "Joylashuvni aniqlashda xatolik yuz berdi.")
-                setLocationLoading(false)
-                if (watchId !== null) navigator.geolocation.clearWatch(watchId)
             },
-            { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+            { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 }
         )
-
-        setTimeout(() => {
-            if (finished) return
-            if (bestPosition) {
-                finish(bestPosition)
-            } else {
-                setLocationLoading(false)
-                setLocationError("Aniq joylashuv olinmadi. Manzilni qo‘lda kiriting.")
-                if (watchId !== null) navigator.geolocation.clearWatch(watchId)
-            }
-        }, 15000)
     }
 
     // ----- description helpers -----
