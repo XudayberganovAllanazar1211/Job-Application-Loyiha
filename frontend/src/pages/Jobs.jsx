@@ -99,7 +99,7 @@ export default function Jobs() {
     const [nearbyRadius, setNearbyRadius] = useState("10")
     const [nearbyLoading, setNearbyLoading] = useState(false)
     const [nearbyError, setNearbyError] = useState("")
-    const [ownerFilter, setOwnerFilter = useState(OWNER_LABELS[savedFilters.ownerFilter] ? savedFilters.ownerFilter : "all")
+    const [ownerFilter, setOwnerFilter] = useState(OWNER_LABELS[savedFilters.ownerFilter] ? savedFilters.ownerFilter : "all")
     const [proposalFilter, setProposalFilter] = useState(PROPOSAL_LABELS[savedFilters.proposalFilter] ? savedFilters.proposalFilter : "all")
     const [photosOnly, setPhotosOnly] = useState(savedFilters.photosOnly === true)
     const [profileSkills, setProfileSkills] = useState([])
