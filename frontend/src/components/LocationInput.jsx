@@ -91,7 +91,7 @@ export default function LocationInput({
                 : { ...item, label, primary: item.primary || label })
         }
 
-        return [...unique.values()].slice(0, 12)
+        return [...unique.values()].slice(0, 30)
     }, [localOptions, remoteOptions, suggestions])
 
     const customValue = String(value || "").trim()
