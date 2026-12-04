@@ -94,7 +94,7 @@ export default function Jobs() {
     const [maxPrice, setMaxPrice] = useState(String(savedFilters.maxPrice ?? ""))
     const [timeFilter, setTimeFilter] = useState(TIME_LABELS[savedFilters.timeFilter] ? savedFilters.timeFilter : "all")
     const [deadlineFilter, setDeadlineFilter] = useState(DEADLINE_LABELS[savedFilters.deadlineFilter] ? savedFilters.deadlineFilter : "all")
-    const [sortBy, setSortBy] = useState(SORT_OPTIONS.some((option) => option.value === savedFilters.sortBy) ? savedFilters.sortBy : "match")
+    const [sortBy, setSortBy] = useState(SORT_OPTIONS.some((option) => option.value === savedFilters.sortBy && option.value !== "distance") ? savedFilters.sortBy : "match")
     const [locationFilter, setLocationFilter] = useState(String(savedFilters.locationFilter ?? ""))
     const [nearbyPosition, setNearbyPosition] = useState(null)
     const [nearbyRadius, setNearbyRadius] = useState("10")
@@ -934,6 +934,7 @@ export default function Jobs() {
                                                 {nearbyPosition ? (
                                                     <button type="button" className="fj-nearby-clear" onClick={() => {
                                                         setNearbyPosition(null)
+                                                        if (sortBy === "distance") setSortBy("match")
                                                         setNearbyError("")
                                                     }}>O‘chirish</button>
                                                 ) : (
@@ -1037,7 +1038,7 @@ export default function Jobs() {
                     <label className="jobs-sort">
                         <span>Saralash:</span>
                         <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
-                            {SORT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                            {SORT_OPTIONS.filter((option) => option.value !== "distance" || Boolean(nearbyPosition)).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                         </select>
                     </label>
                 </div>
