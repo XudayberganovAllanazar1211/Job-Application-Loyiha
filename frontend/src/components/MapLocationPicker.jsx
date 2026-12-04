@@ -134,7 +134,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
             } else {
                 setSearchResult({ query, results: [], status: "error" })
             }
-        }, 450)
+        }, 250)
 
         return () => {
             window.clearTimeout(timer)
