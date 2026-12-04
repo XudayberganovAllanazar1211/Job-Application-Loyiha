@@ -424,9 +424,9 @@ def location_reverse():
                 wider_data = json.loads(response.read().decode("utf-8"))
             wider_features = wider_data.get("features") if isinstance(wider_data, dict) else []
             option = (
-            _photon_nearest_named_place(wider_features, latitude, longitude)
-            or _photon_city_or_district(wider_features)
-        )
+                _photon_nearest_named_place(wider_features, latitude, longitude)
+                or _photon_city_or_district(wider_features)
+            )
         except (HTTPError, URLError, TimeoutError, ValueError, OSError):
             option = None
 
