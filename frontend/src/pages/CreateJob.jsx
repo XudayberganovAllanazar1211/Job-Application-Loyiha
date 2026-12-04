@@ -455,8 +455,8 @@ export default function CreateJob() {
         setLoading(true)
         let resolvedLocation = form.location.trim()
 
-        // Resolve the nearest named place only at submission time. While the
-        // user is choosing a pin, the app stores coordinates without geocoding.
+        // Normally map and GPS selections are resolved immediately. This is a
+        // compatibility fallback for older saved drafts with placeholder labels.
         if (
             form.location_latitude != null &&
             form.location_longitude != null &&
