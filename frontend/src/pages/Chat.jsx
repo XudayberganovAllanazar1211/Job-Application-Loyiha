@@ -165,7 +165,7 @@ export default function Chat() {
         if (!Array.isArray(result?.messages)) return false
         const next = applyPoll(before, result)
         const added = countIncoming(before.items, next.items, myId)
-        if (added && !stickToBottomRef.current) setNewCount((count) => count + added)
+        if (!result.resync && added && !stickToBottomRef.current) setNewCount((count) => count + added)
         syncRef.current = next
         setMessageState({ jobId, ...next })
         const theirs = next.items.find((message) => String(message.sender_id) !== myId && message.sender_avatar_url)
