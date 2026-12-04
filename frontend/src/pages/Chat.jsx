@@ -191,8 +191,9 @@ export default function Chat() {
     }, [jobId, token])
 
     const loadSearchHistory = useCallback(async () => {
-        if (searchLoadingRef.current) return
+        if (searchLoadingRef.current || olderLoadingRef.current) return
         searchLoadingRef.current = true
+        olderLoadingRef.current = true
         try {
             while (syncRef.current.items.length < SEARCH_HISTORY_LIMIT && syncRef.current.hasMore) {
                 const before = syncRef.current
@@ -219,6 +220,7 @@ export default function Chat() {
             }
         } finally {
             searchLoadingRef.current = false
+            olderLoadingRef.current = false
         }
     }, [jobId, token])
 
