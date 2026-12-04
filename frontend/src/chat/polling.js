@@ -93,7 +93,7 @@ export function createPoller(task, {
         }
         // A failed request must respect backoff even if refresh() arrived while it was running.
         rerun = false
-        if (!pauseWhenHidden || !env.isHidden()) settle()
+        if (ok) settle()
         schedule()
     }
 
