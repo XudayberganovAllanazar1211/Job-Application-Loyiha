@@ -29,7 +29,7 @@ export default function LocationInput({
         all.findIndex((item) => normalizeLocation(item) === normalizeLocation(part)) === index
     ).join(", ").slice(0, 100)
     const localOptions = useMemo(
-        () => searchLocalLocations(currentQuery, selectedRegion, 12),
+        () => searchLocalLocations(currentQuery, selectedRegion, 30),
         [currentQuery, selectedRegion]
     )
     const remoteOptions = remoteSearch.query === remoteQuery ? remoteSearch.results : EMPTY_LOCATION_OPTIONS
@@ -61,7 +61,7 @@ export default function LocationInput({
 
             if (result?.ok && Array.isArray(result.results)) {
                 const found = result.results.filter((item) => item && item.label)
-                searchCache.current.set(cacheKey, found)
+                if (found.length) searchCache.current.set(cacheKey, found)
                 if (searchCache.current.size > 100) {
                     const oldestKey = searchCache.current.keys().next().value
                     searchCache.current.delete(oldestKey)
