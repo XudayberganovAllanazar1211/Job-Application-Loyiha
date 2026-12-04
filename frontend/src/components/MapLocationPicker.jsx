@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import L from "leaflet"
 import "leaflet/dist/leaflet.css"
-import { api } from "../api"
+import { resolveLocationCoordinates } from "./locationResolver"
 
 const DEFAULT_CENTER = [41.2995, 69.2401]
 
@@ -164,13 +164,10 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
         if (!position || resolving) return
         setResolving(true)
         setAddressError("")
-        const result = await api(
-            `/location-reverse?lat=${encodeURIComponent(position.latitude)}&lon=${encodeURIComponent(position.longitude)}`,
-            { token }
-        )
+        const result = await resolveLocationCoordinates(position.latitude, position.longitude, token)
         setResolving(false)
-        if (!result?.ok || !result.location || ["Tanlangan joy", "Tanlangan nuqta"].includes(result.location)) {
-            setAddressError(result?.msg || "Yaqin atrofdagi joy nomini aniqlab bo‘lmadi. Boshqa nuqtani tanlang yoki manzilni qo‘lda kiriting.")
+        if (!result.ok) {
+            setAddressError(result.msg)
             return
         }
         onConfirm({
