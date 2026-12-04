@@ -2231,6 +2231,46 @@ class JobPlatformTestCase(unittest.TestCase):
         self.assertIn("radius=1", reverse_request_url)
         self.assertIn("limit=20", reverse_request_url)
 
+        # If no nearby POI exists, fall back to the city; if no city exists,
+        # use the district. The map selection must not depend on a famous landmark.
+        city_feature = {
+            "type": "Feature",
+            "properties": {"name": "Toshkent", "type": "city"},
+            "geometry": {"type": "Point", "coordinates": [69.24, 41.30]},
+        }
+        district_feature = {
+            "type": "Feature",
+            "properties": {"name": "Yunusobod", "type": "district", "city": "Toshkent"},
+            "geometry": {"type": "Point", "coordinates": [69.29, 41.36]},
+        }
+        empty_reverse = mock.MagicMock()
+        empty_reverse.__enter__.return_value.read.return_value = json.dumps({"features": []}).encode("utf-8")
+        admin_reverse = mock.MagicMock()
+        admin_reverse.__enter__.return_value.read.return_value = json.dumps({
+            "features": [district_feature, city_feature]
+        }).encode("utf-8")
+        with mock.patch("routes_jobs.urlopen", side_effect=[empty_reverse, admin_reverse]):
+            city_result = self.client.get(
+                "/location-reverse?lat=40.8&lon=68.0",
+                headers=headers,
+            )
+        self.assertEqual(city_result.status_code, 200, city_result.get_json())
+        self.assertEqual(city_result.get_json()["location"], "Toshkent")
+
+        empty_reverse = mock.MagicMock()
+        empty_reverse.__enter__.return_value.read.return_value = json.dumps({"features": []}).encode("utf-8")
+        district_reverse = mock.MagicMock()
+        district_reverse.__enter__.return_value.read.return_value = json.dumps({
+            "features": [district_feature]
+        }).encode("utf-8")
+        with mock.patch("routes_jobs.urlopen", side_effect=[empty_reverse, district_reverse]):
+            district_result = self.client.get(
+                "/location-reverse?lat=40.7&lon=67.9",
+                headers=headers,
+            )
+        self.assertEqual(district_result.status_code, 200, district_result.get_json())
+        self.assertEqual(district_result.get_json()["location"], "Yunusobod")
+
         # Empty provider responses expire quickly, and requests never wait for the old 7s timeout.
         empty_query = "FinJob-location-empty-cache-regression"
         empty_response = mock.MagicMock()
