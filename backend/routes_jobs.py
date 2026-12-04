@@ -367,15 +367,19 @@ def location_reverse():
 
     base_url = os.environ.get("LOCATION_SEARCH_URL", "https://photon.komoot.io/api/").strip()
     base_url = base_url.rstrip("/")
-    reverse_url = base_url.rsplit("/", 1)[0] + "/reverse?" + urlencode({
-        "lat": latitude,
-        "lon": longitude,
-        "lang": "uz",
-        # Look around the pin for named points of interest, then fall back to
-        # the nearest named neighbourhood/district/city when there is no POI.
-        "radius": 1,
-        "limit": 20,
-    })
+    # Ask Photon specifically for named points of interest. Without these
+    # repeated osm_tag filters, /reverse may return only the nearest street or
+    # address even when a named shop, school, mosque, or landmark is nearby.
+    poi_params = [
+        ("lat", latitude),
+        ("lon", longitude),
+        ("lang", "uz"),
+        ("radius", 5),
+        ("limit", 50),
+        ("distance_sort", "true"),
+    ]
+    poi_params.extend(("osm_tag", key) for key in sorted(_LOCATION_POI_OSM_KEYS))
+    reverse_url = base_url.rsplit("/", 1)[0] + "/reverse?" + urlencode(poi_params)
 
     try:
         geocoder_request = URLRequest(
@@ -406,6 +410,7 @@ def location_reverse():
             "lang": "uz",
             "radius": 20,
             "limit": 50,
+            "distance_sort": "true",
         })
         try:
             wider_request = URLRequest(
@@ -418,7 +423,10 @@ def location_reverse():
             with urlopen(wider_request, timeout=2.5) as response:
                 wider_data = json.loads(response.read().decode("utf-8"))
             wider_features = wider_data.get("features") if isinstance(wider_data, dict) else []
-            option = _photon_city_or_district(wider_features)
+            option = (
+            _photon_nearest_named_place(wider_features, latitude, longitude)
+            or _photon_city_or_district(wider_features)
+        )
         except (HTTPError, URLError, TimeoutError, ValueError, OSError):
             option = None
 
