@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { LOCATION_REGIONS, LOCATIONS, locationTerms, matchesLocationQuery, normalizeLocation, searchLocalLocations } from "./locationUtils.js"
+import { LOCATION_REGIONS, LOCATIONS, locationTerms, matchesLocationQuery, normalizeLocation, parsePhotonLocationResults, searchLocalLocations } from "./locationUtils.js"
 
 test("Uzbekistan location dataset includes fourteen top-level regions", () => {
     assert.equal(LOCATION_REGIONS.length, 14)
@@ -76,4 +76,32 @@ test("combined region and district text is searchable in local suggestions", () 
 test("static suggestion names are unique after normalization", () => {
     const names = LOCATIONS.map((location) => normalizeLocation(location.name))
     assert.equal(new Set(names).size, names.length)
+})
+
+test("Photon building results retain street, district, postcode and valid coordinates", () => {
+    const results = parsePhotonLocationResults({ features: [{
+        properties: { name:"Business Center", street:"Amir Temur ko‘chasi", housenumber:"15", neighbourhood:"Yunusobod", city_district:"Yunusobod", postcode:"100000", city:"Toshkent", type:"house", osm_key:"building" },
+        geometry: { coordinates:[69.25, 41.31] }
+    }] })
+    assert.equal(results.length, 1)
+    assert.equal(results[0].primary, "Business Center")
+    assert.equal(results[0].kind, "Bino / manzil")
+    assert.ok(results[0].context.includes("Amir Temur ko‘chasi 15"))
+    assert.ok(results[0].context.includes("Yunusobod"))
+    assert.ok(results[0].context.includes("100000"))
+    assert.deepEqual(results[0].coordinates, [69.25, 41.31])
+})
+
+test("Photon parser ignores malformed features and deduplicates repeated labels", () => {
+    const feature = { properties:{ name:"Nukus", type:"city" }, geometry:{ coordinates:[59.6, 42.4] } }
+    const results = parsePhotonLocationResults({ features:[null, {}, feature, feature] })
+    assert.equal(results.length, 1)
+    assert.equal(results[0].kind, "Shahar")
+})
+
+test("Photon parser rejects invalid coordinates without discarding a named result", () => {
+    const results = parsePhotonLocationResults({ features:[{ properties:{ name:"Test place", osm_key:"amenity" }, geometry:{ coordinates:[999, 999] } }] })
+    assert.equal(results.length, 1)
+    assert.equal(results[0].kind, "Mo‘ljal")
+    assert.equal(results[0].coordinates, null)
 })
