@@ -8,7 +8,7 @@ const DEFAULT_CENTER = [41.2995, 69.2401]
 export default function MapLocationPicker({ open, initialQuery = "", initialPosition = null, onClose, onConfirm }) {
     const mapContainerRef = useRef(null)
     const mapRef = useRef(null)
-    const [searchQuery, setSearchQuery] = useState(initialQuery)
+    const [searchQuery, setSearchQuery] = useState(() => String(initialQuery || "").slice(0, 100))
     const [searchResult, setSearchResult] = useState({ query: "", results: [], status: "idle" })
     const [position, setPosition] = useState(null)
     const [address, setAddress] = useState("")
@@ -213,6 +213,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
                         <span className="fj-map-search-icon" aria-hidden="true">⌕</span>
                         <input
                             type="search"
+                            maxLength={100}
                             value={searchQuery}
                             onChange={(event) => setSearchQuery(event.target.value)}
                             placeholder="Manzil, ko‘cha, bino yoki joy nomini qidiring"
