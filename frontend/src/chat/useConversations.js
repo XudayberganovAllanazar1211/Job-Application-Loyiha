@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useState } from "react"
 import { api } from "../api"
+import { usePoller } from "./usePoller"
 
 // Polls the conversation list while mounted (paused while the tab is hidden).
 export function useConversations(token) {
@@ -19,18 +20,7 @@ export function useConversations(token) {
         setLoading(false)
     }, [token])
 
-    useEffect(() => {
-        const first = async () => {
-            await refresh()
-        }
-        first()
-        const interval = setInterval(refresh, 5000)
-        document.addEventListener("visibilitychange", refresh)
-        return () => {
-            clearInterval(interval)
-            document.removeEventListener("visibilitychange", refresh)
-        }
-    }, [refresh])
+    const pollRefresh = usePoller(refresh, 5000, { enabled: Boolean(token), pauseWhenHidden: true })
 
-    return { items, loading, error, refresh }
+    return { items, loading, error, refresh: pollRefresh }
 }
