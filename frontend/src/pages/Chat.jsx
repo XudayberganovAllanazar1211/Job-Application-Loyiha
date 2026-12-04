@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import { api } from "../api"
@@ -6,6 +6,10 @@ import { ImageViewer } from "../components/JobImages"
 import { useNow } from "../useNow"
 import ConversationList, { Avatar } from "../chat/ConversationList"
 import { useConversations } from "../chat/useConversations"
+import { usePoller } from "../chat/usePoller"
+import {
+    applyOlder, applyPoll, countIncoming, emptySync, olderQuery, pollQuery, SEARCH_HISTORY_LIMIT
+} from "../chat/messageSync"
 import {
     formatLastSeen,
     formatMessageDate,
@@ -66,6 +70,7 @@ function MessageText({ text, highlight }) {
 
 export default function Chat() {
     const { jobId } = useParams()
+    const activeJobIdRef = useRef(jobId)
     const location = useLocation()
     const navigate = useNavigate()
     const token = localStorage.getItem("token") || ""
@@ -82,9 +87,10 @@ export default function Chat() {
     }
     const job = jobState.data
 
-    const [messageState, setMessageState] = useState({ jobId, items: [], loaded: false })
+    const syncRef = useRef(emptySync())
+    const [messageState, setMessageState] = useState({ jobId, ...emptySync() })
     if (messageState.jobId !== jobId) {
-        setMessageState({ jobId, items: [], loaded: false })
+        setMessageState({ jobId, ...emptySync() })
     }
     const messages = messageState.items
 
@@ -117,9 +123,10 @@ export default function Chat() {
     const textareaRef = useRef(null)
     const listRef = useRef(null)
     const stickToBottomRef = useRef(true)
-    const lastMessageIdRef = useRef(null)
     const typingTimerRef = useRef(null)
     const typingSentRef = useRef(false)
+    const olderLoadingRef = useRef(false)
+    const searchLoadingRef = useRef(false)
 
     // The other participant: if I created the job it is the worker, otherwise the creator.
     const iAmOwner = Boolean(job) && String(job.user_id) === myId
@@ -142,27 +149,82 @@ export default function Chat() {
     }, [notice])
 
     const loadMessages = useCallback(async () => {
-        if (document.hidden) return
-        const result = await api(`/messages/${jobId}`, { token })
+        if (document.hidden) return false
+        const before = syncRef.current
+        const result = await api(`/messages/${jobId}?${pollQuery(before)}`, { token })
+        if (activeJobIdRef.current !== jobId) return false
         if (result?.ok === false && Number(result.status) === 403) {
             navigate("/conversations", {
                 replace: true,
                 state: { notice: "Bu suhbat mavjud emas yoki siz uning ishtirokchisi emassiz." }
             })
-            return
+            return false
         }
-        if (!Array.isArray(result)) return
-        const lastId = result.length ? result[result.length - 1].id : null
-        const previousLastId = lastMessageIdRef.current
-        if (previousLastId !== null && lastId !== previousLastId && !stickToBottomRef.current) {
-            const added = result.filter((message) => message.id > previousLastId && String(message.sender_id) !== myId).length
-            if (added) setNewCount((count) => count + added)
-        }
-        lastMessageIdRef.current = lastId
-        setMessageState({ jobId, items: result, loaded: true })
-        const theirs = result.find((message) => String(message.sender_id) !== myId && message.sender_avatar_url)
+        if (!Array.isArray(result?.messages)) return false
+        const next = applyPoll(before, result)
+        const added = countIncoming(before.items, next.items, myId)
+        if (!result.resync && added && !stickToBottomRef.current) setNewCount((count) => count + added)
+        syncRef.current = next
+        setMessageState({ jobId, ...next })
+        const theirs = next.items.find((message) => String(message.sender_id) !== myId && message.sender_avatar_url)
         if (theirs) setOtherAvatarUrl(theirs.sender_avatar_url)
+        return true
     }, [jobId, token, myId, navigate])
+
+    const loadOlder = useCallback(async (size) => {
+        const before = syncRef.current
+        if (!before.loaded || !before.hasMore || olderLoadingRef.current) return
+        olderLoadingRef.current = true
+        const element = listRef.current
+        const previousHeight = element?.scrollHeight || 0
+        try {
+            const result = await api(`/messages/${jobId}?${olderQuery(before, size)}`, { token })
+            if (activeJobIdRef.current !== jobId || !Array.isArray(result?.messages)) return
+            const next = applyOlder(syncRef.current, result)
+            syncRef.current = next
+            setMessageState({ jobId, ...next })
+            requestAnimationFrame(() => {
+                if (element) element.scrollTop += element.scrollHeight - previousHeight
+            })
+        } finally {
+            olderLoadingRef.current = false
+        }
+    }, [jobId, token])
+
+    const loadSearchHistory = useCallback(async () => {
+        if (searchLoadingRef.current || olderLoadingRef.current) return
+        searchLoadingRef.current = true
+        olderLoadingRef.current = true
+        try {
+            while (syncRef.current.items.length < SEARCH_HISTORY_LIMIT && syncRef.current.hasMore) {
+                const before = syncRef.current
+                const remaining = SEARCH_HISTORY_LIMIT - before.items.length
+                const size = Math.min(100, remaining)
+                const element = listRef.current
+                const previousHeight = element?.scrollHeight || 0
+                const result = await api(`/messages/${jobId}?${olderQuery(before, size)}`, { token })
+                if (activeJobIdRef.current !== jobId) break
+                if (!Array.isArray(result?.messages) || !result.messages.length) {
+                    if (result && Array.isArray(result.messages)) {
+                        const next = applyOlder(before, result)
+                        syncRef.current = next
+                        setMessageState({ jobId, ...next })
+                    }
+                    break
+                }
+                const next = applyOlder(before, result)
+                syncRef.current = next
+                setMessageState({ jobId, ...next })
+                requestAnimationFrame(() => {
+                    if (element) element.scrollTop += element.scrollHeight - previousHeight
+                })
+                if (next.items.length === before.items.length && next.hasMore === before.hasMore) break
+            }
+        } finally {
+            searchLoadingRef.current = false
+            olderLoadingRef.current = false
+        }
+    }, [jobId, token])
 
     const loadPresence = useCallback(async () => {
         if (!receiverId || document.hidden) return
@@ -220,42 +282,44 @@ export default function Chat() {
     }, [otherUsername, token])
 
     // Reset per-chat state when switching chats.
-    useEffect(() => {
-        lastMessageIdRef.current = null
+    useLayoutEffect(() => {
+        activeJobIdRef.current = jobId
+        syncRef.current = emptySync()
         stickToBottomRef.current = true
         typingSentRef.current = false
+        olderLoadingRef.current = false
+        searchLoadingRef.current = false
     }, [jobId])
 
-    // Polling for messages, presence and typing while the chat is open.
+    // Message sync uses one managed, non-overlapping poller; presence and typing remain lightweight.
+    const refreshMessages = usePoller(loadMessages, 3000, { enabled: Boolean(jobId), pauseWhenHidden: true })
+
     useEffect(() => {
-        const start = async () => {
+        const startPresence = async () => {
             api("/presence", { method: "POST", token })
-            await Promise.all([loadMessages(), loadPresence()])
+            await loadPresence()
         }
-        start()
-        const messageInterval = setInterval(loadMessages, 3000)
+        startPresence()
         const presenceInterval = setInterval(loadPresence, 10000)
         const typingInterval = setInterval(loadTyping, 2000)
         const heartbeat = setInterval(() => api("/presence", { method: "POST", token }), 30000)
         const handleVisibility = () => {
             if (!document.hidden) {
-                loadMessages()
+                refreshMessages()
                 loadPresence()
                 loadTyping()
             }
         }
         document.addEventListener("visibilitychange", handleVisibility)
-        const typingTimer = typingTimerRef
         return () => {
-            clearInterval(messageInterval)
             clearInterval(presenceInterval)
             clearInterval(typingInterval)
             clearInterval(heartbeat)
-            clearTimeout(typingTimer.current)
+            clearTimeout(typingTimerRef.current)
             sendTypingState(false)
             document.removeEventListener("visibilitychange", handleVisibility)
         }
-    }, [loadMessages, loadPresence, loadTyping, sendTypingState, token])
+    }, [refreshMessages, loadPresence, loadTyping, sendTypingState, token])
 
     const scrollToBottom = useCallback((behavior = "smooth") => {
         const list = listRef.current
@@ -287,6 +351,7 @@ export default function Chat() {
         stickToBottomRef.current = nearBottom
         if (nearBottom !== atBottom) setAtBottom(nearBottom)
         if (nearBottom && newCount) setNewCount(0)
+        if (element.scrollTop <= 60) loadOlder()
     }
 
     const jumpToBottom = () => {
@@ -333,6 +398,10 @@ export default function Chat() {
         setSearchQuery("")
         setSearchIndex(0)
     }
+
+    useEffect(() => {
+        if (searchOpen) loadSearchHistory()
+    }, [searchOpen, loadSearchHistory])
 
     // ----- composer -----
     const resizeTextarea = () => {
@@ -464,7 +533,7 @@ export default function Chat() {
             setEditing(null)
             setText("")
             requestAnimationFrame(resizeTextarea)
-            await loadMessages()
+            await refreshMessages()
             refreshConversations()
             return
         }
@@ -489,7 +558,7 @@ export default function Chat() {
             clearPendingFile()
             stickToBottomRef.current = true
             requestAnimationFrame(resizeTextarea)
-            await loadMessages()
+            await refreshMessages()
             refreshConversations()
             textareaRef.current?.focus()
         } else {
@@ -545,7 +614,7 @@ export default function Chat() {
         }
         if (editing?.id === target.id) cancelComposerMode()
         if (replyTo?.id === target.id) setReplyTo(null)
-        await loadMessages()
+        await refreshMessages()
         refreshConversations()
     }
 

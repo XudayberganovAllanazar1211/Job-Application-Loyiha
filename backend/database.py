@@ -420,12 +420,57 @@ class DB:
             ("reply_to_id", "ALTER TABLE messages ADD COLUMN reply_to_id INTEGER"),
             ("edited_at", "ALTER TABLE messages ADD COLUMN edited_at TEXT"),
             ("deleted_at", "ALTER TABLE messages ADD COLUMN deleted_at TEXT"),
+            ("change_seq", "ALTER TABLE messages ADD COLUMN change_seq INTEGER NOT NULL DEFAULT 0"),
         ):
             if column not in existing_message_cols:
                 try:
                     cursor.execute(ddl)
                 except Exception:
                     pass
+
+        # Per-chat monotonic change cursors. Triggers cover inserts, edits, deletes and read ticks,
+        # including writes made by routes outside routes_chat.py.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS chat_change_counters(
+                job_id INTEGER PRIMARY KEY,
+                seq INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+        cursor.execute("UPDATE messages SET change_seq=id WHERE change_seq=0")
+        cursor.execute("""
+            INSERT INTO chat_change_counters(job_id,seq)
+            SELECT job_id, MAX(change_seq) FROM messages WHERE job_id IS NOT NULL GROUP BY job_id
+            ON CONFLICT(job_id) DO UPDATE SET seq=MAX(seq,excluded.seq)
+        """)
+        cursor.execute("""
+            CREATE TRIGGER IF NOT EXISTS trg_messages_change_insert
+            AFTER INSERT ON messages
+            BEGIN
+                INSERT INTO chat_change_counters(job_id,seq) VALUES(NEW.job_id,1)
+                ON CONFLICT(job_id) DO UPDATE SET seq=seq+1;
+                UPDATE messages
+                SET change_seq=(SELECT seq FROM chat_change_counters WHERE job_id=NEW.job_id)
+                WHERE id=NEW.id;
+            END
+        """)
+        cursor.execute("""
+            CREATE TRIGGER IF NOT EXISTS trg_messages_change_update
+            AFTER UPDATE OF message,read_at,edited_at,deleted_at,attachment_url,attachment_name,attachment_type ON messages
+            WHEN OLD.message IS NOT NEW.message
+              OR OLD.read_at IS NOT NEW.read_at
+              OR OLD.edited_at IS NOT NEW.edited_at
+              OR OLD.deleted_at IS NOT NEW.deleted_at
+              OR OLD.attachment_url IS NOT NEW.attachment_url
+              OR OLD.attachment_name IS NOT NEW.attachment_name
+              OR OLD.attachment_type IS NOT NEW.attachment_type
+            BEGIN
+                INSERT INTO chat_change_counters(job_id,seq) VALUES(NEW.job_id,1)
+                ON CONFLICT(job_id) DO UPDATE SET seq=seq+1;
+                UPDATE messages
+                SET change_seq=(SELECT seq FROM chat_change_counters WHERE job_id=NEW.job_id)
+                WHERE id=NEW.id;
+            END
+        """)
 
         cursor.execute("PRAGMA table_info(reports)")
         existing_report_cols = [row[1] for row in cursor.fetchall()]
@@ -465,6 +510,7 @@ class DB:
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_services_parent_name ON services(parent_id, name);")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_messages_job ON messages(job_id, sent_at);")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_messages_job_id_desc ON messages(job_id, id DESC);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_messages_job_change_seq ON messages(job_id, change_seq);")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_messages_receiver_read ON messages(receiver_id, read_at, sent_at);")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_messages_sender_sent ON messages(sender_id, sent_at);")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_proposals_job_status ON job_proposals(job_id, status, created_at);")
