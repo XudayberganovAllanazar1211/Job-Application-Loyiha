@@ -31,6 +31,7 @@ const SORT_OPTIONS = [
     { value: "price_desc", label: "Narx: qimmatdan arzonga" },
     { value: "price_asc", label: "Narx: arzondan qimmatga" },
     { value: "deadline", label: "Muddati yaqinlari" },
+    { value: "distance", label: "Masofa: eng yaqini" },
     { value: "competition", label: "Kam taklif berilganlar" }
 ]
 
@@ -356,7 +357,13 @@ export default function Jobs() {
             if (pa === null || pb === null) return (pa === null) - (pb === null)
             return direction * (pa - pb) || newestFirst(a, b)
         }
-        if (sortBy === "deadline") {
+        if (sortBy === "distance") {
+            const rank = (item) => {
+                const distance = nearbyPosition ? distanceKm(item.job, nearbyPosition) : null
+                return distance === null ? Number.POSITIVE_INFINITY : distance
+            }
+            scored.sort((a, b) => rank(a) - rank(b) || newestFirst(a, b))
+        } else if (sortBy === "deadline") {
             // Nearest upcoming deadline first; jobs without a deadline (or already expired) go last.
             const rank = (item) => {
                 const days = daysUntil(item.job.deadline)
@@ -375,7 +382,7 @@ export default function Jobs() {
             scored.sort((a, b) => Number(a.job.proposal_count || 0) - Number(b.job.proposal_count || 0) || newestFirst(a, b))
         }
         return { recommended, ranked: scored }
-    }, [filtered, profileSkills, serviceMap, sortBy])
+    }, [filtered, profileSkills, serviceMap, sortBy, nearbyPosition])
 
     // Remember the chosen filters between visits.
     useEffect(() => {
