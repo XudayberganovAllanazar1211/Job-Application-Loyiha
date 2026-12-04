@@ -2080,6 +2080,101 @@ class JobPlatformTestCase(unittest.TestCase):
         main.db.q("DELETE FROM jobs WHERE id=?", (job_id,)).close()
 
 
+
+    def test_10j_job_location_coordinates_search_and_reverse_geocoding(self):
+        login = self.client.post("/login", json={"username": "tester_creator", "password": "Password123!"})
+        self.assertEqual(login.status_code, 200)
+        token = login.get_json()["token"]
+        headers = {"Authorization": f"Bearer {token}"}
+        payload = {
+            "service_id": 1,
+            "service_ids": [1],
+            "custom_services": [],
+            "title": "Location coordinates regression test",
+            "description": "This is a sufficiently detailed description for the location regression test.",
+            "price": 15000,
+            "currency": "UZS",
+            "location": "Toshkent shahri, Chilonzor",
+            "location_latitude": 41.2995,
+            "location_longitude": 69.2401,
+        }
+
+        created = self.client.post("/job", headers=headers, json=payload)
+        self.assertEqual(created.status_code, 200, created.get_json())
+        job_id = created.get_json()["id"]
+
+        listed = self.client.get("/jobs", headers=headers)
+        self.assertEqual(listed.status_code, 200)
+        job = next(item for item in listed.get_json() if item["id"] == job_id)
+        self.assertAlmostEqual(job["location_latitude"], 41.2995, places=5)
+        self.assertAlmostEqual(job["location_longitude"], 69.2401, places=5)
+
+        detail = self.client.get(f"/jobs/{job_id}", headers=headers)
+        self.assertEqual(detail.status_code, 200)
+        self.assertAlmostEqual(detail.get_json()["location_latitude"], 41.2995, places=5)
+
+        moved = dict(payload)
+        moved.update({
+            "location": "Toshkent shahri, Yunusobod",
+            "location_latitude": 41.365,
+            "location_longitude": 69.285,
+        })
+        edited = self.client.patch(f"/job/{job_id}", headers=headers, json=moved)
+        self.assertEqual(edited.status_code, 200, edited.get_json())
+        detail = self.client.get(f"/jobs/{job_id}", headers=headers).get_json()
+        self.assertAlmostEqual(detail["location_latitude"], 41.365, places=5)
+        self.assertAlmostEqual(detail["location_longitude"], 69.285, places=5)
+
+        # Editing the address manually without supplying a new map point must clear
+        # the previous coordinates rather than leaving a misleading stale pin.
+        manual = dict(payload)
+        manual["location"] = "Samarqand shahri"
+        manual.pop("location_latitude")
+        manual.pop("location_longitude")
+        edited = self.client.patch(f"/job/{job_id}", headers=headers, json=manual)
+        self.assertEqual(edited.status_code, 200, edited.get_json())
+        detail = self.client.get(f"/jobs/{job_id}", headers=headers).get_json()
+        self.assertIsNone(detail["location_latitude"])
+        self.assertIsNone(detail["location_longitude"])
+
+        invalid = dict(payload)
+        invalid["title"] = "Invalid partial location coordinates test"
+        invalid.pop("location_longitude")
+        bad = self.client.post("/job", headers=headers, json=invalid)
+        self.assertEqual(bad.status_code, 400)
+        invalid = dict(payload)
+        invalid["title"] = "Invalid out of range location coordinates test"
+        invalid["location_latitude"] = 91
+        bad = self.client.post("/job", headers=headers, json=invalid)
+        self.assertEqual(bad.status_code, 400)
+
+        import routes_jobs
+        feature = {
+            "type": "Feature",
+            "properties": {
+                "name": "Chilonzor",
+                "district": "Chilonzor",
+                "city": "Toshkent",
+                "state": "Toshkent",
+                "type": "district",
+            },
+            "geometry": {"type": "Point", "coordinates": [69.204, 41.279]},
+        }
+        response = mock.MagicMock()
+        response.__enter__.return_value.read.return_value = json.dumps({"features": [feature]}).encode("utf-8")
+        with mock.patch("routes_jobs.urlopen", return_value=response):
+            search = self.client.get("/location-search?q=FinJob-location-regression")
+        self.assertEqual(search.status_code, 200, search.get_json())
+        self.assertEqual(search.get_json()["results"][0]["primary"], "Chilonzor")
+        self.assertEqual(search.get_json()["results"][0]["coordinates"], [69.204, 41.279])
+
+        reverse_response = mock.MagicMock()
+        reverse_response.__enter__.return_value.read.return_value = json.dumps({"features": [feature]}).encode("utf-8")
+        with mock.patch("routes_jobs.urlopen", return_value=reverse_response):
+            reverse = self.client.get("/location-reverse?lat=41.279&lon=69.204", headers=headers)
+        self.assertEqual(reverse.status_code, 200, reverse.get_json())
+        self.assertIn("Chilonzor", reverse.get_json()["location"])
+
 # ---------------------------------------------------------------------------
 # Payme wallet top-up tests. Payme is always mocked: no network, no real credentials.
 # ---------------------------------------------------------------------------
