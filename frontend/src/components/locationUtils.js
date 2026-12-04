@@ -200,13 +200,14 @@ const withSuffix = (name, suffix) => `${name} ${suffix}`
 function makeOption(name, region, kind, aliases = []) {
     const suffix = kind === "Shahar" ? "shahri" : kind === "Tuman" ? "tumani" : ""
     const primary = withSuffix(name, suffix).trim()
-    const regionName = region || ""
-    const label = regionName ? `${primary}, ${regionName}` : primary
+    const regionName = region || (kind === "Viloyat" ? name : "")
+    const context = kind === "Viloyat" ? "" : regionName
+    const label = context ? `${primary}, ${context}` : primary
     return {
         name: primary,
         label,
         primary,
-        context: regionName,
+        context,
         region: regionName,
         kind,
         aliases: [...new Set([name, primary, ...aliases])]
@@ -279,7 +280,7 @@ export function searchLocalLocations(query, selectedRegion = "", limit = 12) {
         return source.sort((a, b) =>
             (priority.get(normalizeLocation(a.region || a.name)) ?? 99) -
             (priority.get(normalizeLocation(b.region || b.name)) ?? 99) ||
-            Number(Boolean(a.region)) - Number(Boolean(b.region)) ||
+            Number(a.kind !== "Viloyat") - Number(b.kind !== "Viloyat") ||
             a.label.localeCompare(b.label, "uz")
         ).slice(0, limit)
     }
