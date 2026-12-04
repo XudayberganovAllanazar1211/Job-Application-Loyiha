@@ -27,7 +27,7 @@ export default function LocationInput({
     const currentQuery = String(value || "").trim()
     const remoteQuery = [currentQuery, selectedRegion].filter(Boolean).filter((part, index, all) =>
         all.findIndex((item) => normalizeLocation(item) === normalizeLocation(part)) === index
-    ).join(", ")
+    ).join(", ").slice(0, 100)
     const remoteOptions = remoteSearch.query === remoteQuery ? remoteSearch.results : EMPTY_LOCATION_OPTIONS
     const searchState = remoteQuery.length < 3
         ? "idle"
@@ -183,6 +183,7 @@ export default function LocationInput({
                     aria-controls={listId}
                     aria-activedescendant={open && displayOptions[activeIndex] ? `${listId}-${activeIndex}` : undefined}
                     autoComplete="off"
+                    maxLength={100}
                     placeholder={placeholder}
                     value={value}
                     onChange={(event) => {
