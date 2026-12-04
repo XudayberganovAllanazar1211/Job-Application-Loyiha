@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { api } from "../api"
-import { LOCATION_REGIONS, searchLocalLocations, locationTerms, normalizeLocation } from "./locationUtils"
+import { LOCATION_REGIONS, searchLocalLocations, normalizeLocation } from "./locationUtils"
 import MapLocationPicker from "./MapLocationPicker"
 
 const EMPTY_LOCATION_OPTIONS = []
