@@ -449,16 +449,22 @@ export default function CreateJob() {
                     `/location-reverse?lat=${encodeURIComponent(form.location_latitude)}&lon=${encodeURIComponent(form.location_longitude)}`,
                     { token }
                 )
-                if (locationResult?.ok && locationResult.location) {
-                    resolvedLocation = locationResult.location
-                } else if (!resolvedLocation || resolvedLocation === "Tanlangan joy") {
-                    resolvedLocation = "Tanlangan joy"
+                if (!locationResult?.ok || !locationResult.location || locationResult.location === "Tanlangan joy") {
+                    const message = locationResult?.msg || "Yaqin atrofda nomlangan joy topilmadi. Xaritadan boshqa nuqtani tanlang yoki manzilni qo‘lda kiriting."
+                    setLocationError(message)
+                    setNotice({ tone: "warn", text: message })
+                    setLoading(false)
+                    return
                 }
+                resolvedLocation = locationResult.location
             } catch {
-                if (!resolvedLocation || resolvedLocation === "Tanlangan joy") {
-                    resolvedLocation = "Tanlangan joy"
-                }
+                const message = "Yaqin joy nomini aniqlab bo‘lmadi. Internet aloqasini tekshiring va qayta urinib ko‘ring."
+                setLocationError(message)
+                setNotice({ tone: "warn", text: message })
+                setLoading(false)
+                return
             }
+            setLocationError("")
             setForm((current) => ({ ...current, location: resolvedLocation }))
         }
 
