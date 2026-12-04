@@ -54,43 +54,16 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
         L.control.zoom({ position: "bottomright" }).addTo(map)
 
         mapRef.current = map
-        let reverseTimer = null
-        let reverseController = null
-        let reverseRequest = 0
-        let disposed = false
-
         const updateAddress = () => {
             const center = map.getCenter()
             const latitude = Number(center.lat.toFixed(6))
             const longitude = Number(center.lng.toFixed(6))
             setPosition({ latitude, longitude })
-            setAddress("")
-            setAddressLoading(true)
+            // Do not reverse-geocode while the user is still moving the map.
+            // The nearest readable place is resolved only when the form submits.
+            setAddress("Tanlangan nuqta")
+            setAddressLoading(false)
             setAddressError("")
-            if (reverseTimer) window.clearTimeout(reverseTimer)
-
-            const requestNumber = ++reverseRequest
-            reverseTimer = window.setTimeout(async () => {
-                if (reverseController) reverseController.abort()
-                reverseController = new AbortController()
-                const token = localStorage.getItem("token") || ""
-                const result = await api(
-                    `/location-reverse?lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}`,
-                    { token, signal: reverseController.signal }
-                )
-                if (disposed || requestNumber !== reverseRequest || reverseController.signal.aborted) return
-
-                if (result?.ok && result.location) {
-                    setAddress(result.location)
-                    setAddressError("")
-                } else {
-                    // Never block a map selection because the geocoder has no
-                    // nearby POI or is temporarily unavailable.
-                    setAddress("Tanlangan joy")
-                    setAddressError("Aniq joy nomi topilmadi. Koordinatalar ichki masofa hisoblari uchun saqlanadi.")
-                }
-                setAddressLoading(false)
-            }, 300)
         }
 
         const handleMapClick = (event) => {
@@ -108,8 +81,6 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
         return () => {
             disposed = true
             reverseRequest += 1
-            if (reverseTimer) window.clearTimeout(reverseTimer)
-            if (reverseController) reverseController.abort()
             map.off("moveend", updateAddress)
             map.off("click", handleMapClick)
             map.remove()
@@ -193,11 +164,10 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
     }
 
     const confirmSelection = () => {
-        if (!position || addressLoading || !address) return
+        if (!position) return
         onConfirm({
-            // Keep coordinates as hidden map metadata for distance filtering;
-            // the location text is always a human-readable nearby place name.
-            location: address,
+            // The nearest readable place is resolved later, when the form submits.
+            location: "Tanlangan joy",
             latitude: position.latitude,
             longitude: position.longitude
         })
@@ -270,13 +240,13 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
                     <div className="fj-map-address">
                         <span className="fj-map-address-icon" aria-hidden="true">⌖</span>
                         <div>
-                            <strong>{addressLoading ? "Yaqin joy aniqlanmoqda…" : address || "Yaqin atrofda nomlangan joy topilmadi"}</strong>
-                            {addressError && <small className="fj-map-address-error">{addressError}</small>}
+                            <strong>{address || "Nuqta tanlanmagan"}</strong>
+                            <small>Yaqin joy e’lon yuborilganda aniqlanadi.</small>
                         </div>
                     </div>
                     <div className="fj-map-footer-actions">
                         <button type="button" className="fj-map-cancel" onClick={onClose}>Bekor qilish</button>
-                        <button type="button" className="fj-map-confirm" onClick={confirmSelection} disabled={!position || addressLoading}>
+                        <button type="button" className="fj-map-confirm" onClick={confirmSelection} disabled={!position}>
                             Shu joyni tanlash <span aria-hidden="true">→</span>
                         </button>
                     </div>
