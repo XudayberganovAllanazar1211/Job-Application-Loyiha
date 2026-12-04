@@ -4,6 +4,10 @@ import datetime
 import json
 import math
 import sqlite3
+import os
+import threading
+import time
+from collections import OrderedDict
 from flask import jsonify, request, send_from_directory
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -45,6 +49,255 @@ from reminders import maybe_run_deadline_sweep
 def get_services():
     r = db.q("SELECT id,name,parent_id FROM services").fetchall()
     return jsonify(rows(r, ["id", "name", "parent_id"]))
+
+
+# -------- LOCATION SEARCH (PHOTON / OPENSTREETMAP) --------
+_LOCATION_SEARCH_CACHE = OrderedDict()
+_LOCATION_SEARCH_CACHE_LOCK = threading.Lock()
+_LOCATION_SEARCH_CACHE_TTL = 900
+_LOCATION_SEARCH_CACHE_MAX = 512
+
+
+def _photon_location_option(feature):
+    if not isinstance(feature, dict):
+        return None
+    properties = feature.get("properties") or {}
+    if not isinstance(properties, dict):
+        properties = {}
+    name = str(properties.get("name") or "").strip()
+    street = str(properties.get("street") or "").strip()
+    house = str(properties.get("housenumber") or "").strip()
+
+    if name:
+        primary = name
+    elif street:
+        primary = f"{street} {house}".strip()
+    else:
+        primary = house or str(properties.get("city") or properties.get("district") or "").strip()
+
+    if not primary:
+        return None
+
+    context = []
+    candidates = []
+    if street and street.casefold() != primary.casefold():
+        candidates.append(f"{street} {house}".strip() if house else street)
+    candidates.extend([
+        properties.get("neighbourhood"),
+        properties.get("suburb"),
+        properties.get("district"),
+        properties.get("city"),
+        properties.get("county"),
+        properties.get("state"),
+    ])
+
+    for value in candidates:
+        part = str(value or "").strip()
+        if part and part.casefold() != primary.casefold() and part.casefold() not in {
+            item.casefold() for item in context
+        }:
+            context.append(part)
+
+    layer = str(properties.get("type") or "").lower()
+    osm_key = str(properties.get("osm_key") or "").lower()
+    kind = {
+        "house": "Bino / manzil",
+        "street": "Ko‘cha",
+        "locality": "Mahalla / hudud",
+        "district": "Tuman",
+        "city": "Shahar",
+        "county": "Tuman / hudud",
+        "state": "Viloyat",
+    }.get(layer, "Ko‘cha" if osm_key == "highway" else "Joy")
+
+    coordinates = None
+    geometry = feature.get("geometry") or {}
+    raw_coordinates = geometry.get("coordinates") if isinstance(geometry, dict) else None
+    if isinstance(raw_coordinates, (list, tuple)) and len(raw_coordinates) >= 2:
+        try:
+            longitude, latitude = float(raw_coordinates[0]), float(raw_coordinates[1])
+            if (
+                math.isfinite(latitude) and math.isfinite(longitude)
+                and -90 <= latitude <= 90 and -180 <= longitude <= 180
+            ):
+                coordinates = [longitude, latitude]
+        except (TypeError, ValueError):
+            pass
+
+    label = ", ".join([primary, *context])
+    return {
+        "label": label,
+        "primary": primary,
+        "context": ", ".join(context),
+        "kind": kind,
+        "coordinates": coordinates,
+    }
+
+
+@app.route("/location-search")
+def location_search():
+    query = str(request.args.get("q") or "").strip()
+    if len(query) < 3:
+        return jsonify({"results": []})
+    if len(query) > 100:
+        return jsonify({"msg": "Qidiruv matni juda uzun", "results": []}), 400
+
+    cache_key = query.casefold()
+    now = time.monotonic()
+    with _LOCATION_SEARCH_CACHE_LOCK:
+        cached = _LOCATION_SEARCH_CACHE.get(cache_key)
+        if cached and cached[0] > now:
+            _LOCATION_SEARCH_CACHE.move_to_end(cache_key)
+            return jsonify({"results": cached[1], "source": "OpenStreetMap"})
+        if cached:
+            _LOCATION_SEARCH_CACHE.pop(cache_key, None)
+
+    base_url = os.environ.get("LOCATION_SEARCH_URL", "https://photon.komoot.io/api/").strip()
+    if not base_url:
+        base_url = "https://photon.komoot.io/api/"
+    separator = "&" if "?" in base_url else "?"
+    search_url = base_url + separator + urlencode({
+        "q": query,
+        "countrycode": "UZ",
+        "limit": 12,
+        "lang": "uz",
+    })
+
+    try:
+        geocoder_request = URLRequest(
+            search_url,
+            headers={
+                "User-Agent": "FinJob/1.0 (+https://github.com/XudayberganovAllanazar1211/Job-Application-Loyiha)",
+                "Accept": "application/json",
+            },
+        )
+        with urlopen(geocoder_request, timeout=7) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except (HTTPError, URLError, TimeoutError, ValueError, OSError):
+        return jsonify({
+            "msg": "Manzil qidiruvi hozircha ishlamayapti. Manzilni qo‘lda kiritishingiz mumkin.",
+            "results": [],
+        }), 502
+
+    features = data.get("features") if isinstance(data, dict) else []
+    results = []
+    seen = set()
+    for feature in features or []:
+        option = _photon_location_option(feature)
+        if not option:
+            continue
+        key = option["label"].casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        results.append(option)
+        if len(results) >= 12:
+            break
+
+    with _LOCATION_SEARCH_CACHE_LOCK:
+        _LOCATION_SEARCH_CACHE[cache_key] = (time.monotonic() + _LOCATION_SEARCH_CACHE_TTL, results)
+        _LOCATION_SEARCH_CACHE.move_to_end(cache_key)
+        while len(_LOCATION_SEARCH_CACHE) > _LOCATION_SEARCH_CACHE_MAX:
+            _LOCATION_SEARCH_CACHE.popitem(last=False)
+
+    return jsonify({"results": results, "source": "OpenStreetMap"})
+
+
+
+def _parse_location_coordinates(payload, fallback=(None, None)):
+    latitude_raw = payload.get("location_latitude")
+    longitude_raw = payload.get("location_longitude")
+    has_latitude = "location_latitude" in payload
+    has_longitude = "location_longitude" in payload
+
+    if not has_latitude and not has_longitude:
+        return fallback[0], fallback[1], None
+    if not has_latitude or not has_longitude:
+        return None, None, "Xarita koordinatalari to‘liq yuborilmadi."
+    if latitude_raw in (None, "") and longitude_raw in (None, ""):
+        return None, None, None
+
+    try:
+        latitude = float(latitude_raw)
+        longitude = float(longitude_raw)
+    except (TypeError, ValueError):
+        return None, None, "Xarita koordinatalari noto‘g‘ri."
+
+    if not math.isfinite(latitude) or not math.isfinite(longitude):
+        return None, None, "Xarita koordinatalari noto‘g‘ri."
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        return None, None, "Xarita koordinatalari noto‘g‘ri."
+    return latitude, longitude, None
+
+
+_LOCATION_REVERSE_CACHE = OrderedDict()
+_LOCATION_REVERSE_CACHE_TTL = 900
+_LOCATION_REVERSE_CACHE_MAX = 512
+
+
+@app.route("/location-reverse")
+@auth
+def location_reverse():
+    try:
+        latitude = float(request.args.get("lat", ""))
+        longitude = float(request.args.get("lon", ""))
+    except (TypeError, ValueError):
+        return jsonify({"msg": "Xarita koordinatalari noto‘g‘ri"}), 400
+
+    if not math.isfinite(latitude) or not math.isfinite(longitude):
+        return jsonify({"msg": "Xarita koordinatalari noto‘g‘ri"}), 400
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        return jsonify({"msg": "Xarita koordinatalari noto‘g‘ri"}), 400
+
+    cache_key = (round(latitude, 5), round(longitude, 5))
+    now = time.monotonic()
+    with _LOCATION_SEARCH_CACHE_LOCK:
+        cached = _LOCATION_REVERSE_CACHE.get(cache_key)
+        if cached and cached[0] > now:
+            _LOCATION_REVERSE_CACHE.move_to_end(cache_key)
+            return jsonify(cached[1])
+        if cached:
+            _LOCATION_REVERSE_CACHE.pop(cache_key, None)
+
+    base_url = os.environ.get("LOCATION_SEARCH_URL", "https://photon.komoot.io/api/").strip()
+    base_url = base_url.rstrip("/")
+    reverse_url = base_url.rsplit("/", 1)[0] + "/reverse?" + urlencode({
+        "lat": latitude,
+        "lon": longitude,
+        "lang": "uz",
+        "radius": 0.3,
+    })
+
+    try:
+        geocoder_request = URLRequest(
+            reverse_url,
+            headers={
+                "User-Agent": "FinJob/1.0 (+https://github.com/XudayberganovAllanazar1211/Job-Application-Loyiha)",
+                "Accept": "application/json",
+            },
+        )
+        with urlopen(geocoder_request, timeout=7) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except (HTTPError, URLError, TimeoutError, ValueError, OSError):
+        return jsonify({"msg": "Xaritadagi manzilni aniqlab bo‘lmadi"}), 502
+
+    features = data.get("features") if isinstance(data, dict) else []
+    option = _photon_location_option(features[0]) if features else None
+    if not option:
+        return jsonify({"msg": "Bu nuqta uchun aniq manzil topilmadi"}), 404
+
+    result = {
+        "msg": "ok",
+        "location": option["label"],
+        "latitude": latitude,
+        "longitude": longitude,
+    }
+    with _LOCATION_SEARCH_CACHE_LOCK:
+        _LOCATION_REVERSE_CACHE[cache_key] = (time.monotonic() + _LOCATION_REVERSE_CACHE_TTL, result)
+        _LOCATION_REVERSE_CACHE.move_to_end(cache_key)
+        while len(_LOCATION_REVERSE_CACHE) > _LOCATION_REVERSE_CACHE_MAX:
+            _LOCATION_REVERSE_CACHE.popitem(last=False)
+    return jsonify(result)
 
 
 # -------- REVERSE GEOCODING --------
@@ -117,6 +370,9 @@ def add_job():
     fields, error = _validate_job_fields(d)
     if error:
         return error
+    location_latitude, location_longitude, coordinate_error = _parse_location_coordinates(d)
+    if coordinate_error:
+        return jsonify({"msg": coordinate_error}), 400
     deadline, error = _parse_deadline(d.get("deadline"))
     if error:
         return error
@@ -131,8 +387,8 @@ def add_job():
     now_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     insert_result = db.q(
-        """INSERT INTO jobs(user_id,service_id,custom_service,title,description,price,location,worker_id,status,created_at,currency,agreed_price,deadline)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        """INSERT INTO jobs(user_id,service_id,custom_service,title,description,price,location,location_latitude,location_longitude,worker_id,status,created_at,currency,agreed_price,deadline)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (
             request.uid,
             primary_service_id,
@@ -141,6 +397,8 @@ def add_job():
             fields["description"],
             fields["price"],
             fields["location"],
+            location_latitude,
+            location_longitude,
             None,
             "active",
             now_time,
@@ -166,7 +424,7 @@ def update_job(job_id):
     if block_response: return block_response
 
     job = db.q(
-        "SELECT user_id, status, title, description, price, location, deadline FROM jobs WHERE id=?",
+        "SELECT user_id, status, title, description, price, location, deadline, location_latitude, location_longitude FROM jobs WHERE id=?",
         (job_id,),
     ).fetchone()
     if not job or job[0] != request.uid:
@@ -175,6 +433,7 @@ def update_job(job_id):
         return jsonify({"msg": "Faqat faol (hali qabul qilinmagan) ishni tahrirlash mumkin"}), 409
     old_title, old_description, old_price, old_location = job[2], job[3], job[4], job[5]
     old_deadline = job[6] or None
+    old_location_latitude, old_location_longitude = job[7], job[8]
     old_services = _job_service_labels(job_id)
 
     d, image_files, error = _read_job_request()
@@ -183,6 +442,12 @@ def update_job(job_id):
     fields, error = _validate_job_fields(d)
     if error:
         return error
+    location_fallback = (old_location_latitude, old_location_longitude) if fields["location"] == (old_location or "") else (None, None)
+    location_latitude, location_longitude, coordinate_error = _parse_location_coordinates(
+        d, fallback=location_fallback
+    )
+    if coordinate_error:
+        return jsonify({"msg": coordinate_error}), 400
     # Omitting "deadline" keeps the current one; an empty value clears it.
     if "deadline" in d:
         deadline, error = _parse_deadline(d.get("deadline"), current=old_deadline)
@@ -217,6 +482,8 @@ def update_job(job_id):
         or (old_title or "") != fields["title"]
         or (old_description or "") != fields["description"]
         or (old_location or "") != fields["location"]
+        or old_location_latitude != location_latitude
+        or old_location_longitude != location_longitude
         or bool(removed)
         or bool(prepared_images)
         or kept != current_images
@@ -224,7 +491,8 @@ def update_job(job_id):
     now_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     result = db.q(
-        """UPDATE jobs SET service_id=?, custom_service=?, title=?, description=?, price=?, location=?, currency=?,
+        """UPDATE jobs SET service_id=?, custom_service=?, title=?, description=?, price=?, location=?,
+                  location_latitude=?, location_longitude=?, currency=?,
                   deadline=?, edited_at=CASE WHEN ? THEN ? ELSE edited_at END
            WHERE id=? AND user_id=? AND status='active'""",
         (
@@ -234,6 +502,8 @@ def update_job(job_id):
             fields["description"],
             fields["price"],
             fields["location"],
+            location_latitude,
+            location_longitude,
             fields["currency"],
             deadline,
             1 if content_changed else 0,
@@ -319,7 +589,7 @@ def get_jobs():
                (SELECT ji.url FROM job_images ji WHERE ji.job_id = j.id ORDER BY ji.position, ji.id LIMIT 1) as image_url,
                (SELECT COUNT(*) FROM job_images ji WHERE ji.job_id = j.id) as image_count,
                j.edited_at, j.deadline,
-               EXISTS(SELECT 1 FROM ratings rt WHERE rt.job_id = j.id AND rt.from_user = ?) as rated_by_me
+               EXISTS(SELECT 1 FROM ratings rt WHERE rt.job_id = j.id AND rt.from_user = ?) as rated_by_me, j.location_latitude, j.location_longitude
         FROM jobs j
         LEFT JOIN users w ON j.worker_id = w.id
         LEFT JOIN users c ON j.user_id = c.id
@@ -366,6 +636,8 @@ def get_jobs():
             "edited_at",
             "deadline",
             "rated_by_me",
+            "location_latitude",
+            "location_longitude",
         ],
     )
 
@@ -411,7 +683,7 @@ def get_job_detail(job_id):
                j.created_at,
                j.owner_finished, j.worker_finished,
                c.first_name as creator_first, c.last_name as creator_last, c.username as creator_username,
-               j.edited_at, j.deadline
+               j.edited_at, j.deadline, j.location_latitude, j.location_longitude
         FROM jobs j
         LEFT JOIN users u ON j.worker_id = u.id
         LEFT JOIN users c ON j.user_id = c.id
@@ -449,6 +721,8 @@ def get_job_detail(job_id):
         "creator_username": r[20],
         "edited_at": r[21],
         "deadline": r[22],
+        "location_latitude": r[23],
+        "location_longitude": r[24],
         "is_expired": r[5] == "active" and _deadline_passed(r[22]),
         "images": [sign_job_image_url(url) for url in _job_image_urls(r[0])],
         "service_ids": [
