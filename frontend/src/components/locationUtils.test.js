@@ -61,6 +61,7 @@ test("region selection narrows local suggestions to the selected region", () => 
 
 test("combined region and district text is searchable in local suggestions", () => {
     assert.ok(searchLocalLocations("Toshkent Yunusobod").some((item) => item.primary === "Yunusobod tumani"))
+    assert.ok(searchLocalLocations("Tashkent Yunusabad").some((item) => item.primary === "Yunusobod tumani"))
     assert.ok(searchLocalLocations("Namangan Chust").some((item) => item.primary === "Chust tumani"))
 })
 
