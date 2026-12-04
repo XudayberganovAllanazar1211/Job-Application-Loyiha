@@ -174,38 +174,69 @@ def _photon_feature_distance_km(feature, latitude, longitude):
 
 
 def _photon_nearest_named_place(features, latitude, longitude):
+    """Return the nearest named point of interest, never a road or raw address."""
     candidates = []
     for index, feature in enumerate(features or []):
         if not isinstance(feature, dict):
             continue
         properties = feature.get("properties") or {}
         if not isinstance(properties, dict):
-            properties = {}
+            continue
+        name = str(properties.get("name") or "").strip()
+        osm_key = str(properties.get("osm_key") or "").lower()
+        if not name or osm_key not in _LOCATION_POI_OSM_KEYS:
+            continue
         option = _photon_location_option(feature)
         if not option:
             continue
-
-        name = str(properties.get("name") or "").strip()
-        layer = str(properties.get("type") or "").lower()
-        osm_key = str(properties.get("osm_key") or "").lower()
-
-        # A named POI (for example a park, market, school, mosque or mall)
-        # is the desired result. If none exists nearby, use a named local area.
-        if name and osm_key in _LOCATION_POI_OSM_KEYS:
-            priority = 0
-        elif name and layer in _LOCATION_ADMIN_LAYERS:
-            priority = 1
-        elif name and layer not in {"house", "street"} and osm_key != "highway":
-            priority = 2
-        else:
-            priority = 3
-
         distance = _photon_feature_distance_km(feature, latitude, longitude)
-        candidates.append((priority, distance, index, option))
+        candidates.append((distance, index, option))
 
     if not candidates:
         return None
-    return min(candidates, key=lambda candidate: candidate[:3])[3]
+    return min(candidates, key=lambda candidate: candidate[:2])[2]
+
+
+def _photon_city_or_district(features):
+    """Fallback hierarchy: named city first, then named district/local area."""
+    cities = []
+    districts = []
+    for feature in features or []:
+        if not isinstance(feature, dict):
+            continue
+        properties = feature.get("properties") or {}
+        if not isinstance(properties, dict):
+            continue
+        option = _photon_location_option(feature)
+        name = str(properties.get("name") or "").strip()
+        layer = str(properties.get("type") or "").lower()
+        if option and name and layer == "city":
+            cities.append(option)
+        elif option and name and layer in {"district", "locality", "county"}:
+            districts.append(option)
+
+    if cities:
+        return cities[0]
+    if districts:
+        return districts[0]
+
+    # Photon often includes administrative names on nearby POI features instead
+    # of returning separate administrative features.
+    for feature in features or []:
+        properties = feature.get("properties") or {} if isinstance(feature, dict) else {}
+        if not isinstance(properties, dict):
+            continue
+        city = str(properties.get("city") or "").strip()
+        if city:
+            return {"label": city, "primary": city, "context": "", "kind": "Shahar"}
+    for feature in features or []:
+        properties = feature.get("properties") or {} if isinstance(feature, dict) else {}
+        if not isinstance(properties, dict):
+            continue
+        district = str(properties.get("district") or properties.get("county") or "").strip()
+        if district:
+            return {"label": district, "primary": district, "context": "", "kind": "Tuman"}
+    return None
 
 
 @app.route("/location-search")
@@ -360,9 +391,39 @@ def location_reverse():
         return jsonify({"msg": "Xaritadagi manzilni aniqlab bo‘lmadi"}), 502
 
     features = data.get("features") if isinstance(data, dict) else []
+    # First prefer the nearest named POI in the immediate area.
     option = _photon_nearest_named_place(features, latitude, longitude)
+
+    # If there is no POI, resolve a city, then a district/local area. A wider
+    # reverse lookup is used because city/district centroids may be farther away.
     if not option:
-        return jsonify({"msg": "Yaqin atrofda nomlangan joy topilmadi"}), 404
+        option = _photon_city_or_district(features)
+
+    if not option:
+        wider_url = base_url.rsplit("/", 1)[0] + "/reverse?" + urlencode({
+            "lat": latitude,
+            "lon": longitude,
+            "lang": "uz",
+            "radius": 20,
+            "limit": 50,
+        })
+        try:
+            wider_request = URLRequest(
+                wider_url,
+                headers={
+                    "User-Agent": "FinJob/1.0 (+https://github.com/XudayberganovAllanazar1211/Job-Application-Loyiha)",
+                    "Accept": "application/json",
+                },
+            )
+            with urlopen(wider_request, timeout=2.5) as response:
+                wider_data = json.loads(response.read().decode("utf-8"))
+            wider_features = wider_data.get("features") if isinstance(wider_data, dict) else []
+            option = _photon_city_or_district(wider_features)
+        except (HTTPError, URLError, TimeoutError, ValueError, OSError):
+            option = None
+
+    if not option:
+        return jsonify({"msg": "Shahar yoki tuman nomini aniqlab bo‘lmadi"}), 404
 
     result = {
         "msg": "ok",
