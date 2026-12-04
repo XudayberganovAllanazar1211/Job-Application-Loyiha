@@ -34,7 +34,7 @@ test("offline index contains Uzbekistan regions, cities and a broad district lis
     const districts = LOCATIONS.filter((item) => item.kind === "Tuman")
     const cities = LOCATIONS.filter((item) => item.kind === "Shahar")
     assert.equal(LOCATION_REGIONS.length, 14)
-    assert.ok(districts.length >= 150, `Expected at least 150 districts, got ${districts.length}`)
+    assert.ok(districts.length >= 177, `Expected at least 177 districts, got ${districts.length}`)
     assert.ok(cities.length >= 25, `Expected at least 25 city options, got ${cities.length}`)
 })
 
@@ -52,6 +52,12 @@ test("city names, alternate spellings and Cyrillic queries resolve locally", () 
     assert.ok(searchLocalLocations("Shayxontohur").some((item) => item.primary === "Shayxontohur tumani"))
 })
 
+test("the first offline options prioritize Tashkent and major regions", () => {
+    const first = searchLocalLocations("", "", 5)
+    assert.equal(first[0]?.primary, "Toshkent shahri")
+    assert.equal(first[1]?.primary, "Toshkent viloyati")
+})
+
 test("region selection narrows local suggestions to the selected region", () => {
     const items = searchLocalLocations("", "Toshkent shahri", 30)
     assert.ok(items.length >= 13)
@@ -63,6 +69,8 @@ test("combined region and district text is searchable in local suggestions", () 
     assert.ok(searchLocalLocations("Toshkent Yunusobod").some((item) => item.primary === "Yunusobod tumani"))
     assert.ok(searchLocalLocations("Tashkent Yunusabad").some((item) => item.primary === "Yunusobod tumani"))
     assert.ok(searchLocalLocations("Namangan Chust").some((item) => item.primary === "Chust tumani"))
+    assert.ok(searchLocalLocations("Namangan Davlatobod").some((item) => item.primary === "Davlatobod tumani"))
+    assert.ok(searchLocalLocations("Namangan Yangi Namangan").some((item) => item.primary === "Yangi Namangan tumani"))
 })
 
 test("static suggestion names are unique after normalization", () => {
