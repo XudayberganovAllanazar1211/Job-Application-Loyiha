@@ -9,6 +9,7 @@ export default function LocationInput({
     value,
     onChange,
     onMapSelect,
+    token = "",
     initialPosition = null,
     suggestions = [],
     placeholder = "Shahar, tuman yoki viloyatni kiriting",
@@ -244,6 +245,7 @@ export default function LocationInput({
                     open={mapOpen}
                     initialQuery={value || ""}
                     initialPosition={initialPosition}
+                    token={token}
                     onClose={closeMap}
                     onConfirm={confirmMapSelection}
                 />
