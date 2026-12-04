@@ -279,9 +279,9 @@ export function searchLocalLocations(query, selectedRegion = "", limit = 12) {
         ]
         const priority = new Map(popularOrder.map((name, index) => [normalizeLocation(name), index]))
         return source.sort((a, b) =>
+            Number(a.kind !== "Viloyat") - Number(b.kind !== "Viloyat") ||
             (priority.get(normalizeLocation(a.region || a.name)) ?? 99) -
             (priority.get(normalizeLocation(b.region || b.name)) ?? 99) ||
-            Number(a.kind !== "Viloyat") - Number(b.kind !== "Viloyat") ||
             a.label.localeCompare(b.label, "uz")
         ).slice(0, limit)
     }
@@ -310,14 +310,17 @@ export function locationTerms(value) {
     const query = normalizeLocation(value)
     if (!query) return []
 
-    const match = LOCATIONS.find((item) => {
-        const aliases = [...(item.aliases || []), ...(REGION_ALIASES[item.region] || [])]
-        return normalizeLocation(item.name) === query ||
-            aliases.some((alias) => {
-                const normalizedAlias = normalizeLocation(alias)
-                return normalizedAlias === query || normalizedAlias.startsWith(query)
-            })
-    })
+    const candidates = LOCATIONS.map((item) => ({
+        item,
+        aliases: [...(item.aliases || []), ...(REGION_ALIASES[item.region] || [])]
+    }))
+    const exactMatch = candidates.find(({ item, aliases }) =>
+        normalizeLocation(item.name) === query ||
+        aliases.some((alias) => normalizeLocation(alias) === query)
+    )
+    const match = exactMatch || candidates.find(({ aliases }) =>
+        aliases.some((alias) => normalizeLocation(alias).startsWith(query))
+    )?.item
 
     if (!match) return [query]
     const canonicalRegion = match.region || (match.kind === "Viloyat" ? match.name : "")
