@@ -1084,6 +1084,7 @@ export default function Jobs() {
                                                 isMine={String(job.user_id) === userId}
                                                 canPropose={canProposeOn(job)}
                                                 matchedSkills={matchedSkills}
+                                                nearbyDistance={nearbyPosition ? distanceKm(job, nearbyPosition) : null}
                                                 onSelect={selectJob}
                                                 onToggleSave={toggleFavoriteJob}
                                                 onPropose={openProposalModal}
@@ -1121,6 +1122,7 @@ export default function Jobs() {
                                             saved={favoriteJobIds.includes(Number(job.id))}
                                             isMine={String(job.user_id) === userId}
                                             canPropose={canProposeOn(job)}
+                                            nearbyDistance={nearbyPosition ? distanceKm(job, nearbyPosition) : null}
                                             onSelect={selectJob}
                                             onToggleSave={toggleFavoriteJob}
                                             onPropose={openProposalModal}
