@@ -533,6 +533,8 @@ export default function CreateJob() {
         price: form.price && !priceError ? priceNumber : null,
         currency: form.currency,
         location: form.location.trim(),
+        location_latitude: form.location_latitude,
+        location_longitude: form.location_longitude,
         deadline: form.deadline,
         service_name: allServiceNames.join(", "),
         status: "active",
