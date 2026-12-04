@@ -267,6 +267,7 @@ export function searchLocalLocations(query, selectedRegion = "", limit = 12) {
         return source.sort((a, b) =>
             (priority.get(normalizeLocation(a.region || a.name)) ?? 99) -
             (priority.get(normalizeLocation(b.region || b.name)) ?? 99) ||
+            Number(Boolean(a.region)) - Number(Boolean(b.region)) ||
             a.label.localeCompare(b.label, "uz")
         ).slice(0, limit)
     }
