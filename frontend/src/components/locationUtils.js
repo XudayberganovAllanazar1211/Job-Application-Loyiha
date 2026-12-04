@@ -229,7 +229,12 @@ export function normalizeLocation(value) {
 }
 
 const searchableText = (item) => normalizeLocation([
-    item.name, item.primary, item.label, item.region, ...(item.aliases || [])
+    item.name,
+    item.primary,
+    item.label,
+    item.region,
+    ...(REGION_ALIASES[item.region] || []),
+    ...(item.aliases || [])
 ].join(" "))
 
 export function searchLocalLocations(query, selectedRegion = "", limit = 12) {
