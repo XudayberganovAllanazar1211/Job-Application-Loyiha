@@ -389,7 +389,7 @@ export default function CreateJob() {
                 }
 
                 try {
-                    const result = await resolveLocationCoordinates(latitude, longitude, token)
+                    const result = await resolveLocationCoordinates(latitude, longitude, token, api)
                     if (!result.ok) {
                         setLocationError(result.msg)
                         setLocationLoading(false)
@@ -466,7 +466,8 @@ export default function CreateJob() {
                 const locationResult = await resolveLocationCoordinates(
                     form.location_latitude,
                     form.location_longitude,
-                    token
+                    token,
+                    api
                 )
                 if (!locationResult.ok) {
                     const message = locationResult.msg
