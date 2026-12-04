@@ -103,7 +103,7 @@ export function jobFormChecklist({ services = 0, title = "", description = "", p
         { key: "title", label: "Sarlavha (kamida 8 belgi)", done: title.trim().length >= 8, required: true },
         { key: "description", label: "Tavsif (kamida 30 belgi)", done: description.trim().length >= 30, required: true },
         { key: "price", label: "Narx kiritilgan", done: Number.isFinite(priceNumber) && priceNumber > 0, required: true },
-        { key: "location", label: "Manzil ko‘rsatilgan", done: location.trim().length > 0, required: true },
+        { key: "location", label: "Manzil (ixtiyoriy)", done: location.trim().length > 0, required: false },
         { key: "images", label: "Kamida bitta rasm", done: images > 0, required: false }
     ]
 }

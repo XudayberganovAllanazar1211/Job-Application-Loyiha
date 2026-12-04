@@ -50,7 +50,8 @@ test("proposalHighlights marks cheapest and best rated only with a choice", () =
 
 test("jobFormChecklist reports required parts", () => {
     const empty = jobFormChecklist({})
-    assert.equal(empty.filter((item) => item.required && !item.done).length, 5)
+    assert.equal(empty.filter((item) => item.required && !item.done).length, 4)
+    assert.equal(empty.find((item) => item.key === "location").required, false)
     const full = jobFormChecklist({ services: 1, title: "Oshxona jo‘mragini almashtirish", description: "x".repeat(40), price: "200000", location: "Toshkent", images: 1 })
     assert.equal(full.every((item) => item.done), true)
 })

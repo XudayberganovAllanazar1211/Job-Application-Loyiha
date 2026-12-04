@@ -367,7 +367,7 @@ export default function CreateJob() {
         title: missingRequired.some((item) => item.key === "title") ? "Sarlavha kamida 8 belgidan iborat bo‘lsin." : "",
         description: missingRequired.some((item) => item.key === "description") ? "Tavsifni batafsilroq yozing (kamida 30 belgi)." : "",
         price: priceError || (missingRequired.some((item) => item.key === "price") ? "Narxni kiriting." : ""),
-        location: missingRequired.some((item) => item.key === "location") ? "Manzilni kiriting yoki aniqlang." : ""
+        location: ""
     } : { price: priceError }
 
     // ----- location -----
@@ -754,7 +754,7 @@ export default function CreateJob() {
                         {imageError && <div className="cj-error">{imageError}</div>}
                     </Section>
 
-                    <Section step="4" title="Narx va manzil" error={errors.price || errors.location}>
+                    <Section step="4" title="Narx va manzil" error={errors.price}>
                         <div className="cj-row">
                             <label className="cj-field">
                                 <span className="cj-label">Budjet</span>
@@ -775,7 +775,7 @@ export default function CreateJob() {
                                 <span className="cj-soft">{form.price && !priceError ? `${formatPrice(form.price)} so‘m` : "Taxminiy narx — mutaxassislar o‘z narxini taklif qilishi mumkin."}</span>
                             </label>
                             <div className="cj-field cj-location-control">
-                                <label className="cj-label" htmlFor="cj-job-location">Manzil</label>
+                                <label className="cj-label" htmlFor="cj-job-location">Manzil (ixtiyoriy)</label>
                                 <LocationInput
                                     id="cj-job-location"
                                     token={token}
@@ -799,7 +799,7 @@ export default function CreateJob() {
                                         <span className="cj-location-detect-icon" aria-hidden="true">⌖</span>
                                         <span>{locationLoading ? "Joylashuv aniqlanmoqda..." : "Joylashuvimni aniqlash"}</span>
                                     </button>
-                                    <span className="cj-location-hint">Shahar yoki tumanni ko‘rsatish yetarli. Uy manzilingizni kiritmang.</span>
+                                    <span className="cj-location-hint">Bu maydon majburiy emas. Kerak bo‘lsa shahar yoki tumanni ko‘rsating; uy manzilingizni kiritmang.</span>
                                 </div>
                                 <div className="cj-location-quick">
                                     <span className="cj-location-quick-label">Tez tanlash</span>
