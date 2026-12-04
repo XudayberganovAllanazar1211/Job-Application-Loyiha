@@ -341,3 +341,52 @@ export function matchesLocationQuery(location, query) {
     if (!parts.length) return true
     return parts.every((part) => locationTerms(part).some((term) => term && target.includes(term)))
 }
+
+export function parsePhotonLocationResults(payload) {
+    const features = Array.isArray(payload?.features) ? payload.features : []
+    const results = []
+    const seen = new Set()
+
+    for (const feature of features) {
+        const properties = feature?.properties && typeof feature.properties === "object" ? feature.properties : {}
+        const name = String(properties.name || "").trim()
+        const street = String(properties.street || "").trim()
+        const house = String(properties.housenumber || "").trim()
+        const primary = name || [street, house].filter(Boolean).join(" ") || house || String(properties.city || properties.district || "").trim()
+        if (!primary) continue
+
+        const context = []
+        const candidates = [
+            street && street.toLocaleLowerCase() !== primary.toLocaleLowerCase() ? [street, house].filter(Boolean).join(" ") : "",
+            properties.neighbourhood, properties.suburb, properties.city_district, properties.postcode,
+            properties.district, properties.city, properties.county, properties.state
+        ]
+        for (const candidate of candidates) {
+            const part = String(candidate || "").trim()
+            if (part && part.toLocaleLowerCase() !== primary.toLocaleLowerCase() &&
+                !context.some((item) => item.toLocaleLowerCase() === part.toLocaleLowerCase())) context.push(part)
+        }
+
+        const layer = String(properties.type || "").toLowerCase()
+        const osmKey = String(properties.osm_key || "").toLowerCase()
+        const layerKinds = { house:"Bino / manzil", street:"Ko‘cha", locality:"Mahalla / hudud", district:"Tuman", city:"Shahar", county:"Tuman / hudud", state:"Viloyat" }
+        const poiKeys = ["amenity", "tourism", "historic", "leisure", "shop", "healthcare", "office", "craft", "sport", "club", "public_transport", "railway", "aeroway", "natural", "man_made"]
+        const kind = layerKinds[layer] || (osmKey === "building" ? "Bino / manzil" : osmKey === "highway" ? "Ko‘cha" : poiKeys.includes(osmKey) ? "Mo‘ljal" : "Joy")
+
+        const rawCoordinates = feature?.geometry?.coordinates
+        let coordinates = null
+        if (Array.isArray(rawCoordinates) && rawCoordinates.length >= 2) {
+            const longitude = Number(rawCoordinates[0])
+            const latitude = Number(rawCoordinates[1])
+            if (Number.isFinite(latitude) && Number.isFinite(longitude) && latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180) coordinates = [longitude, latitude]
+        }
+
+        const label = [primary, ...context].join(", ")
+        const key = normalizeLocation(label)
+        if (!key || seen.has(key)) continue
+        seen.add(key)
+        results.push({ label, primary, context: context.join(", "), kind, coordinates })
+        if (results.length >= 20) break
+    }
+    return results
+}
