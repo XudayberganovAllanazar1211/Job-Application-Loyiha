@@ -1,5 +1,7 @@
-// Region and populated-place names follow the National Statistics Committee's
-// 2026 administrative-territory tables. The local index works without geocoder access.
+// Offline Uzbekistan location index based on the National Statistics Committee's
+// 2026 district / city tables (SIAT, CC BY 4.0):
+// https://siat.stat.uz/data/307/?lang=uz and https://siat.stat.uz/data/290/?lang=uz
+// Searches against this index do not need a geocoder or an internet connection.
 export const LOCATION_DATA = [
     {
         region: "Qoraqalpog‘iston Respublikasi",
@@ -104,10 +106,20 @@ const REGION_ALIASES = {
     "Surxondaryo viloyati": ["Surkhandarya Region", "Сурхандарьинская область"]
 }
 
+const REGION_PRIORITY = [
+    "Toshkent shahri", "Toshkent viloyati", "Samarqand viloyati",
+    "Farg‘ona viloyati", "Andijon viloyati", "Namangan viloyati",
+    "Buxoro viloyati", "Qashqadaryo viloyati", "Xorazm viloyati"
+]
+
 export const LOCATION_REGIONS = LOCATION_DATA.map((item) => ({
     name: item.region,
     aliases: REGION_ALIASES[item.region] || item.aliases || []
-}))
+})).sort((a, b) => {
+    const ai = REGION_PRIORITY.indexOf(a.name)
+    const bi = REGION_PRIORITY.indexOf(b.name)
+    return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi) || a.name.localeCompare(b.name, "uz")
+})
 
 const CITY_ALIASES = {
     "Nukus": ["Нукус"],
