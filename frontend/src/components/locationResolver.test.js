@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { resolveLocationCoordinates } from "./locationResolver.js"
+import { getUsableLocationFallback, resolveLocationCoordinates } from "./locationResolver.js"
 
 test("resolves a coordinate pair and forwards the auth token", async () => {
     let called
@@ -15,7 +15,7 @@ test("resolves a coordinate pair and forwards the auth token", async () => {
 })
 
 test("rejects generic placeholder labels", async () => {
-    for (const location of ["Tanlangan joy", "Tanlangan nuqta", ""]) {
+    for (const location of ["Tanlangan joy", "Tanlangan nuqta", "Hudud (nomi aniqlanmadi)", ""]) {
         const result = await resolveLocationCoordinates(41.3, 69.2, "", async () => ({ ok: true, location }))
         assert.equal(result.ok, false)
         assert.match(result.msg, /joy nomini|Yaqin atrofdagi/i)
@@ -30,4 +30,12 @@ test("rejects invalid coordinates without making a request", async () => {
     })
     assert.equal(result.ok, false)
     assert.equal(called, false)
+})
+
+
+test("does not accept generic map placeholders as a location fallback", () => {
+    for (const label of ["", "Tanlangan joy", "Tanlangan nuqta", "Hudud (nomi aniqlanmadi)"]) {
+        assert.equal(getUsableLocationFallback(label), "")
+    }
+    assert.equal(getUsableLocationFallback("Yunusobod, Toshkent"), "Yunusobod, Toshkent")
 })
