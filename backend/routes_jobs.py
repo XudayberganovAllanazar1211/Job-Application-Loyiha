@@ -281,17 +281,62 @@ def location_search():
         "lang": "uz",
     })
 
-    try:
-        geocoder_request = URLRequest(
-            search_url,
-            headers={
-                "User-Agent": "FinJob/1.0 (+https://github.com/XudayberganovAllanazar1211/Job-Application-Loyiha)",
-                "Accept": "application/json",
-            },
-        )
-        with urlopen(geocoder_request, timeout=2.0) as response:
-            data = json.loads(response.read().decode("utf-8"))
-    except (HTTPError, URLError, TimeoutError, ValueError, OSError):
+    geocoder_request = URLRequest(
+        search_url,
+        headers={
+            "User-Agent": "FinJob/1.0 (+https://github.com/XudayberganovAllanazar1211/Job-Application-Loyiha)",
+            "Accept": "application/json",
+        },
+    )
+
+    # Public geocoding services can be briefly slow or rate-limited. Give the
+    # provider a realistic timeout and retry transient failures once, while
+    # keeping the total request duration bounded.
+    data = None
+    for attempt in range(2):
+        try:
+            with urlopen(geocoder_request, timeout=6.0) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            break
+        except HTTPError as error:
+            status_code = error.code
+            app.logger.warning(
+                "Location search provider returned HTTP %s (attempt %s/2).",
+                status_code,
+                attempt + 1,
+            )
+            retryable = status_code in {408, 425, 429} or 500 <= status_code <= 599
+            if attempt == 0 and retryable:
+                time.sleep(0.25)
+                continue
+            return jsonify({
+                "msg": "Manzil qidiruvi hozircha ishlamayapti. Manzilni qo‘lda kiritishingiz mumkin.",
+                "results": [],
+            }), 502
+        except (URLError, TimeoutError, OSError) as error:
+            app.logger.warning(
+                "Location search provider connection failed (%s, attempt %s/2).",
+                type(error).__name__,
+                attempt + 1,
+            )
+            if attempt == 0:
+                time.sleep(0.25)
+                continue
+            return jsonify({
+                "msg": "Manzil qidiruvi hozircha ishlamayapti. Manzilni qo‘lda kiritishingiz mumkin.",
+                "results": [],
+            }), 502
+        except (UnicodeDecodeError, ValueError) as error:
+            app.logger.warning(
+                "Location search provider returned invalid JSON (%s).",
+                type(error).__name__,
+            )
+            return jsonify({
+                "msg": "Manzil qidiruvi hozircha ishlamayapti. Manzilni qo‘lda kiritishingiz mumkin.",
+                "results": [],
+            }), 502
+
+    if data is None:
         return jsonify({
             "msg": "Manzil qidiruvi hozircha ishlamayapti. Manzilni qo‘lda kiritishingiz mumkin.",
             "results": [],
