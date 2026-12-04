@@ -2340,7 +2340,6 @@ class JobPlatformTestCase(unittest.TestCase):
         self.assertIn("Toshkent", fallback_result.get_json()["location"])
         self.assertIn("nominatim.openstreetmap.org/reverse", fallback_geocoder.call_args.args[0].full_url)
 
-        # Empty provider responses expire quickly, and requests never wait for the old 7s timeout.
         # Forward search must request a sufficiently broad set of detailed address results.
         detailed_query = "FinJob-location-detailed-search-regression"
         detailed_feature = {
@@ -2370,6 +2369,7 @@ class JobPlatformTestCase(unittest.TestCase):
         self.assertIn("100000", detailed.get_json()["results"][0]["context"])
         self.assertIn("limit=20", detailed_geocoder.call_args.args[0].full_url)
 
+        # Empty provider responses expire quickly, and requests never wait for the old 7s timeout.
         empty_query = "FinJob-location-empty-cache-regression"
         empty_response = mock.MagicMock()
         empty_response.__enter__.return_value.read.return_value = json.dumps({"features": []}).encode("utf-8")
