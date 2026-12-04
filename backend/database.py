@@ -73,6 +73,8 @@ class DB:
                 price INTEGER,
                 currency TEXT DEFAULT 'UZS',
                 location TEXT,
+                location_latitude REAL,
+                location_longitude REAL,
                 worker_id INTEGER,
                 status TEXT,
                 created_at TEXT,
@@ -83,6 +85,10 @@ class DB:
         """)
 
         job_columns = [row[1] for row in cursor.execute("PRAGMA table_info(jobs)").fetchall()]
+        if "location_latitude" not in job_columns:
+            cursor.execute("ALTER TABLE jobs ADD COLUMN location_latitude REAL")
+        if "location_longitude" not in job_columns:
+            cursor.execute("ALTER TABLE jobs ADD COLUMN location_longitude REAL")
         if "owner_finished" not in job_columns:
             cursor.execute("ALTER TABLE jobs ADD COLUMN owner_finished INTEGER NOT NULL DEFAULT 0")
         if "worker_finished" not in job_columns:
