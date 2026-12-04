@@ -68,5 +68,8 @@ export function locationTerms(value) {
 
 export function matchesLocationQuery(location, query) {
     const target = normalizeLocation(location)
-    return locationTerms(query).some((term) => term && target.includes(term))
+    if (!target) return false
+    const parts = String(query || "").split(/[,;|]/).map((part) => part.trim()).filter(Boolean)
+    if (!parts.length) return true
+    return parts.every((part) => locationTerms(part).some((term) => term && target.includes(term)))
 }
