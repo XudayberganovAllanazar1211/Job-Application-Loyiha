@@ -1,8 +1,6 @@
-import { api } from "../api.js"
-
 const UNRESOLVED_LABELS = new Set(["", "tanlangan joy", "tanlangan nuqta"])
 
-export async function resolveLocationCoordinates(latitude, longitude, token = "", request = api) {
+export async function resolveLocationCoordinates(latitude, longitude, token = "", request) {
     const lat = Number(latitude)
     const lon = Number(longitude)
     if (
