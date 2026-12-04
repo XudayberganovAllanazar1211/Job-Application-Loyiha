@@ -387,26 +387,13 @@ export default function CreateJob() {
                     return
                 }
 
-                try {
-                    const result = await api(
-                        `/location-reverse?lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}`,
-                        { token }
-                    )
-                    const location = result?.ok && result.location
-                        ? result.location
-                        : `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`
-                    setLocation(location, { latitude, longitude })
-                    setLocationError(
-                        accuracy > 1000
-                            ? `Joylashuv taxminan ${Math.round(accuracy)} metr aniqlikda topildi. Xaritada tekshirib oling.`
-                            : result?.ok ? "" : "Koordinatalar olindi, lekin manzil nomini aniqlab bo‘lmadi."
-                    )
-                } catch {
-                    setLocation(`${latitude.toFixed(6)}, ${longitude.toFixed(6)}`, { latitude, longitude })
-                    setLocationError("Koordinatalar olindi, lekin manzil nomini aniqlab bo‘lmadi.")
-                } finally {
-                    setLocationLoading(false)
-                }
+                setLocation("Tanlangan joy", { latitude, longitude })
+                setLocationError(
+                    accuracy > 1000
+                        ? `Joylashuv taxminan ${Math.round(accuracy)} metr aniqlikda topildi. Xaritada tekshirib oling.`
+                        : "Yaqin joy e’lon yuborilganda aniqlanadi."
+                )
+                setLocationLoading(false)
             },
             (error) => {
                 setLocationLoading(false)
@@ -452,6 +439,29 @@ export default function CreateJob() {
         }
 
         setLoading(true)
+        let resolvedLocation = form.location.trim()
+
+        // Resolve the nearest named place only at submission time. While the
+        // user is choosing a pin, the app stores coordinates without geocoding.
+        if (form.location_latitude != null && form.location_longitude != null) {
+            try {
+                const locationResult = await api(
+                    `/location-reverse?lat=${encodeURIComponent(form.location_latitude)}&lon=${encodeURIComponent(form.location_longitude)}`,
+                    { token }
+                )
+                if (locationResult?.ok && locationResult.location) {
+                    resolvedLocation = locationResult.location
+                } else if (!resolvedLocation || resolvedLocation === "Tanlangan joy") {
+                    resolvedLocation = "Tanlangan joy"
+                }
+            } catch {
+                if (!resolvedLocation || resolvedLocation === "Tanlangan joy") {
+                    resolvedLocation = "Tanlangan joy"
+                }
+            }
+            setForm((current) => ({ ...current, location: resolvedLocation }))
+        }
+
         const payload = {
             service_id: selectedServiceIds.length ? Number(selectedServiceIds[0]) : null,
             service_ids: selectedServiceIds.map(Number),
@@ -461,7 +471,7 @@ export default function CreateJob() {
             description: form.description.trim(),
             price: priceNumber,
             currency: form.currency,
-            location: form.location.trim(),
+            location: resolvedLocation,
             location_latitude: form.location_latitude,
             location_longitude: form.location_longitude,
             deadline: form.deadline || ""
