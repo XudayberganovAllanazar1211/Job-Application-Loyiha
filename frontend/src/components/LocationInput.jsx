@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { api } from "../api"
-import { LOCATION_REGIONS, searchLocalLocations, normalizeLocation } from "./locationUtils"
+import { searchLocalLocations, normalizeLocation } from "./locationUtils"
 import MapLocationPicker from "./MapLocationPicker"
 
 const EMPTY_LOCATION_OPTIONS = []
@@ -21,17 +21,14 @@ export default function LocationInput({
     const [open, setOpen] = useState(false)
     const [mapOpen, setMapOpen] = useState(false)
     const [activeIndex, setActiveIndex] = useState(0)
-    const [selectedRegion, setSelectedRegion] = useState("")
     const [remoteSearch, setRemoteSearch] = useState({ query: "", results: [], status: "idle" })
     const searchCache = useRef(new Map())
     const listId = id ? `${id}-suggestions` : "finjob-location-suggestions"
     const currentQuery = String(value || "").trim()
-    const remoteQuery = [currentQuery, selectedRegion].filter(Boolean).filter((part, index, all) =>
-        all.findIndex((item) => normalizeLocation(item) === normalizeLocation(part)) === index
-    ).join(", ").slice(0, 100)
+    const remoteQuery = currentQuery.slice(0, 100)
     const localOptions = useMemo(
-        () => searchLocalLocations(currentQuery, selectedRegion, 30),
-        [currentQuery, selectedRegion]
+        () => searchLocalLocations(currentQuery, "", 30),
+        [currentQuery]
     )
     const hasExactLocalMatch = localOptions.some((item) =>
         normalizeLocation(item.primary) === normalizeLocation(currentQuery) ||
@@ -148,24 +145,6 @@ export default function LocationInput({
 
     return (
         <div className="fj-location-field">
-            <label className="fj-location-region-field" htmlFor={id ? `${id}-region` : "finjob-location-region"}>
-                <span>Viloyat yoki hudud</span>
-                <select
-                    id={id ? `${id}-region` : "finjob-location-region"}
-                    className="input fj-location-region-select"
-                    value={selectedRegion}
-                    onChange={(event) => {
-                        const region = event.target.value
-                        setSelectedRegion(region)
-                        if (region && !String(value || "").trim()) onChange(region)
-                    }}
-                >
-                    <option value="">Barcha hududlar</option>
-                    {LOCATION_REGIONS.map((region) => (
-                        <option key={region.name} value={region.name}>{region.name}</option>
-                    ))}
-                </select>
-            </label>
             <div className="fj-location-input-wrap">
                 <input
                     id={id}

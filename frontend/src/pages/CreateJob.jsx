@@ -18,7 +18,6 @@ const TITLE_MAX = 160
 const DESCRIPTION_MAX = 5000
 const DRAFT_KEY = "finjob-job-draft"
 const EMPTY_FORM = { title: "", description: "", price: "", currency: "UZS", location: "", location_latitude: null, location_longitude: null, deadline: "" }
-const LOCATION_SHORTCUTS = ["Toshkent shahri", "Andijon", "Buxoro", "Farg‘ona", "Jizzax", "Guliston", "Navoiy", "Namangan", "Nukus", "Qarshi", "Samarqand", "Termiz", "Urganch", "Xiva"]
 const DEADLINE_SHORTCUTS = [
     { label: "3 kun", days: 3 },
     { label: "1 hafta", days: 7 },
@@ -800,26 +799,6 @@ export default function CreateJob() {
                                         <span>{locationLoading ? "Joylashuv aniqlanmoqda..." : "Joylashuvimni aniqlash"}</span>
                                     </button>
                                     <span className="cj-location-hint">Bu maydon majburiy emas. Kerak bo‘lsa shahar yoki tumanni ko‘rsating; uy manzilingizni kiritmang.</span>
-                                </div>
-                                <div className="cj-location-quick">
-                                    <span className="cj-location-quick-label">Tez tanlash</span>
-                                    <div className="cj-location-chips">
-                                        {LOCATION_SHORTCUTS.map((location) => (
-                                            <button
-                                                key={location}
-                                                type="button"
-                                                className={`cj-location-chip${form.location === location ? " selected" : ""}`}
-                                                aria-pressed={form.location === location}
-                                                onClick={() => {
-                                                    setLocation(location)
-                                                    setLocationError("")
-                                                }}
-                                            >
-                                                {location}
-                                                {form.location === location && <span aria-hidden="true">✓</span>}
-                                            </button>
-                                        ))}
-                                    </div>
                                 </div>
                                 {locationError && <span className="cj-soft warn cj-location-error" role="status">{locationError}</span>}
                             </div>
