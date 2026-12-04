@@ -1486,6 +1486,76 @@ class JobPlatformTestCase(unittest.TestCase):
         self.assertIn("job_status", conversation)
 
 
+    def test_10d3_incremental_chat_sync_cursors_edits_reads_and_resync(self):
+        owner_token = self.client.post("/login", json={"username": "tester_creator", "password": "Password123!"}).get_json()["token"]
+        worker_token = self.client.post("/login", json={"username": "tester_worker", "password": "Password123!"}).get_json()["token"]
+        owner = {"Authorization": f"Bearer {owner_token}"}
+        worker = {"Authorization": f"Bearer {worker_token}"}
+        job_id = main.db.q("SELECT id FROM jobs WHERE title='Build Web App' ORDER BY id DESC LIMIT 1").fetchone()[0]
+
+        sent = self.client.post("/message", headers=owner, json={"job_id": job_id, "message": "incremental original"})
+        self.assertEqual(sent.status_code, 200)
+        message_id = sent.get_json()["id"]
+
+        owner_initial_response = self.client.get(
+            f"/messages/{job_id}?limit=100&mark_read=0", headers=owner
+        )
+        self.assertEqual(owner_initial_response.status_code, 200)
+        owner_initial = owner_initial_response.get_json()
+        self.assertEqual(owner_initial["messages"][-1]["id"], message_id)
+        self.assertGreater(owner_initial["messages"][-1]["change_seq"], 0)
+        self.assertIn("cursor", owner_initial)
+        self.assertIn("has_more", owner_initial)
+
+        worker_initial = self.client.get(
+            f"/messages/{job_id}?limit=100&mark_read=1", headers=worker
+        ).get_json()
+        self.assertTrue(worker_initial["messages"][-1]["read_at"])
+
+        from urllib.parse import quote
+        anchor_time = quote(owner_initial["messages"][-1]["sent_at"], safe="")
+        read_update = self.client.get(
+            f"/messages/{job_id}?after_id={message_id}&since={owner_initial['cursor']}&mark_read=0&anchor={anchor_time}",
+            headers=owner,
+        ).get_json()
+        changed = {item["id"]: item for item in read_update["changed"]}
+        self.assertIn(message_id, changed)
+        self.assertTrue(changed[message_id]["read_at"])
+
+        edited = self.client.patch(
+            f"/message/{message_id}", headers=owner, json={"message": "incremental edited"}
+        )
+        self.assertEqual(edited.status_code, 200)
+        edit_update = self.client.get(
+            f"/messages/{job_id}?after_id={message_id}&since={worker_initial['cursor']}&mark_read=0&anchor={anchor_time}",
+            headers=worker,
+        ).get_json()
+        changed = {item["id"]: item for item in edit_update["changed"]}
+        self.assertEqual(changed[message_id]["message"], "incremental edited")
+
+        reply = self.client.post(
+            "/message", headers=worker,
+            json={"job_id": job_id, "message": "new incremental reply", "reply_to_id": message_id},
+        )
+        self.assertEqual(reply.status_code, 200)
+        new_update = self.client.get(
+            f"/messages/{job_id}?after_id={message_id}&since={read_update['cursor']}&mark_read=0&anchor={anchor_time}",
+            headers=owner,
+        ).get_json()
+        self.assertEqual([item["id"] for item in new_update["messages"]], [reply.get_json()["id"]])
+
+        resync = self.client.get(
+            f"/messages/{job_id}?after_id={message_id}&since={new_update['cursor']}&mark_read=0&anchor=wrong-anchor",
+            headers=owner,
+        ).get_json()
+        self.assertTrue(resync["resync"])
+        self.assertEqual(resync["messages"][-1]["id"], reply.get_json()["id"])
+
+        invalid = self.client.get(
+            f"/messages/{job_id}?after_id=bad&since=0", headers=owner
+        )
+        self.assertEqual(invalid.status_code, 400)
+
     def test_11_moderation_blocks_appeals_flow(self):
         admin_login = self.client.post(
             "/login",
