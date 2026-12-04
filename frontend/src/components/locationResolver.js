@@ -1,4 +1,4 @@
-const UNRESOLVED_LABELS = new Set(["", "tanlangan joy", "tanlangan nuqta"])
+const UNRESOLVED_LABELS = new Set(["", "tanlangan joy", "tanlangan nuqta", "hudud (nomi aniqlanmadi)"])
 
 export async function resolveLocationCoordinates(latitude, longitude, token = "", request, signal) {
     const lat = Number(latitude)
