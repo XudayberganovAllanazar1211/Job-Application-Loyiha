@@ -15,7 +15,7 @@ test("resolves a coordinate pair and forwards the auth token", async () => {
 })
 
 test("rejects generic placeholder labels", async () => {
-    for (const location of ["Tanlangan joy", "Tanlangan nuqta", ""]) {
+    for (const location of ["Tanlangan joy", "Tanlangan nuqta", "Hudud (nomi aniqlanmadi)", ""]) {
         const result = await resolveLocationCoordinates(41.3, 69.2, "", async () => ({ ok: true, location }))
         assert.equal(result.ok, false)
         assert.match(result.msg, /joy nomini|Yaqin atrofdagi/i)
