@@ -30,19 +30,15 @@ export default function LocationInput({
         () => searchLocalLocations(currentQuery, "", 30),
         [currentQuery]
     )
-    const hasExactLocalMatch = localOptions.some((item) =>
-        normalizeLocation(item.primary) === normalizeLocation(currentQuery) ||
-        (item.aliases || []).some((alias) => normalizeLocation(alias) === normalizeLocation(currentQuery))
-    )
     const remoteOptions = remoteSearch.query === remoteQuery ? remoteSearch.results : EMPTY_LOCATION_OPTIONS
-    const searchState = localOptions.length > 0 || remoteQuery.length < 3
+    const searchState = remoteQuery.length < 3
         ? "idle"
         : remoteSearch.query === remoteQuery
             ? remoteSearch.status
             : open ? "waiting" : "idle"
 
     useEffect(() => {
-        if (!open || currentQuery.length < 3 || hasExactLocalMatch) return undefined
+        if (!open || currentQuery.length < 3) return undefined
         const query = remoteQuery
         if (query.length < 3) return undefined
 
@@ -78,7 +74,7 @@ export default function LocationInput({
             window.clearTimeout(timer)
             controller.abort()
         }
-    }, [remoteQuery, open, currentQuery, hasExactLocalMatch])
+    }, [remoteQuery, open, currentQuery])
 
     const options = useMemo(() => {
         const unique = new Map()
@@ -193,6 +189,7 @@ export default function LocationInput({
                                 {index === activeIndex && <span className="fj-location-option-enter" aria-hidden="true">Enter ↵</span>}
                             </button>
                         ))}
+                        {searchState === "loading" && <div className="fj-location-search-status" role="status">Ko‘cha, bino va mo‘ljallar ham qidirilmoqda…</div>}
                         {remoteOptions.length > 0 && <div className="fj-location-attribution">© OpenStreetMap contributors</div>}
                     </div>
                 )}
