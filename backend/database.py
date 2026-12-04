@@ -439,7 +439,7 @@ class DB:
         cursor.execute("UPDATE messages SET change_seq=id WHERE change_seq=0")
         cursor.execute("""
             INSERT INTO chat_change_counters(job_id,seq)
-            SELECT job_id, MAX(change_seq) FROM messages GROUP BY job_id
+            SELECT job_id, MAX(change_seq) FROM messages WHERE job_id IS NOT NULL GROUP BY job_id
             ON CONFLICT(job_id) DO UPDATE SET seq=MAX(seq,excluded.seq)
         """)
         cursor.execute("""
