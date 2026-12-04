@@ -2269,7 +2269,7 @@ class JobPlatformTestCase(unittest.TestCase):
                 headers=headers,
             )
         self.assertEqual(district_result.status_code, 200, district_result.get_json())
-        self.assertEqual(district_result.get_json()["location"], "Yunusobod")
+        self.assertEqual(district_result.get_json()["location"], "Yunusobod, Toshkent")
 
         # Empty provider responses expire quickly, and requests never wait for the old 7s timeout.
         empty_query = "FinJob-location-empty-cache-regression"
