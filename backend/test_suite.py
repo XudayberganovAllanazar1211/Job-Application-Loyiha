@@ -2184,6 +2184,9 @@ class JobPlatformTestCase(unittest.TestCase):
         self.assertEqual(empty.status_code, 200, empty.get_json())
         self.assertEqual(empty.get_json()["results"], [])
         self.assertEqual(geocoder.call_args.kwargs["timeout"], 2.0)
+        empty_again = self.client.get(f"/location-search?q={empty_query}")
+        self.assertEqual(empty_again.get_json()["results"], [])
+        self.assertEqual(geocoder.call_count, 1, "empty responses should be reused briefly instead of hammering the provider")
         empty_cache_expiry = routes_jobs._LOCATION_SEARCH_CACHE[empty_query.casefold()][0]
         self.assertLessEqual(empty_cache_expiry - routes_jobs.time.monotonic(), 45)
 
