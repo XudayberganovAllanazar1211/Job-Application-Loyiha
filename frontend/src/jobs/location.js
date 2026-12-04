@@ -1,10 +1,14 @@
 function coordinates(point) {
     if (!point || typeof point !== "object") return null
-    const latitude = Number(point.latitude ?? point.location_latitude)
-    const longitude = Number(point.longitude ?? point.location_longitude)
+    const rawLatitude = point.latitude ?? point.location_latitude
+    const rawLongitude = point.longitude ?? point.location_longitude
     if (
-        point.latitude == null && point.location_latitude == null ||
-        point.longitude == null && point.location_longitude == null ||
+        rawLatitude == null || String(rawLatitude).trim() === "" ||
+        rawLongitude == null || String(rawLongitude).trim() === ""
+    ) return null
+    const latitude = Number(rawLatitude)
+    const longitude = Number(rawLongitude)
+    if (
         !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
         latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180
     ) return null
