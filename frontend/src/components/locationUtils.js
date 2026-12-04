@@ -41,7 +41,7 @@ export const LOCATION_DATA = [
         region: "Namangan viloyati",
         aliases: ["Namangan Region", "Наманганская область"],
         cities: ["Namangan"],
-        districts: ["Mingbuloq", "Kosonsoy", "Namangan", "Norin", "Pop", "To‘raqo‘rg‘on", "Uychi", "Uchqo‘rg‘on", "Chortoq", "Chust", "Yangiqo‘rg‘on"]
+        districts: ["Mingbuloq", "Kosonsoy", "Namangan", "Norin", "Pop", "To‘raqo‘rg‘on", "Uychi", "Uchqo‘rg‘on", "Chortoq", "Chust", "Yangiqo‘rg‘on", "Davlatobod", "Yangi Namangan"]
     },
     {
         region: "Samarqand viloyati",
@@ -171,6 +171,8 @@ const DISTRICT_ALIASES = {
     "To‘raqo‘rg‘on": ["Turaqurgan", "Туракурган"],
     "Uchqo‘rg‘on": ["Uchqurgan", "Учкургон"],
     "Yangiqo‘rg‘on": ["Yangikurgan", "Янгикурган"],
+    "Davlatobod": ["Давлатобод"],
+    "Yangi Namangan": ["Yangi Namangan tumani", "Янги Наманган"],
     "Oltinko‘l": ["Altinkul", "Олтинкуль"],
     "Qo‘rg‘ontepa": ["Kurgantepa", "Кургантепа"],
     "Marhamat": ["Markhamat", "Мархамат"],
@@ -255,7 +257,19 @@ export function searchLocalLocations(query, selectedRegion = "", limit = 12) {
         normalizeLocation(item.region || "").includes(normalizedRegion)
     )
 
-    if (!tokens.length) return source.slice(0, limit)
+    if (!tokens.length) {
+        const popularOrder = [
+            "Toshkent shahri", "Toshkent viloyati", "Samarqand viloyati",
+            "Farg‘ona viloyati", "Andijon viloyati", "Namangan viloyati",
+            "Buxoro viloyati", "Qashqadaryo viloyati", "Xorazm viloyati"
+        ]
+        const priority = new Map(popularOrder.map((name, index) => [normalizeLocation(name), index]))
+        return source.sort((a, b) =>
+            (priority.get(normalizeLocation(a.region || a.name)) ?? 99) -
+            (priority.get(normalizeLocation(b.region || b.name)) ?? 99) ||
+            a.label.localeCompare(b.label, "uz")
+        ).slice(0, limit)
+    }
 
     const matches = []
     for (const item of source) {
