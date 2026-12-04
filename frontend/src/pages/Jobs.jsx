@@ -907,16 +907,17 @@ export default function Jobs() {
                                     <div className="jobs-filter-grid">
                                         <label><span>Minimal narx</span><input className="input" type="number" min="0" placeholder="0" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} /></label>
                                         <label><span>Maksimal narx</span><input className="input" type="number" min="0" placeholder="Cheklovsiz" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} /></label>
-                                        <label style={{ gridColumn: "1 / -1" }}>
-                                            <span>Joylashuv</span>
+                                        <div style={{ gridColumn: "1 / -1" }}>
+                                            <label htmlFor="jobs-location-filter">Joylashuv</label>
                                             <LocationInput
+                                                id="jobs-location-filter"
                                                 className="input"
                                                 placeholder="Shahar, tuman yoki viloyat"
                                                 value={locationFilter}
                                                 suggestions={availableLocations}
                                                 onChange={setLocationFilter}
                                             />
-                                        </label>
+                                        </div>
                                         <div className="fj-nearby-filter" style={{ gridColumn: "1 / -1" }}>
                                             <div className="fj-nearby-filter-head">
                                                 <div>
