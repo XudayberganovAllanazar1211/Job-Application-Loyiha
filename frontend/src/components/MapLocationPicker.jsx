@@ -15,6 +15,8 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
     const [position, setPosition] = useState(null)
     const [address, setAddress] = useState("")
     const [addressError, setAddressError] = useState("")
+    const [manualLocation, setManualLocation] = useState("")
+    const [needsManualLocation, setNeedsManualLocation] = useState(false)
     const [locating, setLocating] = useState(false)
     const [resolving, setResolving] = useState(false)
 
@@ -163,8 +165,20 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
 
     const confirmSelection = async () => {
         if (!position || resolving) return
+
+        const manual = manualLocation.trim()
+        if (manual) {
+            onConfirm({
+                location: manual,
+                latitude: position.latitude,
+                longitude: position.longitude
+            })
+            return
+        }
+
         setResolving(true)
         setAddressError("")
+        setNeedsManualLocation(false)
 
         let resolvedLocation = ""
         const controller = new AbortController()
@@ -184,12 +198,20 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
             window.clearTimeout(timeout)
         }
 
-        // Keep the user's searched place as a useful fallback. If there was no search,
-        // use an explicit honest label rather than forcing the user to pick the point again.
+        // Reuse an existing meaningful location label when available, but never
+        // save a generic placeholder as if it were a real city or district.
         const fallbackLocation = String(initialQuery || "").trim()
-        const location = resolvedLocation || fallbackLocation || "Hudud (nomi aniqlanmadi)"
+        const isGenericLabel = /^(tanlangan joy|tanlangan nuqta|hudud(?: \(nomi aniqlanmadi\))?)$/i.test(fallbackLocation)
+        const location = resolvedLocation || (!isGenericLabel ? fallbackLocation : "")
 
         setResolving(false)
+        if (!location) {
+            setAddress("Joy nomi aniqlanmadi")
+            setAddressError("Avtomatik aniqlash ishlamadi. Shahar, tuman yoki bino nomini kiriting.")
+            setNeedsManualLocation(true)
+            return
+        }
+
         onConfirm({
             location,
             latitude: position.latitude,
@@ -266,11 +288,23 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
                         <div>
                             <strong>{address || "Nuqta tanlanmagan"}</strong>
                             <small>{addressError || "Tanlangan nuqtaga eng yaqin joy nomi shu yerda ko‘rinadi."}</small>
+                            {needsManualLocation && (
+                                <input
+                                    className="fj-map-manual-location"
+                                    type="text"
+                                    maxLength={160}
+                                    value={manualLocation}
+                                    onChange={(event) => setManualLocation(event.target.value)}
+                                    placeholder="Masalan: Yunusobod, Toshkent"
+                                    aria-label="Shahar, tuman yoki bino nomi"
+                                    autoComplete="address-level2"
+                                />
+                            )}
                         </div>
                     </div>
                     <div className="fj-map-footer-actions">
                         <button type="button" className="fj-map-cancel" onClick={onClose}>Bekor qilish</button>
-                        <button type="button" className="fj-map-confirm" onClick={confirmSelection} disabled={!position || resolving}>
+                        <button type="button" className="fj-map-confirm" onClick={confirmSelection} disabled={!position || resolving || (needsManualLocation && !manualLocation.trim())}>
                             {resolving ? "Joy nomi aniqlanmoqda…" : "Shu joyni tanlash"} <span aria-hidden="true">→</span>
                         </button>
                     </div>
