@@ -55,6 +55,7 @@ def get_services():
 _LOCATION_SEARCH_CACHE = OrderedDict()
 _LOCATION_SEARCH_CACHE_LOCK = threading.Lock()
 _LOCATION_SEARCH_CACHE_TTL = 900
+_LOCATION_SEARCH_EMPTY_CACHE_TTL = 45
 _LOCATION_SEARCH_CACHE_MAX = 512
 
 
@@ -142,7 +143,7 @@ def location_search():
     if len(query) > 100:
         return jsonify({"msg": "Qidiruv matni juda uzun", "results": []}), 400
 
-    cache_key = query.casefold()
+    cache_key = " ".join(query.casefold().split())
     now = time.monotonic()
     with _LOCATION_SEARCH_CACHE_LOCK:
         cached = _LOCATION_SEARCH_CACHE.get(cache_key)
@@ -159,7 +160,7 @@ def location_search():
     search_url = base_url + separator + urlencode({
         "q": query,
         "countrycode": "UZ",
-        "limit": 12,
+        "limit": 8,
         "lang": "uz",
     })
 
@@ -171,7 +172,7 @@ def location_search():
                 "Accept": "application/json",
             },
         )
-        with urlopen(geocoder_request, timeout=7) as response:
+        with urlopen(geocoder_request, timeout=2.0) as response:
             data = json.loads(response.read().decode("utf-8"))
     except (HTTPError, URLError, TimeoutError, ValueError, OSError):
         return jsonify({
@@ -195,7 +196,8 @@ def location_search():
             break
 
     with _LOCATION_SEARCH_CACHE_LOCK:
-        _LOCATION_SEARCH_CACHE[cache_key] = (time.monotonic() + _LOCATION_SEARCH_CACHE_TTL, results)
+        cache_ttl = _LOCATION_SEARCH_CACHE_TTL if results else _LOCATION_SEARCH_EMPTY_CACHE_TTL
+        _LOCATION_SEARCH_CACHE[cache_key] = (time.monotonic() + cache_ttl, results)
         _LOCATION_SEARCH_CACHE.move_to_end(cache_key)
         while len(_LOCATION_SEARCH_CACHE) > _LOCATION_SEARCH_CACHE_MAX:
             _LOCATION_SEARCH_CACHE.popitem(last=False)
@@ -276,7 +278,7 @@ def location_reverse():
                 "Accept": "application/json",
             },
         )
-        with urlopen(geocoder_request, timeout=7) as response:
+        with urlopen(geocoder_request, timeout=2.5) as response:
             data = json.loads(response.read().decode("utf-8"))
     except (HTTPError, URLError, TimeoutError, ValueError, OSError):
         return jsonify({"msg": "Xaritadagi manzilni aniqlab bo‘lmadi"}), 502
@@ -331,7 +333,7 @@ def reverse_geocode():
                 "Accept": "application/json",
             },
         )
-        with urlopen(geocoder_request, timeout=6) as response:
+        with urlopen(geocoder_request, timeout=3.0) as response:
             data = json.loads(response.read().decode("utf-8"))
     except (HTTPError, URLError, TimeoutError, ValueError):
         return jsonify({"msg": "Joylashuv manzilini aniqlab bo'lmadi"}), 502

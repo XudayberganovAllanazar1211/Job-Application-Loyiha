@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { api } from "../api"
-import { LOCATION_REGIONS, LOCATIONS, locationTerms, normalizeLocation } from "./locationUtils"
+import { LOCATION_REGIONS, searchLocalLocations, normalizeLocation } from "./locationUtils"
 import MapLocationPicker from "./MapLocationPicker"
 
 const EMPTY_LOCATION_OPTIONS = []
@@ -28,25 +28,31 @@ export default function LocationInput({
     const remoteQuery = [currentQuery, selectedRegion].filter(Boolean).filter((part, index, all) =>
         all.findIndex((item) => normalizeLocation(item) === normalizeLocation(part)) === index
     ).join(", ").slice(0, 100)
+    const localOptions = useMemo(
+        () => searchLocalLocations(currentQuery, selectedRegion, 30),
+        [currentQuery, selectedRegion]
+    )
+    const hasExactLocalMatch = localOptions.some((item) =>
+        normalizeLocation(item.primary) === normalizeLocation(currentQuery) ||
+        (item.aliases || []).some((alias) => normalizeLocation(alias) === normalizeLocation(currentQuery))
+    )
     const remoteOptions = remoteSearch.query === remoteQuery ? remoteSearch.results : EMPTY_LOCATION_OPTIONS
-    const searchState = remoteQuery.length < 3
+    const searchState = localOptions.length > 0 || remoteQuery.length < 3
         ? "idle"
         : remoteSearch.query === remoteQuery
             ? remoteSearch.status
             : open ? "waiting" : "idle"
 
     useEffect(() => {
-        if (!open) return undefined
-        const query = [String(value || "").trim(), selectedRegion].filter(Boolean).filter((part, index, all) =>
-            all.findIndex((item) => normalizeLocation(item) === normalizeLocation(part)) === index
-        ).join(", ")
+        if (!open || currentQuery.length < 3 || hasExactLocalMatch) return undefined
+        const query = remoteQuery
         if (query.length < 3) return undefined
 
         const cacheKey = normalizeLocation(query)
         const cached = searchCache.current.get(cacheKey)
         const controller = new AbortController()
         const timer = window.setTimeout(async () => {
-            if (cached) {
+            if (cached !== undefined) {
                 setRemoteSearch({ query, results: cached, status: cached.length ? "ready" : "empty" })
                 return
             }
@@ -59,7 +65,7 @@ export default function LocationInput({
 
             if (result?.ok && Array.isArray(result.results)) {
                 const found = result.results.filter((item) => item && item.label)
-                searchCache.current.set(cacheKey, found)
+                if (found.length) searchCache.current.set(cacheKey, found)
                 if (searchCache.current.size > 100) {
                     const oldestKey = searchCache.current.keys().next().value
                     searchCache.current.delete(oldestKey)
@@ -68,19 +74,17 @@ export default function LocationInput({
             } else {
                 setRemoteSearch({ query, results: [], status: "error" })
             }
-        }, cached ? 0 : 500)
+        }, cached !== undefined ? 0 : 220)
 
         return () => {
             window.clearTimeout(timer)
             controller.abort()
         }
-    }, [value, open, selectedRegion])
+    }, [remoteQuery, open, currentQuery, hasExactLocalMatch])
 
     const options = useMemo(() => {
-        const query = normalizeLocation(value)
         const unique = new Map()
-        const localItems = [...LOCATIONS.map((item) => item.name), ...suggestions]
-        const allItems = query ? [...remoteOptions, ...localItems] : localItems
+        const allItems = [...remoteOptions, ...localOptions, ...suggestions]
 
         for (const item of allItems) {
             const label = typeof item === "string" ? item.trim() : String(item?.label || "").trim()
@@ -91,20 +95,8 @@ export default function LocationInput({
                 : { ...item, label, primary: item.primary || label })
         }
 
-        const all = [...unique.values()]
-        if (!query) return all.slice(0, 10)
-
-        // Photon already ranks typo-tolerant results; don't discard valid fuzzy matches.
-        const remoteLabels = new Set(remoteOptions.map((item) => normalizeLocation(item.label)))
-        const remoteMatches = all.filter((item) => remoteLabels.has(normalizeLocation(item.label)))
-        const localMatches = all.filter((item) => {
-            if (remoteLabels.has(normalizeLocation(item.label))) return false
-            const terms = locationTerms(item.label)
-            return terms.some((term) => term.includes(query) || query.includes(term))
-                || normalizeLocation(item.label).includes(query)
-        })
-        return [...remoteMatches, ...localMatches].slice(0, 12)
-    }, [remoteOptions, suggestions, value])
+        return [...unique.values()].slice(0, 30)
+    }, [localOptions, remoteOptions, suggestions])
 
     const customValue = String(value || "").trim()
     const customOnly = options.length === 0 && Boolean(customValue) && !["waiting", "loading"].includes(searchState)
@@ -224,10 +216,10 @@ export default function LocationInput({
                         {remoteOptions.length > 0 && <div className="fj-location-attribution">© OpenStreetMap contributors</div>}
                     </div>
                 )}
-                {open && ["waiting", "loading"].includes(searchState) && (
+                {open && displayOptions.length === 0 && ["waiting", "loading"].includes(searchState) && (
                     <div className="fj-location-search-status" role="status" aria-live="polite">
                         <span className="fj-location-search-spinner" aria-hidden="true" />
-                        Xaritadan shahar, tuman va ko‘chalar qidirilmoqda…
+                        Manzil qidirilmoqda…
                     </div>
                 )}
                 {open && searchState === "error" && (

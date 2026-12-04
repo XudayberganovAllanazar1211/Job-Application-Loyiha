@@ -8,6 +8,7 @@ const DEFAULT_CENTER = [41.2995, 69.2401]
 export default function MapLocationPicker({ open, initialQuery = "", initialPosition = null, onClose, onConfirm }) {
     const mapContainerRef = useRef(null)
     const mapRef = useRef(null)
+    const skipSearchRef = useRef(false)
     const [searchQuery, setSearchQuery] = useState(() => String(initialQuery || "").slice(0, 100))
     const [searchResult, setSearchResult] = useState({ query: "", results: [], status: "idle" })
     const [position, setPosition] = useState(null)
@@ -86,7 +87,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
                     setAddressError(result?.msg || "Bu nuqta uchun manzil topilmadi. Koordinatalarni saqlashingiz mumkin.")
                 }
                 setAddressLoading(false)
-            }, 650)
+            }, 300)
         }
 
         const handleMapClick = (event) => {
@@ -114,6 +115,10 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
     }, [open, initialLatitude, initialLongitude])
 
     useEffect(() => {
+        if (skipSearchRef.current) {
+            skipSearchRef.current = false
+            return undefined
+        }
         if (!open || searchQuery.trim().length < 3) return undefined
 
         const query = searchQuery.trim()
@@ -134,7 +139,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
             } else {
                 setSearchResult({ query, results: [], status: "error" })
             }
-        }, 450)
+        }, 180)
 
         return () => {
             window.clearTimeout(timer)
@@ -154,6 +159,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
     const selectSearchResult = (result) => {
         const [longitude, latitude] = result.coordinates
         if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !mapRef.current) return
+        skipSearchRef.current = true
         setSearchQuery(result.label)
         setSearchResult({ query: result.label, results: [], status: "idle" })
         mapRef.current.flyTo([latitude, longitude], 18, { duration: 0.8 })
@@ -184,7 +190,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
     }
 
     const confirmSelection = () => {
-        if (!position || addressLoading) return
+        if (!position) return
         onConfirm({
             location: address || `${position.latitude.toFixed(6)}, ${position.longitude.toFixed(6)}`,
             latitude: position.latitude,
@@ -268,7 +274,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
                     </div>
                     <div className="fj-map-footer-actions">
                         <button type="button" className="fj-map-cancel" onClick={onClose}>Bekor qilish</button>
-                        <button type="button" className="fj-map-confirm" onClick={confirmSelection} disabled={!position || addressLoading}>
+                        <button type="button" className="fj-map-confirm" onClick={confirmSelection} disabled={!position}>
                             Shu joyni tanlash <span aria-hidden="true">→</span>
                         </button>
                     </div>
