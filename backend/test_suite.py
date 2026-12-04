@@ -2175,6 +2175,18 @@ class JobPlatformTestCase(unittest.TestCase):
         self.assertEqual(reverse.status_code, 200, reverse.get_json())
         self.assertIn("Chilonzor", reverse.get_json()["location"])
 
+        # Empty provider responses expire quickly, and requests never wait for the old 7s timeout.
+        empty_query = "FinJob-location-empty-cache-regression"
+        empty_response = mock.MagicMock()
+        empty_response.__enter__.return_value.read.return_value = json.dumps({"features": []}).encode("utf-8")
+        with mock.patch("routes_jobs.urlopen", return_value=empty_response) as geocoder:
+            empty = self.client.get(f"/location-search?q={empty_query}")
+        self.assertEqual(empty.status_code, 200, empty.get_json())
+        self.assertEqual(empty.get_json()["results"], [])
+        self.assertEqual(geocoder.call_args.kwargs["timeout"], 3.5)
+        empty_cache_expiry = routes_jobs._LOCATION_SEARCH_CACHE[empty_query.casefold()][0]
+        self.assertLessEqual(empty_cache_expiry - routes_jobs.time.monotonic(), 45)
+
 # ---------------------------------------------------------------------------
 # Payme wallet top-up tests. Payme is always mocked: no network, no real credentials.
 # ---------------------------------------------------------------------------
