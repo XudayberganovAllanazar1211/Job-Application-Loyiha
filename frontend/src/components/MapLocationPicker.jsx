@@ -165,14 +165,23 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
         if (!position || resolving) return
         setResolving(true)
         setAddressError("")
-        const result = await resolveLocationCoordinates(position.latitude, position.longitude, token, api)
-        setResolving(false)
-        if (!result.ok) {
-            setAddressError(result.msg)
-            return
+
+        let resolvedLocation = ""
+        try {
+            const result = await resolveLocationCoordinates(position.latitude, position.longitude, token, api)
+            if (result.ok) resolvedLocation = result.location
+        } catch {
+            // Reverse-geocoding is a convenience; it must never block choosing a valid map point.
         }
+
+        // Keep the user's searched place as a useful fallback. If there was no search,
+        // use an explicit honest label rather than forcing the user to pick the point again.
+        const fallbackLocation = String(initialQuery || "").trim()
+        const location = resolvedLocation || fallbackLocation || "Hudud (nomi aniqlanmadi)"
+
+        setResolving(false)
         onConfirm({
-            location: result.location,
+            location,
             latitude: position.latitude,
             longitude: position.longitude
         })
