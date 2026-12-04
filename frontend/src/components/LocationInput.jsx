@@ -3,6 +3,8 @@ import { api } from "../api"
 import { LOCATION_REGIONS, LOCATIONS, locationTerms, normalizeLocation } from "./locationUtils"
 import MapLocationPicker from "./MapLocationPicker"
 
+const EMPTY_LOCATION_OPTIONS = []
+
 export default function LocationInput({
     value,
     onChange,
@@ -26,7 +28,7 @@ export default function LocationInput({
     const remoteQuery = [currentQuery, selectedRegion].filter(Boolean).filter((part, index, all) =>
         all.findIndex((item) => normalizeLocation(item) === normalizeLocation(part)) === index
     ).join(", ")
-    const remoteOptions = remoteSearch.query === remoteQuery ? remoteSearch.results : []
+    const remoteOptions = remoteSearch.query === remoteQuery ? remoteSearch.results : EMPTY_LOCATION_OPTIONS
     const searchState = remoteQuery.length < 3
         ? "idle"
         : remoteSearch.query === remoteQuery
