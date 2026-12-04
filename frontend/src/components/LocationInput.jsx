@@ -32,6 +32,10 @@ export default function LocationInput({
         () => searchLocalLocations(currentQuery, selectedRegion, 30),
         [currentQuery, selectedRegion]
     )
+    const hasExactLocalMatch = localOptions.some((item) =>
+        normalizeLocation(item.primary) === normalizeLocation(currentQuery) ||
+        (item.aliases || []).some((alias) => normalizeLocation(alias) === normalizeLocation(currentQuery))
+    )
     const remoteOptions = remoteSearch.query === remoteQuery ? remoteSearch.results : EMPTY_LOCATION_OPTIONS
     const searchState = localOptions.length > 0 || remoteQuery.length < 3
         ? "idle"
@@ -40,7 +44,7 @@ export default function LocationInput({
             : open ? "waiting" : "idle"
 
     useEffect(() => {
-        if (!open || localOptions.length > 0) return undefined
+        if (!open || currentQuery.length < 3 || hasExactLocalMatch) return undefined
         const query = remoteQuery
         if (query.length < 3) return undefined
 
@@ -76,11 +80,11 @@ export default function LocationInput({
             window.clearTimeout(timer)
             controller.abort()
         }
-    }, [remoteQuery, open, localOptions.length])
+    }, [remoteQuery, open, currentQuery, hasExactLocalMatch])
 
     const options = useMemo(() => {
         const unique = new Map()
-        const allItems = [...localOptions, ...remoteOptions, ...suggestions]
+        const allItems = [...remoteOptions, ...localOptions, ...suggestions]
 
         for (const item of allItems) {
             const label = typeof item === "string" ? item.trim() : String(item?.label || "").trim()
