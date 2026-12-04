@@ -31,6 +31,7 @@ test("missing, malformed and out-of-range coordinates are rejected", () => {
     assert.equal(distanceKm({ latitude: 91, longitude: 0 }, { latitude: 0, longitude: 0 }), null)
     assert.equal(distanceKm({ latitude: 0, longitude: 181 }, { latitude: 0, longitude: 0 }), null)
     assert.equal(distanceKm({ latitude: "nope", longitude: 0 }, { latitude: 0, longitude: 0 }), null)
+    assert.equal(distanceKm({ latitude: "", longitude: 0 }, { latitude: 0, longitude: 0 }), null)
 })
 
 test("radius includes the boundary and excludes farther or unlocated jobs", () => {
