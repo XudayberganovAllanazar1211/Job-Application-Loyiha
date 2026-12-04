@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import { api } from "../api"
@@ -71,7 +71,6 @@ function MessageText({ text, highlight }) {
 export default function Chat() {
     const { jobId } = useParams()
     const activeJobIdRef = useRef(jobId)
-    activeJobIdRef.current = jobId
     const location = useLocation()
     const navigate = useNavigate()
     const token = localStorage.getItem("token") || ""
@@ -284,7 +283,8 @@ export default function Chat() {
     }, [otherUsername, token])
 
     // Reset per-chat state when switching chats.
-    useEffect(() => {
+    useLayoutEffect(() => {
+        activeJobIdRef.current = jobId
         syncRef.current = emptySync()
         stickToBottomRef.current = true
         typingSentRef.current = false
@@ -296,8 +296,11 @@ export default function Chat() {
     const refreshMessages = usePoller(loadMessages, 3000, { enabled: Boolean(jobId), pauseWhenHidden: true })
 
     useEffect(() => {
-        api("/presence", { method: "POST", token })
-        loadPresence()
+        const startPresence = async () => {
+            api("/presence", { method: "POST", token })
+            await loadPresence()
+        }
+        startPresence()
         const presenceInterval = setInterval(loadPresence, 10000)
         const typingInterval = setInterval(loadTyping, 2000)
         const heartbeat = setInterval(() => api("/presence", { method: "POST", token }), 30000)
