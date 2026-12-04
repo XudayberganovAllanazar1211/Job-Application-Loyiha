@@ -2174,6 +2174,62 @@ class JobPlatformTestCase(unittest.TestCase):
             reverse = self.client.get("/location-reverse?lat=41.279&lon=69.204", headers=headers)
         self.assertEqual(reverse.status_code, 200, reverse.get_json())
         self.assertIn("Chilonzor", reverse.get_json()["location"])
+        self.assertNotIn("41.279", reverse.get_json()["location"])
+        self.assertNotIn("69.204", reverse.get_json()["location"])
+
+        # A named nearby point of interest should win over a closer street and
+        # a farther POI should not win over the nearest one.
+        street_feature = {
+            "type": "Feature",
+            "properties": {
+                "name": "Amir Temur ko‘chasi",
+                "osm_key": "highway",
+                "osm_value": "residential",
+                "type": "street",
+            },
+            "geometry": {"type": "Point", "coordinates": [69.205, 41.28]},
+        }
+        nearest_poi = {
+            "type": "Feature",
+            "properties": {
+                "name": "Magic City",
+                "osm_key": "tourism",
+                "osm_value": "theme_park",
+                "type": "other",
+                "district": "Yakkasaroy",
+                "city": "Toshkent",
+            },
+            "geometry": {"type": "Point", "coordinates": [69.2055, 41.28]},
+        }
+        farther_poi = {
+            "type": "Feature",
+            "properties": {
+                "name": "Minor Mosque",
+                "osm_key": "amenity",
+                "osm_value": "place_of_worship",
+                "type": "other",
+                "district": "Yunusobod",
+                "city": "Toshkent",
+            },
+            "geometry": {"type": "Point", "coordinates": [69.24, 41.30]},
+        }
+        poi_response = mock.MagicMock()
+        poi_response.__enter__.return_value.read.return_value = json.dumps({
+            # Intentionally put the farther POI first to test actual distance selection.
+            "features": [farther_poi, street_feature, nearest_poi]
+        }).encode("utf-8")
+        with mock.patch("routes_jobs.urlopen", return_value=poi_response) as reverse_geocoder:
+            poi_result = self.client.get(
+                "/location-reverse?lat=41.28&lon=69.205",
+                headers=headers,
+            )
+        self.assertEqual(poi_result.status_code, 200, poi_result.get_json())
+        self.assertIn("Magic City", poi_result.get_json()["location"])
+        self.assertNotIn("Minor Mosque", poi_result.get_json()["location"])
+        self.assertNotIn("Amir Temur ko‘chasi", poi_result.get_json()["location"])
+        reverse_request_url = reverse_geocoder.call_args.args[0].full_url
+        self.assertIn("radius=1", reverse_request_url)
+        self.assertIn("limit=20", reverse_request_url)
 
         # Empty provider responses expire quickly, and requests never wait for the old 7s timeout.
         empty_query = "FinJob-location-empty-cache-regression"
