@@ -4,6 +4,7 @@ import AppLayout from "../components/AppLayout"
 import { api } from "../api"
 import { maxDeadlineIso, toIsoDate, todayIso } from "../deadline"
 import JobCard from "../jobs/JobCard"
+import LocationInput from "../components/LocationInput"
 import { formatDate, formatPrice, jobFormChecklist } from "../jobs/jobFormat"
 
 const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "")
@@ -15,7 +16,8 @@ const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"]
 const TITLE_MAX = 160
 const DESCRIPTION_MAX = 5000
 const DRAFT_KEY = "finjob-job-draft"
-const EMPTY_FORM = { title: "", description: "", price: "", currency: "UZS", location: "", deadline: "" }
+const EMPTY_FORM = { title: "", description: "", price: "", currency: "UZS", location: "", location_latitude: null, location_longitude: null, deadline: "" }
+const LOCATION_SHORTCUTS = ["Toshkent shahri", "Andijon", "Buxoro", "Farg‘ona", "Jizzax", "Guliston", "Navoiy", "Namangan", "Nukus", "Qarshi", "Samarqand", "Termiz", "Urganch", "Xiva"]
 const DEADLINE_SHORTCUTS = [
     { label: "3 kun", days: 3 },
     { label: "1 hafta", days: 7 },
@@ -155,6 +157,12 @@ export default function CreateJob() {
     const descriptionRef = useRef(null)
 
     const setField = (name, value) => setForm((current) => ({ ...current, [name]: value }))
+    const setLocation = (value, coordinates = null) => setForm((current) => ({
+        ...current,
+        location: value,
+        location_latitude: coordinates?.latitude ?? null,
+        location_longitude: coordinates?.longitude ?? null
+    }))
 
     const filteredServices = useMemo(() => {
         const query = serviceSearch.trim().toLowerCase()
@@ -243,6 +251,8 @@ export default function CreateJob() {
                 price: job.price != null ? String(job.price) : "",
                 currency: job.currency || "UZS",
                 location: job.location || "",
+                location_latitude: job.location_latitude ?? null,
+                location_longitude: job.location_longitude ?? null,
                 deadline: job.deadline || ""
             })
             setOriginalDeadline(job.deadline || "")
@@ -383,7 +393,7 @@ export default function CreateJob() {
             }
             const result = await api(`/reverse-geocode?lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}`, { token })
             if (result?.ok && result.location) {
-                setField("location", result.location)
+                setLocation(result.location, { latitude, longitude })
                 setLocationError(accuracy > 1000 ? `Joylashuv topildi, lekin aniqlik taxminan ${Math.round(accuracy)} metr.` : "")
             } else {
                 setLocationError(result?.msg || "Joylashuv manzilini aniqlab bo‘lmadi.")
@@ -467,6 +477,8 @@ export default function CreateJob() {
             price: priceNumber,
             currency: form.currency,
             location: form.location.trim(),
+            location_latitude: form.location_latitude,
+            location_longitude: form.location_longitude,
             deadline: form.deadline || ""
         }
         if (isEdit) payload.keep_images = images.filter((image) => image.existing).map((image) => image.url)
@@ -739,23 +751,54 @@ export default function CreateJob() {
                                 </div>
                                 <span className="cj-soft">{form.price && !priceError ? `${formatPrice(form.price)} so‘m` : "Taxminiy narx — mutaxassislar o‘z narxini taklif qilishi mumkin."}</span>
                             </label>
-                            <label className="cj-field">
-                                <span className="cj-label">Manzil</span>
-                                <input
-                                    className={`input ${errors.location ? "invalid" : ""}`}
-                                    placeholder="Masalan: Toshkent, Chilonzor"
+                            <div className="cj-field cj-location-control">
+                                <label className="cj-label" htmlFor="cj-job-location">Manzil</label>
+                                <LocationInput
+                                    id="cj-job-location"
+                                    className="input cj-location-input"
+                                    placeholder="Shahar, tuman yoki viloyat"
                                     value={form.location}
-                                    onChange={(event) => {
-                                        setField("location", event.target.value)
+                                    initialPosition={
+                                        form.location_latitude != null && form.location_longitude != null
+                                            ? { latitude: Number(form.location_latitude), longitude: Number(form.location_longitude) }
+                                            : null
+                                    }
+                                    onChange={(value) => {
+                                        setLocation(value)
                                         setLocationError("")
                                     }}
-                                    aria-invalid={Boolean(errors.location)}
+                                    onMapSelect={(selection) => setLocation(selection.location, selection)}
+                                    invalid={Boolean(errors.location)}
                                 />
-                                <button type="button" className="cj-link-btn" onClick={detectLocation} disabled={locationLoading}>
-                                    {locationLoading ? "Aniqlanmoqda..." : "📍 Joylashuvimni aniqlash"}
-                                </button>
-                                {locationError && <span className="cj-soft warn">{locationError}</span>}
-                            </label>
+                                <div className="cj-location-meta">
+                                    <button type="button" className="cj-location-detect" onClick={detectLocation} disabled={locationLoading} aria-busy={locationLoading}>
+                                        <span className="cj-location-detect-icon" aria-hidden="true">⌖</span>
+                                        <span>{locationLoading ? "Joylashuv aniqlanmoqda..." : "Joylashuvimni aniqlash"}</span>
+                                    </button>
+                                    <span className="cj-location-hint">Shahar yoki tumanni ko‘rsatish yetarli. Uy manzilingizni kiritmang.</span>
+                                </div>
+                                <div className="cj-location-quick">
+                                    <span className="cj-location-quick-label">Tez tanlash</span>
+                                    <div className="cj-location-chips">
+                                        {LOCATION_SHORTCUTS.map((location) => (
+                                            <button
+                                                key={location}
+                                                type="button"
+                                                className={`cj-location-chip${form.location === location ? " selected" : ""}`}
+                                                aria-pressed={form.location === location}
+                                                onClick={() => {
+                                                    setLocation(location)
+                                                    setLocationError("")
+                                                }}
+                                            >
+                                                {location}
+                                                {form.location === location && <span aria-hidden="true">✓</span>}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                                {locationError && <span className="cj-soft warn cj-location-error" role="status">{locationError}</span>}
+                            </div>
                         </div>
                         <div className="cj-attribution">Manzil ma’lumoti: © OpenStreetMap hissadorlari</div>
                     </Section>
