@@ -2369,7 +2369,7 @@ class JobPlatformTestCase(unittest.TestCase):
         self.assertIn("100000", detailed.get_json()["results"][0]["context"])
         self.assertIn("limit=20", detailed_geocoder.call_args.args[0].full_url)
 
-        # Empty provider responses expire quickly, and requests never wait for the old 7s timeout.
+        # Empty provider responses expire quickly, and provider calls use a bounded timeout.
         empty_query = "FinJob-location-empty-cache-regression"
         empty_response = mock.MagicMock()
         empty_response.__enter__.return_value.read.return_value = json.dumps({"features": []}).encode("utf-8")
@@ -2377,12 +2377,42 @@ class JobPlatformTestCase(unittest.TestCase):
             empty = self.client.get(f"/location-search?q={empty_query}")
         self.assertEqual(empty.status_code, 200, empty.get_json())
         self.assertEqual(empty.get_json()["results"], [])
-        self.assertEqual(geocoder.call_args.kwargs["timeout"], 2.0)
+        self.assertEqual(geocoder.call_args.kwargs["timeout"], 6.0)
         empty_again = self.client.get(f"/location-search?q={empty_query}")
         self.assertEqual(empty_again.get_json()["results"], [])
         self.assertEqual(geocoder.call_count, 1, "empty responses should be reused briefly instead of hammering the provider")
         empty_cache_expiry = routes_jobs._LOCATION_SEARCH_CACHE[empty_query.casefold()][0]
         self.assertLessEqual(empty_cache_expiry - routes_jobs.time.monotonic(), 45)
+
+        # A transient connection timeout is retried once; a successful retry
+        # returns the real result instead of showing the generic unavailable message.
+        retry_query = "FinJob-location-retry-regression"
+        retry_feature = {
+            "type": "Feature",
+            "properties": {"name": "Retry Test Building", "osm_key": "building", "type": "house"},
+            "geometry": {"type": "Point", "coordinates": [69.25, 41.31]},
+        }
+        retry_response = mock.MagicMock()
+        retry_response.__enter__.return_value.read.return_value = json.dumps(
+            {"features": [retry_feature]}
+        ).encode("utf-8")
+        with mock.patch("routes_jobs.urlopen", side_effect=[TimeoutError("temporary timeout"), retry_response]) as retried, \
+             mock.patch("routes_jobs.time.sleep"):
+            recovered = self.client.get(f"/location-search?q={retry_query}")
+        self.assertEqual(recovered.status_code, 200, recovered.get_json())
+        self.assertEqual(recovered.get_json()["results"][0]["primary"], "Retry Test Building")
+        self.assertEqual(retried.call_count, 2)
+        self.assertEqual(retried.call_args.kwargs["timeout"], 6.0)
+
+        # Two consecutive transient failures still return a controlled 502,
+        # without leaking the searched address or provider exception details.
+        failed_query = "FinJob-private-location-failure-regression"
+        with mock.patch("routes_jobs.urlopen", side_effect=TimeoutError("provider timed out")), \
+             mock.patch("routes_jobs.time.sleep"):
+            failed = self.client.get(f"/location-search?q={failed_query}")
+        self.assertEqual(failed.status_code, 502)
+        self.assertEqual(failed.get_json()["results"], [])
+        self.assertNotIn(failed_query, failed.get_data(as_text=True))
 
 # ---------------------------------------------------------------------------
 # Payme wallet top-up tests. Payme is always mocked: no network, no real credentials.
