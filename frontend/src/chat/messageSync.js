@@ -99,7 +99,7 @@ export function applyPoll(sync, response) {
     const base = response.resync ? emptySync() : sync
     let items = mergeMessages(base.items, response.messages)
     items = mergeMessages(items, response.changed || [], { onlyKnown: true })
-    items = refreshReplyQuotes(items, [...response.messages, ...(response.changed || [])])
+    items = refreshReplyQuotes(items, [...items, ...(response.changed || [])])
     const lastId = Math.max(
         numberOr(base.lastId),
         numberOr(response.last_id),
@@ -119,7 +119,7 @@ export function applyOlder(sync, response) {
     const items = mergeMessages(sync.items, response.messages)
     return {
         ...sync,
-        items: refreshReplyQuotes(items, response.messages),
+        items: refreshReplyQuotes(items, items),
         hasMore: Boolean(response.has_more)
     }
 }
