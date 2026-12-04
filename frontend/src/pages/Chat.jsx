@@ -556,7 +556,7 @@ export default function Chat() {
             clearPendingFile()
             stickToBottomRef.current = true
             requestAnimationFrame(resizeTextarea)
-            await loadMessages()
+            await refreshMessages()
             refreshConversations()
             textareaRef.current?.focus()
         } else {
@@ -612,7 +612,7 @@ export default function Chat() {
         }
         if (editing?.id === target.id) cancelComposerMode()
         if (replyTo?.id === target.id) setReplyTo(null)
-        await loadMessages()
+        await refreshMessages()
         refreshConversations()
     }
 
