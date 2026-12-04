@@ -59,7 +59,11 @@ _LOCATION_SEARCH_CACHE_MAX = 512
 
 
 def _photon_location_option(feature):
+    if not isinstance(feature, dict):
+        return None
     properties = feature.get("properties") or {}
+    if not isinstance(properties, dict):
+        properties = {}
     name = str(properties.get("name") or "").strip()
     street = str(properties.get("street") or "").strip()
     house = str(properties.get("housenumber") or "").strip()
@@ -106,14 +110,27 @@ def _photon_location_option(feature):
         "state": "Viloyat",
     }.get(layer, "Ko‘cha" if osm_key == "highway" else "Joy")
 
+    coordinates = None
+    geometry = feature.get("geometry") or {}
+    raw_coordinates = geometry.get("coordinates") if isinstance(geometry, dict) else None
+    if isinstance(raw_coordinates, (list, tuple)) and len(raw_coordinates) >= 2:
+        try:
+            longitude, latitude = float(raw_coordinates[0]), float(raw_coordinates[1])
+            if (
+                math.isfinite(latitude) and math.isfinite(longitude)
+                and -90 <= latitude <= 90 and -180 <= longitude <= 180
+            ):
+                coordinates = [longitude, latitude]
+        except (TypeError, ValueError):
+            pass
+
     label = ", ".join([primary, *context])
-    coordinates = (feature.get("geometry") or {}).get("coordinates") or []
     return {
         "label": label,
         "primary": primary,
         "context": ", ".join(context),
         "kind": kind,
-        "coordinates": coordinates[:2] if len(coordinates) >= 2 else None,
+        "coordinates": coordinates,
     }
 
 
