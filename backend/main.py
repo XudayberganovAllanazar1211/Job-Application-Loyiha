@@ -47,6 +47,11 @@ import routes_jobs  # noqa: E402,F401
 import routes_chat  # noqa: E402,F401
 import routes_profile  # noqa: E402,F401
 
+from core import promote_configured_admins  # noqa: E402
+
+# Accounts listed in FINJOB_ADMIN_EMAILS get the admin role (also re-checked on every login).
+promote_configured_admins()
+
 
 if __name__ == "__main__":
     from reminders import start_reminder_thread
