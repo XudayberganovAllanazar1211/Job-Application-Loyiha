@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { getLanguage, t } from "../i18n/index.js"
 
 const GOOGLE_SCRIPT_ID = "google-identity-services"
 
@@ -30,6 +31,8 @@ export default function GoogleAuthButton({ onSuccess, disabled = false }) {
                 size: "large",
                 shape: "rectangular",
                 text: "continue_with",
+                // Google writes the button text itself; ask for the interface language.
+                locale: getLanguage(),
                 width
             })
         }
@@ -50,14 +53,15 @@ export default function GoogleAuthButton({ onSuccess, disabled = false }) {
         script.async = true
         script.defer = true
         script.onload = render
-        script.onerror = () => setError("Google login oynasini yuklab bo‘lmadi.")
+        script.onerror = () => setError(t("auth.google.loadFailed"))
         document.head.appendChild(script)
     }, [clientId, disabled, onSuccess])
 
     if (!clientId) {
+        const [before, after] = t("auth.google.notConfigured").split("{name}")
         return (
             <div className="notice warn" style={{ marginTop: 12 }}>
-                Google login uchun <strong>VITE_GOOGLE_CLIENT_ID</strong> sozlanishi kerak.
+                {before}<strong>VITE_GOOGLE_CLIENT_ID</strong>{after}
             </div>
         )
     }

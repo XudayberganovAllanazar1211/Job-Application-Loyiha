@@ -20,12 +20,13 @@ from core import (
     _remove_stored_upload,
     app,
     auth,
-    create_notification,
     enforce_block,
     job_link,
+    notify,
     notify_matching_users,
     rows,
 )
+from i18n import tr
 from job_helpers import (
     MAX_JOB_IMAGES,
     _deadline_passed,
@@ -43,6 +44,12 @@ from job_helpers import (
     strip_job_image_signature,
 )
 from reminders import maybe_run_deadline_sweep
+
+
+def _amount(value):
+    """Money amount for notification texts: 1500000 -> "1 500 000"."""
+    return f"{float(value or 0):,.0f}".replace(",", " ")
+
 
 # -------- SERVICES (ADMIN AUTHORIZATION REQUIRED) --------
 @app.route("/services")
@@ -258,7 +265,7 @@ def location_search():
     if len(query) < 3:
         return jsonify({"results": []})
     if len(query) > 100:
-        return jsonify({"msg": "Qidiruv matni juda uzun", "results": []}), 400
+        return jsonify({"msg": tr("jobs.location.query_too_long"), "results": []}), 400
 
     cache_key = " ".join(query.casefold().split())
     now = time.monotonic()
@@ -310,7 +317,7 @@ def location_search():
                 time.sleep(0.25)
                 continue
             return jsonify({
-                "msg": "Manzil qidiruvi hozircha ishlamayapti. Manzilni qo‘lda kiritishingiz mumkin.",
+                "msg": tr("jobs.location.search_unavailable"),
                 "results": [],
             }), 502
         except (URLError, TimeoutError, OSError) as error:
@@ -323,7 +330,7 @@ def location_search():
                 time.sleep(0.25)
                 continue
             return jsonify({
-                "msg": "Manzil qidiruvi hozircha ishlamayapti. Manzilni qo‘lda kiritishingiz mumkin.",
+                "msg": tr("jobs.location.search_unavailable"),
                 "results": [],
             }), 502
         except (UnicodeDecodeError, ValueError) as error:
@@ -332,13 +339,13 @@ def location_search():
                 type(error).__name__,
             )
             return jsonify({
-                "msg": "Manzil qidiruvi hozircha ishlamayapti. Manzilni qo‘lda kiritishingiz mumkin.",
+                "msg": tr("jobs.location.search_unavailable"),
                 "results": [],
             }), 502
 
     if data is None:
         return jsonify({
-            "msg": "Manzil qidiruvi hozircha ishlamayapti. Manzilni qo‘lda kiritishingiz mumkin.",
+            "msg": tr("jobs.location.search_unavailable"),
             "results": [],
         }), 502
 
@@ -377,7 +384,7 @@ def _parse_location_coordinates(payload, fallback=(None, None)):
     if not has_latitude and not has_longitude:
         return fallback[0], fallback[1], None
     if not has_latitude or not has_longitude:
-        return None, None, "Xarita koordinatalari to‘liq yuborilmadi."
+        return None, None, tr("jobs.location.coordinates_incomplete")
     if latitude_raw in (None, "") and longitude_raw in (None, ""):
         return None, None, None
 
@@ -385,12 +392,12 @@ def _parse_location_coordinates(payload, fallback=(None, None)):
         latitude = float(latitude_raw)
         longitude = float(longitude_raw)
     except (TypeError, ValueError):
-        return None, None, "Xarita koordinatalari noto‘g‘ri."
+        return None, None, tr("jobs.location.coordinates_invalid")
 
     if not math.isfinite(latitude) or not math.isfinite(longitude):
-        return None, None, "Xarita koordinatalari noto‘g‘ri."
+        return None, None, tr("jobs.location.coordinates_invalid")
     if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
-        return None, None, "Xarita koordinatalari noto‘g‘ri."
+        return None, None, tr("jobs.location.coordinates_invalid")
     return latitude, longitude, None
 
 
@@ -449,12 +456,12 @@ def location_reverse():
         latitude = float(request.args.get("lat", ""))
         longitude = float(request.args.get("lon", ""))
     except (TypeError, ValueError):
-        return jsonify({"msg": "Xarita koordinatalari noto‘g‘ri"}), 400
+        return jsonify({"msg": tr("jobs.location.coordinates_invalid")}), 400
 
     if not math.isfinite(latitude) or not math.isfinite(longitude):
-        return jsonify({"msg": "Xarita koordinatalari noto‘g‘ri"}), 400
+        return jsonify({"msg": tr("jobs.location.coordinates_invalid")}), 400
     if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
-        return jsonify({"msg": "Xarita koordinatalari noto‘g‘ri"}), 400
+        return jsonify({"msg": tr("jobs.location.coordinates_invalid")}), 400
 
     cache_key = (round(latitude, 5), round(longitude, 5))
     now = time.monotonic()
@@ -563,7 +570,7 @@ def location_reverse():
 
     if not option:
         return jsonify({
-            "msg": "Bu nuqta uchun bino, ko‘cha, tuman yoki shahar nomi topilmadi. Qidiruvdan joy nomini tanlang yoki manzilni qo‘lda kiriting."
+            "msg": tr("jobs.location.not_found_at_point")
         }), 404
 
     result = {
@@ -588,10 +595,10 @@ def reverse_geocode():
         latitude = float(request.args.get("lat", ""))
         longitude = float(request.args.get("lon", ""))
     except (TypeError, ValueError):
-        return jsonify({"msg": "Joylashuv koordinatalari noto'g'ri"}), 400
+        return jsonify({"msg": tr("jobs.location.position_invalid")}), 400
 
     if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
-        return jsonify({"msg": "Joylashuv koordinatalari noto'g'ri"}), 400
+        return jsonify({"msg": tr("jobs.location.position_invalid")}), 400
 
     query = urlencode({
         "format": "jsonv2",
@@ -614,11 +621,11 @@ def reverse_geocode():
         with urlopen(geocoder_request, timeout=3.0) as response:
             data = json.loads(response.read().decode("utf-8"))
     except (HTTPError, URLError, TimeoutError, ValueError):
-        return jsonify({"msg": "Joylashuv manzilini aniqlab bo'lmadi"}), 502
+        return jsonify({"msg": tr("jobs.location.address_lookup_failed")}), 502
 
     location = str(data.get("display_name", "")).strip()
     if not location:
-        return jsonify({"msg": "Bu joy uchun manzil topilmadi"}), 404
+        return jsonify({"msg": tr("jobs.location.address_not_found")}), 404
 
     return jsonify({
         "msg": "ok",
@@ -632,7 +639,7 @@ def reverse_geocode():
 def job_image_file(filename):
     # Job images are private: only links signed for users who can see the job work.
     if not job_image_link_is_valid(f"/uploads/jobs/{filename}", request.args.get("exp"), request.args.get("sig")):
-        return jsonify({"msg": "Rasm havolasi yaroqsiz yoki muddati o‘tgan"}), 403
+        return jsonify({"msg": tr("jobs.images.link_expired")}), 403
     response = send_from_directory(JOB_UPLOAD_DIR, filename)
     response.headers["Cache-Control"] = "private, max-age=3600"
     return response
@@ -708,9 +715,9 @@ def update_job(job_id):
         (job_id,),
     ).fetchone()
     if not job or job[0] != request.uid:
-        return jsonify({"msg": "Ish topilmadi"}), 404
+        return jsonify({"msg": tr("jobs.not_found")}), 404
     if job[1] != "active":
-        return jsonify({"msg": "Faqat faol (hali qabul qilinmagan) ishni tahrirlash mumkin"}), 409
+        return jsonify({"msg": tr("jobs.edit.not_active")}), 409
     old_title, old_description, old_price, old_location = job[2], job[3], job[4], job[5]
     old_deadline = job[6] or None
     old_location_latitude, old_location_longitude = job[7], job[8]
@@ -739,7 +746,7 @@ def update_job(job_id):
     current_images = _job_image_urls(job_id)
     keep_images = d.get("keep_images", current_images)
     if not isinstance(keep_images, list):
-        return jsonify({"msg": "Rasmlar ro‘yxati noto‘g‘ri yuborildi"}), 400
+        return jsonify({"msg": tr("jobs.images.bad_list")}), 400
     kept = []
     for url in (strip_job_image_signature(item) for item in keep_images):
         if url in current_images and url not in kept:
@@ -747,7 +754,7 @@ def update_job(job_id):
 
     image_files = [f for f in image_files if f and f.filename]
     if len(kept) + len(image_files) > MAX_JOB_IMAGES:
-        return jsonify({"msg": f"Ko‘pi bilan {MAX_JOB_IMAGES} ta rasm bo‘lishi mumkin"}), 400
+        return jsonify({"msg": tr("jobs.images.too_many", count=MAX_JOB_IMAGES)}), 400
     prepared_images, image_error = _prepare_job_images(image_files)
     if image_error:
         return jsonify({"msg": image_error}), 400
@@ -796,7 +803,7 @@ def update_job(job_id):
     result.close()
     if updated != 1:
         # The job was taken (or changed) between the check above and this update.
-        return jsonify({"msg": "Ish holati o‘zgardi. Faqat faol ishni tahrirlash mumkin"}), 409
+        return jsonify({"msg": tr("jobs.edit.status_changed")}), 409
 
     _save_job_services(job_id, service_ids, fields["custom_services"])
     if _job_service_labels(job_id) != old_services:
@@ -813,22 +820,22 @@ def update_job(job_id):
 
     notified = 0
     if content_changed:
-        changes = []
+        # One text per combination of what changed: jobs.notify.job_edited[_price][_deadline|_deadline_removed].
+        notification_key = "jobs.notify.job_edited"
+        notification_params = {"title": fields["title"]}
         if price_changed:
-            changes.append(f"Narx {float(old_price or 0):,.0f} UZS dan {float(fields['price']):,.0f} UZS ga o‘zgardi.")
+            notification_key += "_price"
+            notification_params.update(old_price=_amount(old_price), new_price=_amount(fields["price"]))
         if deadline_changed:
-            changes.append(f"Muddat: {old_deadline or 'belgilanmagan'} → {deadline or 'belgilanmagan'}.")
-        detail = " ".join(changes) or "Ish tavsifi yoki shartlari yangilandi."
-        message = (
-            f"Siz taklif yuborgan «{fields['title']}» ishi tahrirlandi. {detail} "
-            "Taklifingiz hali ham mos kelishini tekshiring."
-        )
+            notification_key += "_deadline" if deadline else "_deadline_removed"
+            if deadline:
+                notification_params["deadline"] = deadline
         bidders = db.q(
             "SELECT DISTINCT worker_id FROM job_proposals WHERE job_id=? AND status='pending'",
             (job_id,),
         ).fetchall()
         for (bidder_id,) in bidders:
-            create_notification(bidder_id, "job_edited", "Ish tahrirlandi", message, job_link(job_id))
+            notify(bidder_id, "job_edited", notification_key, job_link(job_id), **notification_params)
             notified += 1
 
     return jsonify({
@@ -975,7 +982,7 @@ def get_job_detail(job_id):
     ).fetchone()
 
     if not r:
-        return jsonify({"msg": "Ish topilmadi"}), 404
+        return jsonify({"msg": tr("jobs.not_found")}), 404
 
     return jsonify({
         "id": r[0],
@@ -1035,7 +1042,7 @@ def job_proposals(job_id):
         (job_id,),
     ).fetchone()
     if not job:
-        return jsonify({"msg": "Ish topilmadi"}), 404
+        return jsonify({"msg": tr("jobs.not_found")}), 404
 
     owner_id, assigned_worker_id, job_status, job_price, job_title, job_deadline = job
 
@@ -1061,7 +1068,7 @@ def job_proposals(job_id):
                 (job_id, request.uid),
             ).fetchall()
         else:
-            return jsonify({"msg": "Ruxsat berilmadi"}), 403
+            return jsonify({"msg": tr("jobs.forbidden")}), 403
 
         return jsonify([
             {
@@ -1075,26 +1082,26 @@ def job_proposals(job_id):
         ])
 
     if request.uid == owner_id:
-        return jsonify({"msg": "Ish egasi o‘zi uchun taklif yubora olmaydi"}), 400
+        return jsonify({"msg": tr("jobs.proposal.own_job")}), 400
     if job_status != "active" or assigned_worker_id is not None:
-        return jsonify({"msg": "Bu ish hozir takliflar uchun ochiq emas"}), 409
+        return jsonify({"msg": tr("jobs.proposal.job_closed")}), 409
     if _deadline_passed(job_deadline):
-        return jsonify({"msg": "Bu ishning muddati o‘tgan, yangi taklif qabul qilinmaydi"}), 409
+        return jsonify({"msg": tr("jobs.proposal.job_expired")}), 409
 
     data = request.json or {}
     try:
         proposal_price = float(data.get("price"))
     except (TypeError, ValueError):
-        return jsonify({"msg": "Taklif narxi noto‘g‘ri"}), 400
+        return jsonify({"msg": tr("jobs.proposal.price_invalid")}), 400
     if not math.isfinite(proposal_price) or proposal_price <= 0 or proposal_price > 100000000000:
-        return jsonify({"msg": "Taklif narxi 0 dan katta va 100 000 000 000 dan oshmasligi kerak"}), 400
+        return jsonify({"msg": tr("jobs.proposal.price_range")}), 400
 
     deadline = str(data.get("deadline", "")).strip()
     message = str(data.get("message", "")).strip()
     if not deadline or len(deadline) > 64:
-        return jsonify({"msg": "Muddatni kiriting"}), 400
+        return jsonify({"msg": tr("jobs.proposal.deadline_required")}), 400
     if len(message) > 3000:
-        return jsonify({"msg": "Taklif izohi 3000 belgidan oshmasligi kerak"}), 400
+        return jsonify({"msg": tr("jobs.proposal.message_too_long")}), 400
 
     existing = db.q(
         "SELECT id,status FROM job_proposals WHERE job_id=? AND worker_id=?",
@@ -1103,7 +1110,7 @@ def job_proposals(job_id):
     now_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     if existing and existing[1] in ("accepted", "pending"):
-        return jsonify({"msg": "Bu ish uchun faol taklifingiz allaqachon mavjud"}), 409
+        return jsonify({"msg": tr("jobs.proposal.already_sent")}), 409
 
     if existing:
         result = db.q(
@@ -1120,18 +1127,19 @@ def job_proposals(job_id):
                 (job_id, request.uid, proposal_price, deadline, message, "pending", now_time, now_time),
             )
         except sqlite3.IntegrityError:
-            return jsonify({"msg": "Bu ish uchun taklifingiz allaqachon mavjud"}), 409
+            return jsonify({"msg": tr("jobs.proposal.already_sent")}), 409
     proposal_id = result.lastrowid
     result.close()
 
-    create_notification(
+    notify(
         owner_id,
         "new_proposal",
-        "Yangi ish taklifi",
-        f"«{job_title}» ishiga {proposal_price:,.0f} UZS taklif olindi.",
+        "jobs.notify.new_proposal",
         job_link(job_id),
+        title=job_title,
+        amount=_amount(proposal_price),
     )
-    return jsonify({"msg": "Taklif yuborildi.", "proposal_id": proposal_id}), 201
+    return jsonify({"msg": tr("jobs.proposal.sent"), "proposal_id": proposal_id}), 201
 
 
 @app.route("/proposals/<int:proposal_id>", methods=["PATCH", "DELETE"])
@@ -1143,16 +1151,16 @@ def update_proposal(proposal_id):
         (proposal_id,),
     ).fetchone()
     if not proposal:
-        return jsonify({"msg": "Taklif topilmadi"}), 404
+        return jsonify({"msg": tr("jobs.proposal.not_found")}), 404
 
     _, job_id, proposal_worker_id, proposal_price, owner_id, assigned_worker_id, job_status, job_title = proposal
     action = "withdraw" if request.method == "DELETE" else str((request.json or {}).get("action", "")).strip().lower()
 
     if action == "withdraw":
         if request.uid != proposal_worker_id:
-            return jsonify({"msg": "Faqat taklif egasi uni bekor qilishi mumkin"}), 403
+            return jsonify({"msg": tr("jobs.proposal.withdraw_not_owner")}), 403
         if job_status != "active":
-            return jsonify({"msg": "Bu taklifni hozir bekor qilib bo‘lmaydi"}), 409
+            return jsonify({"msg": tr("jobs.proposal.cannot_withdraw")}), 409
         result = db.q(
             "UPDATE job_proposals SET status='withdrawn',updated_at=? WHERE id=? AND status='pending'",
             (datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), proposal_id),
@@ -1160,32 +1168,32 @@ def update_proposal(proposal_id):
         withdrawn = result.rowcount
         result.close()
         if withdrawn != 1:
-            return jsonify({"msg": "Bu taklif endi faol emas"}), 409
-        return jsonify({"msg": "Taklif bekor qilindi."})
+            return jsonify({"msg": tr("jobs.proposal.not_pending")}), 409
+        return jsonify({"msg": tr("jobs.proposal.withdrawn")})
 
     if action == "edit":
         block_response = enforce_block("proposal")
         if block_response:
             return block_response
         if request.uid != proposal_worker_id:
-            return jsonify({"msg": "Faqat taklif egasi uni tahrirlashi mumkin"}), 403
+            return jsonify({"msg": tr("jobs.proposal.edit_not_owner")}), 403
         if job_status != "active" or assigned_worker_id is not None:
-            return jsonify({"msg": "Bu taklifni hozir tahrirlab bo‘lmaydi"}), 409
+            return jsonify({"msg": tr("jobs.proposal.cannot_edit")}), 409
 
         proposal_data = request.json or {}
         try:
             edited_price = float(proposal_data.get("price"))
         except (TypeError, ValueError):
-            return jsonify({"msg": "Taklif narxi noto‘g‘ri"}), 400
+            return jsonify({"msg": tr("jobs.proposal.price_invalid")}), 400
         if not math.isfinite(edited_price) or edited_price <= 0 or edited_price > 100000000000:
-            return jsonify({"msg": "Taklif narxi 0 dan katta va 100 000 000 000 dan oshmasligi kerak"}), 400
+            return jsonify({"msg": tr("jobs.proposal.price_range")}), 400
 
         edited_deadline = str(proposal_data.get("deadline", "")).strip()
         edited_message = str(proposal_data.get("message", "")).strip()
         if not edited_deadline or len(edited_deadline) > 64:
-            return jsonify({"msg": "Muddatni kiriting"}), 400
+            return jsonify({"msg": tr("jobs.proposal.deadline_required")}), 400
         if len(edited_message) > 3000:
-            return jsonify({"msg": "Taklif izohi 3000 belgidan oshmasligi kerak"}), 400
+            return jsonify({"msg": tr("jobs.proposal.message_too_long")}), 400
 
         now_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         result = db.q(
@@ -1197,21 +1205,22 @@ def update_proposal(proposal_id):
         updated = result.rowcount
         result.close()
         if updated != 1:
-            return jsonify({"msg": "Bu taklif endi tahrirlash uchun faol emas"}), 409
+            return jsonify({"msg": tr("jobs.proposal.edit_not_pending")}), 409
 
-        create_notification(
+        notify(
             owner_id,
             "proposal_updated",
-            "Taklif yangilandi",
-            f"«{job_title}» ishiga yuborilgan taklif yangilandi: {edited_price:,.0f} UZS.",
+            "jobs.notify.proposal_updated",
             job_link(job_id),
+            title=job_title,
+            amount=_amount(edited_price),
         )
-        return jsonify({"msg": "Taklif yangilandi.", "proposal_id": proposal_id})
+        return jsonify({"msg": tr("jobs.proposal.updated"), "proposal_id": proposal_id})
 
     if request.uid != owner_id:
-        return jsonify({"msg": "Faqat ish egasi taklifni boshqarishi mumkin"}), 403
+        return jsonify({"msg": tr("jobs.proposal.owner_only")}), 403
     if action not in ("accept", "reject"):
-        return jsonify({"msg": "Amal noto‘g‘ri"}), 400
+        return jsonify({"msg": tr("jobs.proposal.bad_action")}), 400
 
     if action == "reject":
         result = db.q(
@@ -1220,19 +1229,19 @@ def update_proposal(proposal_id):
         )
         if result.rowcount != 1:
             result.close()
-            return jsonify({"msg": "Bu taklif endi faol emas"}), 409
+            return jsonify({"msg": tr("jobs.proposal.not_pending")}), 409
         result.close()
-        create_notification(
+        notify(
             proposal_worker_id,
             "proposal_rejected",
-            "Taklifingiz rad etildi",
-            f"«{job_title}» ishiga yuborgan taklifingiz rad etildi.",
+            "jobs.notify.proposal_rejected",
             job_link(job_id),
+            title=job_title,
         )
-        return jsonify({"msg": "Taklif rad etildi."})
+        return jsonify({"msg": tr("jobs.proposal.rejected")})
 
     if job_status != "active" or assigned_worker_id is not None:
-        return jsonify({"msg": "Bu ish uchun boshqa bajaruvchi allaqachon biriktirilgan"}), 409
+        return jsonify({"msg": tr("jobs.proposal.worker_already_assigned")}), 409
 
     conn = db.get_connection()
     try:
@@ -1243,7 +1252,7 @@ def update_proposal(proposal_id):
         ).fetchone()
         if not pending or pending[0] != "pending":
             conn.rollback()
-            return jsonify({"msg": "Bu taklif endi faol emas"}), 409
+            return jsonify({"msg": tr("jobs.proposal.not_pending")}), 409
 
         cur.execute(
             """UPDATE jobs
@@ -1254,7 +1263,7 @@ def update_proposal(proposal_id):
         )
         if cur.rowcount != 1:
             conn.rollback()
-            return jsonify({"msg": "Ishni biriktirishda to‘qnashuv yuz berdi"}), 409
+            return jsonify({"msg": tr("jobs.proposal.assign_conflict")}), 409
 
         now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         closed_bidders = [
@@ -1272,27 +1281,28 @@ def update_proposal(proposal_id):
         conn.commit()
     except Exception:
         conn.rollback()
-        return jsonify({"msg": "Taklifni qabul qilishda xatolik yuz berdi"}), 500
+        return jsonify({"msg": tr("jobs.proposal.accept_failed")}), 500
     finally:
         conn.close()
 
-    create_notification(
+    notify(
         proposal_worker_id,
         "proposal_accepted",
-        "Taklifingiz qabul qilindi",
-        f"«{job_title}» ishiga {float(proposal_price):,.0f} UZS taklifingiz qabul qilindi. Endi ish egasi to‘lovni amalga oshiradi.",
+        "jobs.notify.proposal_accepted",
         f"/payments/job/{job_id}",
+        title=job_title,
+        amount=_amount(proposal_price),
     )
     # Other bidders' offers were closed automatically; tell them instead of leaving them waiting.
     for bidder_id in closed_bidders:
-        create_notification(
+        notify(
             bidder_id,
             "proposal_rejected",
-            "Taklifingiz yopildi",
-            f"«{job_title}» ishi uchun boshqa bajaruvchining taklifi qabul qilindi, shuning uchun taklifingiz yopildi.",
+            "jobs.notify.proposal_closed",
             job_link(job_id),
+            title=job_title,
         )
-    return jsonify({"msg": "Taklif qabul qilindi.", "worker_id": proposal_worker_id, "price": float(proposal_price)})
+    return jsonify({"msg": tr("jobs.proposal.accepted"), "worker_id": proposal_worker_id, "price": float(proposal_price)})
 
 @app.route("/accept_job", methods=["POST"])
 @auth
@@ -1304,24 +1314,24 @@ def accept():
     d = request.json or {}
     job_id = d.get("job_id")
     if not job_id:
-        return jsonify({"msg": "Ish identifikatori ko‘rsatilmagan"}), 400
+        return jsonify({"msg": tr("jobs.id_missing")}), 400
 
     try:
         job_id = int(job_id)
     except (TypeError, ValueError):
-        return jsonify({"msg": "Ish identifikatori noto‘g‘ri"}), 400
+        return jsonify({"msg": tr("jobs.id_invalid")}), 400
 
     job = db.q("SELECT user_id, status, worker_id, title, deadline FROM jobs WHERE id=?", (job_id,)).fetchone()
     if not job:
-        return jsonify({"msg": "Ish topilmadi"}), 404
+        return jsonify({"msg": tr("jobs.not_found")}), 404
     if job[0] == request.uid:
-        return jsonify({"msg": "O'zingiz yaratgan ishni qabul qila olmaysiz!"}), 400
+        return jsonify({"msg": tr("jobs.accept.own_job")}), 400
     if job[1] != "active":
-        return jsonify({"msg": "Bu ish hozir qabul qilish uchun mavjud emas"}), 409
+        return jsonify({"msg": tr("jobs.accept.not_available")}), 409
     if _deadline_passed(job[4]):
-        return jsonify({"msg": "Bu ishning muddati o‘tgan"}), 409
+        return jsonify({"msg": tr("jobs.accept.expired")}), 409
     if job[2] is not None:
-        return jsonify({"msg": "Ushbu ish allaqachon qabul qilingan"}), 409
+        return jsonify({"msg": tr("jobs.accept.already_taken")}), 409
 
     held_payment = db.q(
         "SELECT payment_uuid,status,amount FROM payments WHERE job_id=? AND status='held' ORDER BY id DESC LIMIT 1",
@@ -1342,7 +1352,7 @@ def accept():
     result.close()
 
     if updated != 1:
-        return jsonify({"msg": "Ushbu ish allaqachon boshqa foydalanuvchi tomonidan qabul qilingan!"}), 409
+        return jsonify({"msg": tr("jobs.accept.already_taken")}), 409
 
     pending_proposals = db.q(
         "SELECT worker_id FROM job_proposals WHERE job_id=? AND status='pending' AND worker_id!=?",
@@ -1359,12 +1369,12 @@ def accept():
         (now_proposal_time, job_id),
     ).close()
     for proposal_worker_id in [row[0] for row in pending_proposals]:
-        create_notification(
+        notify(
             proposal_worker_id,
             "proposal_rejected",
-            "Taklifingiz yopildi",
-            f"«{job[3]}» ishini boshqa bajaruvchi qabul qildi, shuning uchun pending taklifingiz yopildi.",
+            "jobs.notify.proposal_closed_taken",
             job_link(job_id),
+            title=job[3],
         )
 
     if held_payment:
@@ -1372,27 +1382,28 @@ def accept():
             "UPDATE payments SET payee_id=? WHERE job_id=? AND status='held'",
             (request.uid, job_id),
         ).close()
-        create_notification(
+        notify(
             job[0],
             "worker_changed",
-            "Ishchi almashtirildi — to‘lov waiting holatida",
-            f"«{job[3]}» ishini yangi bajaruvchi qabul qildi. Oldingi to‘lov saqlanib turibdi va yangi bajaruvchiga ish yakunlangach o‘tkaziladi.",
+            "jobs.notify.worker_changed",
             job_link(job_id),
+            title=job[3],
         )
-        create_notification(
+        notify(
             request.uid,
             "payment_held",
-            "Ish uchun to‘lov allaqachon waiting holatida",
-            f"«{job[3]}» uchun {float(held_payment[2]):,.0f} UZS to‘lov mavjud. Ishni yakunlangach va tasdiqlangach pul sizga o‘tkaziladi.",
+            "jobs.notify.payment_held",
             job_link(job_id),
+            title=job[3],
+            amount=_amount(held_payment[2]),
         )
     else:
-        create_notification(
+        notify(
             job[0],
             "job_accepted",
-            "Ishingiz qabul qilindi — to‘lov kutilmoqda",
-            f"Siz yaratgan «{job[3]}» nomli ishni bajaruvchi qabul qildi. Ishni boshlashdan oldin to‘lovni amalga oshiring.",
+            "jobs.notify.job_accepted",
             f"/payments/job/{job_id}",
+            title=job[3],
         )
     return jsonify({"msg": "ok"})
 @app.route("/cancel_worker", methods=["POST"])
@@ -1402,25 +1413,25 @@ def cancel_worker():
     job_id = d.get("job_id")
 
     if not job_id:
-        return jsonify({"msg": "Ish identifikatori ko‘rsatilmagan"}), 400
+        return jsonify({"msg": tr("jobs.id_missing")}), 400
 
     try:
         job_id = int(job_id)
     except (TypeError, ValueError):
-        return jsonify({"msg": "Ish identifikatori noto‘g‘ri"}), 400
+        return jsonify({"msg": tr("jobs.id_invalid")}), 400
 
     job = db.q("SELECT user_id, worker_id, status, title FROM jobs WHERE id=?", (job_id,)).fetchone()
     if not job:
-        return jsonify({"msg": "Ish topilmadi"}), 404
+        return jsonify({"msg": tr("jobs.not_found")}), 404
 
     if job[0] != request.uid:
-        return jsonify({"msg": "Faqat ish egasi bajaruvchini bekor qilishi mumkin"}), 403
+        return jsonify({"msg": tr("jobs.cancel_worker.owner_only")}), 403
 
     if job[1] is None:
-        return jsonify({"msg": "Bu ishda hozir biriktirilgan bajaruvchi yo‘q"}), 400
+        return jsonify({"msg": tr("jobs.cancel_worker.no_worker")}), 400
 
     if job[2] not in ("payment_pending", "accepted"):
-        return jsonify({"msg": "Bajaruvchini almashtirish faqat to‘lov kutilayotgan yoki waiting to‘lovi bor ishda mumkin"}), 400
+        return jsonify({"msg": tr("jobs.cancel_worker.wrong_status")}), 400
 
     held_payment = db.q(
         "SELECT payment_uuid,status,amount FROM payments WHERE job_id=? AND status='held' ORDER BY id DESC LIMIT 1",
@@ -1445,7 +1456,7 @@ def cancel_worker():
         )
         if cursor.rowcount != 1:
             conn.rollback()
-            return jsonify({"msg": "Ish holati o‘zgardi. Qayta urinib ko‘ring"}), 409
+            return jsonify({"msg": tr("jobs.status_changed_retry")}), 409
 
         cursor.execute("DELETE FROM messages WHERE job_id=?", (job_id,))
         if not held_payment:
@@ -1458,7 +1469,7 @@ def cancel_worker():
         conn.commit()
     except Exception:
         conn.rollback()
-        return jsonify({"msg": "Bajaruvchini bekor qilishda xatolik yuz berdi"}), 500
+        return jsonify({"msg": tr("jobs.cancel_worker.failed")}), 500
     finally:
         conn.close()
 
@@ -1466,16 +1477,12 @@ def cancel_worker():
         _remove_stored_upload(attachment_url, "/uploads/chat/", CHAT_UPLOAD_DIR)
 
     # Always tell the removed worker; previously they were only notified when a payment was held.
-    create_notification(
+    notify(
         job[1],
         "worker_removed",
-        "Ishdan chiqarildingiz",
-        (
-            f"«{job[3]}» ishida bajaruvchi sifatida almashtirildingiz. To‘lov esa waiting holatida saqlanib qoldi."
-            if held_payment
-            else f"«{job[3]}» ishida ish egasi sizni bajaruvchi sifatida bekor qildi. Ish yana takliflar uchun ochiq."
-        ),
+        "jobs.notify.worker_removed_paid" if held_payment else "jobs.notify.worker_removed",
         job_link(job_id),
+        title=job[3],
     )
     return jsonify({"msg": "ok", "status": "active", "payment_waiting": bool(held_payment)})
 @app.route("/finish_job", methods=["POST"])
@@ -1484,21 +1491,21 @@ def finish():
     d = request.json or {}
     job_id = d.get("job_id")
     if not job_id:
-        return jsonify({"msg": "Ish identifikatori ko‘rsatilmagan"}), 400
+        return jsonify({"msg": tr("jobs.id_missing")}), 400
     try:
         job_id = int(job_id)
     except (TypeError, ValueError):
-        return jsonify({"msg": "Ish identifikatori noto‘g‘ri"}), 400
+        return jsonify({"msg": tr("jobs.id_invalid")}), 400
     job = db.q("SELECT user_id,worker_id,status,owner_finished,worker_finished,title FROM jobs WHERE id=?", (job_id,)).fetchone()
     if not job:
-        return jsonify({"msg": "Ish topilmadi"}), 404
+        return jsonify({"msg": tr("jobs.not_found")}), 404
     owner_id, worker_id, status, owner_finished, worker_finished, title = job
     if request.uid not in (owner_id, worker_id):
-        return jsonify({"msg": "Faqat ish egasi yoki bajaruvchi yakunlashi mumkin"}), 403
+        return jsonify({"msg": tr("jobs.finish.not_participant")}), 403
     if not worker_id:
-        return jsonify({"msg": "Ishni yakunlashdan oldin bajaruvchi tanlanishi kerak"}), 400
+        return jsonify({"msg": tr("jobs.finish.no_worker")}), 400
     if status != "accepted":
-        return jsonify({"msg": "Ish hozir yakunlash uchun tayyor emas"}), 400
+        return jsonify({"msg": tr("jobs.finish.not_ready")}), 400
 
     conn = db.get_connection()
     try:
@@ -1526,11 +1533,11 @@ def finish():
             if not ok:
                 db.q("UPDATE jobs SET status='accepted',finished_at=NULL,owner_finished=0,worker_finished=0 WHERE id=? AND status='finished'", (job_id,)).close()
                 return jsonify({"msg": message}), 400
-        create_notification(owner_id, "job_finished", "Ish yakunlandi", f"«{title}» bo‘yicha ikkala tomon ham ishni yakunladi. Waiting to‘lovi bajaruvchiga o‘tkazildi.", job_link(job_id))
-        create_notification(worker_id, "job_finished", "To‘lov balansingizga o‘tkazildi", f"«{title}» bo‘yicha ish yakunlandi va waiting to‘lovi balansingizga o‘tkazildi.", "/payments")
+        notify(owner_id, "job_finished", "jobs.notify.job_finished_owner", job_link(job_id), title=title)
+        notify(worker_id, "job_finished", "jobs.notify.job_finished_worker", "/payments", title=title)
         return jsonify({"msg": "ok", "finished": True})
 
     other_id = worker_id if request.uid == owner_id else owner_id
-    create_notification(request.uid, "job_finish_requested", "Yakunlash belgilandi", f"«{title}» bo‘yicha siz ishni yakunladingiz. Ikkinchi tomonning ham yakunlashini kuting.", job_link(job_id))
-    create_notification(other_id, "job_finish_requested", "Ishni yakunlang", f"«{title}» bo‘yicha ikkinchi tomon ishni yakunladi. Siz ham «Yakunlash» tugmasini bosing.", job_link(job_id))
+    notify(request.uid, "job_finish_requested", "jobs.notify.finish_marked", job_link(job_id), title=title)
+    notify(other_id, "job_finish_requested", "jobs.notify.finish_requested", job_link(job_id), title=title)
     return jsonify({"msg": "waiting", "finished": False})

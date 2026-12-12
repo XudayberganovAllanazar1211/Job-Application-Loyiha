@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { searchLocalLocations, normalizeLocation, parsePhotonLocationResults } from "./locationUtils"
+import { searchLocalLocations, normalizeLocation, parsePhotonLocationResults, locationKindLabel } from "./locationUtils"
 import MapLocationPicker from "./MapLocationPicker"
+import { t } from "../i18n/index.js"
 
 const EMPTY_LOCATION_OPTIONS = []
 const PHOTON_API_URL = import.meta.env.VITE_PHOTON_API_URL || "https://photon.komoot.io/api/"
@@ -12,7 +13,7 @@ export default function LocationInput({
     token = "",
     initialPosition = null,
     suggestions = [],
-    placeholder = "Shahar, tuman yoki viloyatni kiriting",
+    placeholder = t("create.location.inputPlaceholder"),
     className = "input",
     id,
     invalid = false,
@@ -97,7 +98,7 @@ export default function LocationInput({
     const customValue = String(value || "").trim()
     const customOnly = options.length === 0 && Boolean(customValue) && !["waiting", "loading"].includes(searchState)
     const displayOptions = customOnly
-        ? [{ label: customValue, primary: customValue, context: "", kind: "Kiritilgan manzil", coordinates: null }]
+        ? [{ label: customValue, primary: customValue, context: "", kind: t("create.location.kind.custom"), coordinates: null }]
         : options
 
     const choose = (option) => {
@@ -187,23 +188,23 @@ export default function LocationInput({
                                     <span className="fj-location-option-name">{option.primary}</span>
                                     {option.context && <small className="fj-location-option-detail">{option.context}</small>}
                                 </span>
-                                {option.kind && <span className="fj-location-option-kind">{option.kind}</span>}
+                                {option.kind && <span className="fj-location-option-kind">{locationKindLabel(option.kind)}</span>}
                                 {index === activeIndex && <span className="fj-location-option-enter" aria-hidden="true">Enter ↵</span>}
                             </button>
                         ))}
-                        {["waiting", "loading"].includes(searchState) && <div className="fj-location-search-status" role="status">Ko‘cha, bino va mo‘ljallar ham qidirilmoqda…</div>}
-                        {remoteOptions.length > 0 && <div className="fj-location-attribution">© OpenStreetMap contributors</div>}
+                        {["waiting", "loading"].includes(searchState) && <div className="fj-location-search-status" role="status">{t("create.location.searchingMore")}</div>}
+                        {remoteOptions.length > 0 && <div className="fj-location-attribution">{t("create.location.osm")}</div>}
                     </div>
                 )}
                 {open && displayOptions.length === 0 && ["waiting", "loading"].includes(searchState) && (
                     <div className="fj-location-search-status" role="status" aria-live="polite">
                         <span className="fj-location-search-spinner" aria-hidden="true" />
-                        Manzil qidirilmoqda…
+                        {t("create.location.searching")}
                     </div>
                 )}
                 {open && searchState === "error" && (
                     <div className="fj-location-search-status" role="status">
-                        Xaritadan qidiruv vaqtincha ishlamayapti. Manzilni qo‘lda kiritishingiz mumkin.
+                        {t("create.location.searchDown")}
                     </div>
                 )}
             </div>
@@ -216,7 +217,7 @@ export default function LocationInput({
                 }}
             >
                 <span aria-hidden="true">⌖</span>
-                Xaritadan tanlash
+                {t("create.location.pickOnMap")}
             </button>
             {mapOpen && (
                 <MapLocationPicker

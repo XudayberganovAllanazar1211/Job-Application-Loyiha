@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
+import { t } from "../i18n/index.js"
 
 const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "")
 const MIN_SCALE = 1
@@ -146,16 +147,16 @@ export function ImageViewer({ images, index, onClose, onNavigate }) {
 
     // A centred window over a dimmed page (not full-screen); clicking outside it closes the viewer.
     return createPortal(
-        <div className="image-viewer" role="dialog" aria-modal="true" aria-label="Rasmni ko‘rish" onClick={onClose}>
+        <div className="image-viewer" role="dialog" aria-modal="true" aria-label={t("create.viewer.label")} onClick={onClose}>
             <div className="image-viewer-window" onClick={stop}>
                 <div className="image-viewer-toolbar">
                     <span className="image-viewer-counter">{count > 1 ? `${index + 1} / ${count}` : ""}</span>
                     <div className="image-viewer-actions">
-                        <button type="button" onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={view.scale <= MIN_SCALE} aria-label="Kichiklashtirish" title="Kichiklashtirish (−)">−</button>
-                        <button type="button" className="image-viewer-scale" onClick={() => setView(RESET_VIEW)} title="Asl o‘lcham (0)">{Math.round(view.scale * 100)}%</button>
-                        <button type="button" onClick={() => zoomBy(ZOOM_STEP)} disabled={view.scale >= MAX_SCALE} aria-label="Kattalashtirish" title="Kattalashtirish (+)">+</button>
-                        <a href={src} target="_blank" rel="noopener noreferrer" aria-label="Asl rasmni ochish" title="Asl rasmni yangi oynada ochish">↗</a>
-                        <button type="button" onClick={onClose} aria-label="Yopish" title="Yopish (Esc)">×</button>
+                        <button type="button" onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={view.scale <= MIN_SCALE} aria-label={t("create.viewer.zoomOut")} title={`${t("create.viewer.zoomOut")} (−)`}>−</button>
+                        <button type="button" className="image-viewer-scale" onClick={() => setView(RESET_VIEW)} title={`${t("create.viewer.actualSize")} (0)`}>{Math.round(view.scale * 100)}%</button>
+                        <button type="button" onClick={() => zoomBy(ZOOM_STEP)} disabled={view.scale >= MAX_SCALE} aria-label={t("create.viewer.zoomIn")} title={`${t("create.viewer.zoomIn")} (+)`}>+</button>
+                        <a href={src} target="_blank" rel="noopener noreferrer" aria-label={t("create.viewer.openOriginal")} title={t("create.viewer.openOriginalHint")}>↗</a>
+                        <button type="button" onClick={onClose} aria-label={t("create.viewer.close")} title={`${t("create.viewer.close")} (Esc)`}>×</button>
                     </div>
                 </div>
 
@@ -176,12 +177,12 @@ export function ImageViewer({ images, index, onClose, onNavigate }) {
                     />
                     {count > 1 && (
                         <>
-                            <button type="button" className="image-viewer-nav prev" onPointerDown={stop} onDoubleClick={stop} onClick={() => go(-1)} aria-label="Oldingi rasm">‹</button>
-                            <button type="button" className="image-viewer-nav next" onPointerDown={stop} onDoubleClick={stop} onClick={() => go(1)} aria-label="Keyingi rasm">›</button>
+                            <button type="button" className="image-viewer-nav prev" onPointerDown={stop} onDoubleClick={stop} onClick={() => go(-1)} aria-label={t("create.viewer.previous")}>‹</button>
+                            <button type="button" className="image-viewer-nav next" onPointerDown={stop} onDoubleClick={stop} onClick={() => go(1)} aria-label={t("create.viewer.next")}>›</button>
                         </>
                     )}
                 </div>
-                <div className="image-viewer-hint">G‘ildirak yoki +/− bilan kattalashtiring · ikki marta bosing · sudrab suring</div>
+                <div className="image-viewer-hint">{t("create.viewer.hint")}</div>
             </div>
         </div>,
         document.body
@@ -197,7 +198,7 @@ export function JobImageGallery({ images }) {
         <>
             <div className="job-detail-gallery">
                 {images.map((url, index) => (
-                    <button type="button" key={url} onClick={() => setOpenIndex(index)} aria-label={`Rasm ${index + 1} ni kattalashtirib ko‘rish`}>
+                    <button type="button" key={url} onClick={() => setOpenIndex(index)} aria-label={t("create.viewer.openPhoto", { number: index + 1 })}>
                         <img src={jobImageSrc(url)} alt="" loading="lazy" />
                     </button>
                 ))}

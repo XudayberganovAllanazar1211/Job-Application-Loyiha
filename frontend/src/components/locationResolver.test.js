@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { getUsableLocationFallback, resolveLocationCoordinates } from "./locationResolver.js"
+import { getLanguage, setLanguage } from "../i18n/index.js"
 
 test("resolves a coordinate pair and forwards the auth token", async () => {
     let called
@@ -30,6 +31,23 @@ test("rejects invalid coordinates without making a request", async () => {
     })
     assert.equal(result.ok, false)
     assert.equal(called, false)
+})
+
+test("own messages follow the interface language, server messages are kept as they are", async () => {
+    const before = getLanguage()
+    try {
+        setLanguage("uz")
+        assert.match((await resolveLocationCoordinates(91, 69.2, "", async () => ({}))).msg, /nuqta noto‘g‘ri/)
+        setLanguage("ru")
+        assert.match((await resolveLocationCoordinates(91, 69.2, "", async () => ({}))).msg, /точка на карте/)
+        setLanguage("en")
+        const fallback = await resolveLocationCoordinates(41.3, 69.2, "", async () => ({ ok: true, location: "" }))
+        assert.match(fallback.msg, /place name/)
+        const fromServer = await resolveLocationCoordinates(41.3, 69.2, "", async () => ({ ok: false, msg: "Server text" }))
+        assert.equal(fromServer.msg, "Server text")
+    } finally {
+        setLanguage(before)
+    }
 })
 
 

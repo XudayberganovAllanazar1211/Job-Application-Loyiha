@@ -1,5 +1,7 @@
 // Payme wallet top-up helpers used by Profile.jsx. Pure functions (no React, no DOM) so they can be tested with
 // `npm test` (node --test). The backend is the only source of truth: nothing here ever marks a payment as paid.
+import { t } from "./i18n/index.js"
+import { formatMoney } from "./jobs/jobFormat.js"
 
 export const DEPOSIT_ID_RE = /^[0-9a-f]{32}$/
 export const OPEN_DEPOSIT_STATUSES = ["pending", "processing"]
@@ -7,7 +9,7 @@ export const OPEN_DEPOSIT_STATUSES = ["pending", "processing"]
 export const isOpenDeposit = (deposit) =>
     Boolean(deposit) && OPEN_DEPOSIT_STATUSES.includes(deposit.status) && !deposit.under_review
 
-const formatUzs = (value) => Number(value || 0).toLocaleString("uz-UZ")
+const money = (value) => formatMoney(Number(value) || 0)
 
 // api() returns { ...body, ok, status: <HTTP status> }, which hides the deposit's own `status`. The backend repeats it
 // as `deposit_status`; restore it here. Failed responses keep `status` = HTTP code (used for 404 handling).
@@ -18,12 +20,12 @@ export function normalizeDepositResponse(result) {
 
 export function validateDepositAmount(raw, config) {
     const text = String(raw ?? "").trim()
-    if (!/^\d+$/.test(text)) return { ok: false, error: "Summani butun son (UZS) ko‘rinishida kiriting" }
+    if (!/^\d+$/.test(text)) return { ok: false, error: t("payments.deposit.wholeNumber") }
     const amount = Number(text)
     const min = Number(config?.min_amount) || 1000
     const max = Number(config?.max_amount) || 50000000
     if (!Number.isSafeInteger(amount) || amount < min || amount > max) {
-        return { ok: false, error: `Summa ${formatUzs(min)} dan ${formatUzs(max)} UZS gacha bo‘lishi kerak` }
+        return { ok: false, error: t("payments.deposit.range", { min: money(min), max: money(max) }) }
     }
     return { ok: true, amount }
 }
@@ -43,38 +45,38 @@ export function isSafeCheckoutUrl(value) {
 export function depositStatusMessage(tracking) {
     if (!tracking) return null
     const { status, amount, under_review: underReview, timedOut, resumed, networkError, message } = tracking
-    if (status === "error") return { tone: "error", text: message || "To‘lov holatini tekshirib bo‘lmadi." }
+    if (status === "error") return { tone: "error", text: message || t("payments.deposit.checkFailed") }
     if (underReview && status !== "credited") {
-        return { tone: "warning", text: "To‘lov qo‘shimcha tekshiruvga yuborildi. Mablag‘ hali hamyonga qo‘shilmagan; administrator ko‘rib chiqqach holat yangilanadi." }
+        return { tone: "warning", text: t("payments.deposit.underReview") }
     }
     if (networkError && OPEN_DEPOSIT_STATUSES.includes(status)) {
-        return { tone: "warning", text: "Server bilan aloqa uzildi. To‘lov holatini tekshirish uchun “Holatni yangilash” tugmasini bosing." }
+        return { tone: "warning", text: t("payments.deposit.connectionLost") }
     }
     switch (status) {
         case "credited":
-            return { tone: "success", text: `To‘lov tasdiqlandi: ${formatUzs(amount)} UZS hamyoningizga qo‘shildi.` }
+            return { tone: "success", text: t("payments.deposit.credited", { amount: money(amount) }) }
         case "pending":
         case "processing":
-            if (resumed) return { tone: "info", text: `Sizda tugallanmagan ${formatUzs(amount)} UZS lik Payme to‘lovi bor. Uni davom ettirishingiz mumkin; bekor qilgan bo‘lsangiz, buyurtma muddati tugagach avtomatik yopiladi.` }
-            if (timedOut) return { tone: "warning", text: "Payme tasdig‘i kechikmoqda. To‘lov tasdiqlansa, hamyon avtomatik to‘ldiriladi. Holatni keyinroq yangilang." }
+            if (resumed) return { tone: "info", text: t("payments.deposit.resumed", { amount: money(amount) }) }
+            if (timedOut) return { tone: "warning", text: t("payments.deposit.delayed") }
             return {
                 tone: "info",
                 text: status === "processing"
-                    ? "Payme to‘lovni qayta ishlamoqda. Hamyon faqat tasdiqdan keyin to‘ldiriladi."
-                    : "To‘lov Payme tomonidan tasdiqlanishi kutilmoqda. Hamyon faqat tasdiqdan keyin to‘ldiriladi.",
+                    ? t("payments.deposit.processing")
+                    : t("payments.deposit.pending"),
             }
         case "declined":
-            return { tone: "error", text: "To‘lov rad etildi. Hamyoningiz to‘ldirilmadi." }
+            return { tone: "error", text: t("payments.deposit.declined") }
         case "expired":
-            return { tone: "error", text: "To‘lov muddati tugadi. Hamyoningiz to‘ldirilmadi." }
+            return { tone: "error", text: t("payments.deposit.expired") }
         case "cancelled":
-            return { tone: "error", text: "To‘lov bekor qilindi. Hamyoningiz to‘ldirilmadi." }
+            return { tone: "error", text: t("payments.deposit.cancelled") }
         case "failed":
-            return { tone: "error", text: "To‘lovni boshlab bo‘lmadi. Hamyoningiz to‘ldirilmadi." }
+            return { tone: "error", text: t("payments.deposit.failed") }
         case "reversed":
-            return { tone: "warning", text: "To‘lov Payme tomonidan qaytarildi. Savollar bo‘lsa, administrator bilan bog‘laning." }
+            return { tone: "warning", text: t("payments.deposit.reversed") }
         default:
-            return { tone: "info", text: "To‘lov holati tekshirilmoqda..." }
+            return { tone: "info", text: t("payments.deposit.checking") }
     }
 }
 
@@ -112,12 +114,12 @@ export async function trackDeposit({
         attempts += 1
         if (!result?.ok) {
             if (result?.status === 404) {
-                onUpdate({ status: "error", message: result?.msg || "To‘ldirish topilmadi." })
+                onUpdate({ status: "error", message: result?.msg || t("payments.deposit.notFound") })
                 return "not_found"
             }
             networkErrors += 1
             if (last) onUpdate({ ...last, networkError: true })
-            else onUpdate({ status: "error", message: result?.msg || "To‘lov holatini tekshirib bo‘lmadi." })
+            else onUpdate({ status: "error", message: result?.msg || t("payments.deposit.checkFailed") })
             if (networkErrors >= maxNetworkErrors || attempts >= maxAttempts) return "network_error"
         } else {
             networkErrors = 0

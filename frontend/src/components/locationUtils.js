@@ -1,7 +1,11 @@
+import { t } from "../i18n/index.js"
+
 // Offline Uzbekistan location index based on the National Statistics Committee's
 // 2026 district / city tables (SIAT, CC BY 4.0):
 // https://siat.stat.uz/data/307/?lang=uz and https://siat.stat.uz/data/290/?lang=uz
 // Searches against this index do not need a geocoder or an internet connection.
+// Place names (and the "shahri" / "tumani" suffixes) are official Uzbek names and are saved
+// with the job, so they stay in Uzbek in every interface language.
 export const LOCATION_DATA = [
     {
         region: "Qoraqalpog‘iston Respublikasi",
@@ -340,6 +344,24 @@ export function matchesLocationQuery(location, query) {
     const parts = String(query || "").split(/[,;|]/).map((part) => part.trim()).filter(Boolean)
     if (!parts.length) return true
     return parts.every((part) => locationTerms(part).some((term) => term && target.includes(term)))
+}
+
+// `kind` values ("Viloyat", "Tuman", "Bino / manzil", ...) are machine values: the code and the
+// server compare them. Only the label shown next to a suggestion is translated; unknown kinds
+// (for example ones the server already translated) are shown as they are.
+export function locationKindLabel(kind) {
+    const labels = {
+        "Viloyat": t("create.location.kind.region"),
+        "Shahar": t("create.location.kind.city"),
+        "Tuman": t("create.location.kind.district"),
+        "Bino / manzil": t("create.location.kind.building"),
+        "Ko‘cha": t("create.location.kind.street"),
+        "Mahalla / hudud": t("create.location.kind.locality"),
+        "Tuman / hudud": t("create.location.kind.area"),
+        "Mo‘ljal": t("create.location.kind.landmark"),
+        "Joy": t("create.location.kind.place")
+    }
+    return labels[kind] || kind
 }
 
 export function parsePhotonLocationResults(payload) {

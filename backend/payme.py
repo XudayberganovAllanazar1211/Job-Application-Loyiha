@@ -31,6 +31,8 @@ from urllib.parse import urlencode, urlsplit
 
 from flask import jsonify, redirect, request
 
+from i18n import tr
+
 PAYME_TEST_MERCHANT_ID = "4056281"  # public test merchant from docs.payme.uz/api/testing
 PAYME_PUBLIC_TEST_KEYS = frozenset({"test", "testcredit"})  # public test keys from the same page
 PAYME_HOST_SUFFIX = "payme.uz"
@@ -415,7 +417,7 @@ def _payload_says_test(payload):
     return isinstance(info, dict) and info.get("is_test") is True
 
 
-def register_payme_routes(app, db, auth, create_notification, enforce_block=None, admin_required=None):
+def register_payme_routes(app, db, auth, notify, enforce_block=None, admin_required=None):
     log = app.logger
 
     # ------------------------------------------------------------ schema
@@ -733,9 +735,9 @@ def register_payme_routes(app, db, auth, create_notification, enforce_block=None
         finally:
             conn.close()
         try:
-            create_notification(
-                user_id, "wallet_deposit", "Hamyon to‘ldirildi",
-                f"Payme orqali {amount_uzs:,.0f} UZS hamyoningizga tushdi.", "/profile",
+            notify(
+                user_id, "wallet_deposit", "payme.notify.deposit_credited", "/profile",
+                amount=f"{amount_uzs:,.0f}".replace(",", " "),
             )
         except Exception:  # noqa: BLE001
             log.exception("payme: notification failed for deposit %s", order_id)
@@ -785,20 +787,20 @@ def register_payme_routes(app, db, auth, create_notification, enforce_block=None
                 return blocked
         data = request.get_json(silent=True)
         if not isinstance(data, dict):
-            return jsonify({"msg": "So‘rov noto‘g‘ri"}), 400
+            return jsonify({"msg": tr("payme.bad_request")}), 400
         if "user_id" in data and str(data.get("user_id")) != str(request.uid):
-            return jsonify({"msg": "Boshqa foydalanuvchi hamyonini to‘ldirib bo‘lmaydi"}), 403
+            return jsonify({"msg": tr("payme.own_wallet_only")}), 403
         if str(data.get("provider", "payme")).lower() != "payme":
-            return jsonify({"msg": "To‘lov usuli qo‘llab-quvvatlanmaydi"}), 400
+            return jsonify({"msg": tr("payme.provider_not_supported")}), 400
         cfg = load_config()
         if not cfg["enabled"]:
             log.warning("payme disabled: %s", "; ".join(cfg["problems"]))
-            return jsonify({"msg": "Payme orqali to‘ldirish hozircha mavjud emas", "code": "payme_disabled"}), 503
+            return jsonify({"msg": tr("payme.disabled"), "code": "payme_disabled"}), 503
         amount = _parse_amount(data.get("amount"))
         if amount is None or amount <= 0:
-            return jsonify({"msg": "Summa butun son (UZS) bo‘lishi kerak", "code": "invalid_amount"}), 400
+            return jsonify({"msg": tr("payme.amount_not_whole"), "code": "invalid_amount"}), 400
         if amount < cfg["min_uzs"] or amount > cfg["max_uzs"]:
-            return jsonify({"msg": f"Summa {cfg['min_uzs']:,} dan {cfg['max_uzs']:,} UZS gacha bo‘lishi kerak",
+            return jsonify({"msg": tr("payme.amount_out_of_range", min=f"{cfg['min_uzs']:,}".replace(",", " "), max=f"{cfg['max_uzs']:,}".replace(",", " ")),
                             "code": "amount_out_of_range"}), 400
 
         open_count = db.q(
@@ -806,7 +808,7 @@ def register_payme_routes(app, db, auth, create_notification, enforce_block=None
             (request.uid, _iso(_now())),
         ).fetchone()[0]
         if open_count >= cfg["max_open"]:
-            return jsonify({"msg": "Tugallanmagan to‘ldirishlar juda ko‘p. Birozdan keyin urinib ko‘ring",
+            return jsonify({"msg": tr("payme.too_many_open"),
                             "code": "too_many_open"}), 429
 
         deposit_uuid = uuid.uuid4().hex
@@ -830,7 +832,7 @@ def register_payme_routes(app, db, auth, create_notification, enforce_block=None
                 "WHERE deposit_uuid=? AND status='pending'",
                 (_iso(_now()), deposit_uuid),
             ).close()
-            return jsonify({"msg": "Payme bilan bog‘lanib bo‘lmadi. Keyinroq urinib ko‘ring",
+            return jsonify({"msg": tr("payme.checkout_failed"),
                             "code": "checkout_failed"}), 502
         db.q("UPDATE wallet_deposits SET checkout_url=? WHERE deposit_uuid=?", (checkout_url, deposit_uuid)).close()
         row = get_deposit(deposit_uuid)
@@ -850,10 +852,10 @@ def register_payme_routes(app, db, auth, create_notification, enforce_block=None
     def deposit_status(deposit_uuid):
         schema()
         if not _UUID_RE.match(deposit_uuid):
-            return jsonify({"msg": "To‘ldirish topilmadi"}), 404
+            return jsonify({"msg": tr("payme.deposit_not_found")}), 404
         row = get_deposit(deposit_uuid)
         if not row or row[2] != request.uid:  # never reveal other users' deposits
-            return jsonify({"msg": "To‘ldirish topilmadi"}), 404
+            return jsonify({"msg": tr("payme.deposit_not_found")}), 404
         if row[7] in OPEN_STATUSES and not row[16]:  # flagged deposits wait for an operator, not for polling
             cfg = load_config()
             if cfg["enabled"] and bool(row[8]) == bool(cfg["test_mode"]):
@@ -899,7 +901,7 @@ def register_payme_routes(app, db, auth, create_notification, enforce_block=None
         cfg = load_config()
         target = cfg["frontend_return_url"]
         if not target or not _is_http_url(target):
-            return jsonify({"msg": "not configured"}), 404
+            return jsonify({"msg": tr("payme.return_not_configured")}), 404
         dep = request.args.get("deposit", "")
         sep = "&" if "?" in target else "?"
         suffix = f"{sep}{urlencode({'payme_deposit': dep})}" if _UUID_RE.match(dep) else ""

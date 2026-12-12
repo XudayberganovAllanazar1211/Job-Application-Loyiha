@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { LOCATION_REGIONS, LOCATIONS, locationTerms, matchesLocationQuery, normalizeLocation, parsePhotonLocationResults, searchLocalLocations } from "./locationUtils.js"
+import { LOCATION_REGIONS, LOCATIONS, locationKindLabel, locationTerms, matchesLocationQuery, normalizeLocation, parsePhotonLocationResults, searchLocalLocations } from "./locationUtils.js"
+import { getLanguage, setLanguage } from "../i18n/index.js"
 
 test("Uzbekistan location dataset includes fourteen top-level regions", () => {
     assert.equal(LOCATION_REGIONS.length, 14)
@@ -104,4 +105,21 @@ test("Photon parser rejects invalid coordinates without discarding a named resul
     assert.equal(results.length, 1)
     assert.equal(results[0].kind, "Mo‘ljal")
     assert.equal(results[0].coordinates, null)
+})
+
+test("kind labels are translated for display while kind values and place names stay Uzbek", () => {
+    const before = getLanguage()
+    try {
+        setLanguage("uz")
+        assert.equal(locationKindLabel("Tuman"), "Tuman")
+        setLanguage("ru")
+        assert.equal(locationKindLabel("Viloyat"), "Область")
+        setLanguage("en")
+        assert.equal(locationKindLabel("Bino / manzil"), "Building / address")
+        assert.equal(locationKindLabel("Already translated"), "Already translated")
+        assert.equal(searchLocalLocations("Chust")[0]?.primary, "Chust tumani")
+        assert.equal(searchLocalLocations("Chust")[0]?.kind, "Tuman")
+    } finally {
+        setLanguage(before)
+    }
 })

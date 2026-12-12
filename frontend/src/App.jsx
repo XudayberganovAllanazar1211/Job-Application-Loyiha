@@ -36,7 +36,8 @@ function Protected({ children }) {
             to="/login"
             replace
             state={{
-                message: "Bu bo‘limdan foydalanish uchun avval tizimga kiring yoki bepul akkaunt yarating.",
+                // Login translates the key, so the text follows a language switch.
+                messageKey: "auth.gate.signInRequired",
                 from: {
                     pathname: location.pathname,
                     search: location.search,

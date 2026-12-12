@@ -1,83 +1,57 @@
+import { Fragment } from "react"
 import { Link } from "react-router-dom"
+import { t } from "../i18n/index.js"
 
+// Translation keys only: t() runs during render, so the page follows a language switch.
 const sections = [
     {
-        title: "Umumiy",
+        id: "general",
+        titleKey: "legal.faq.general.title",
         items: [
-            {
-                q: "FinJob nima?",
-                a: "FinJob — ish beruvchilar va xizmat ko‘rsatuvchilarni bir joyga jamlaydigan platforma. Ish e’lon qilasiz, takliflar olasiz, ijrochi bilan suhbatlashasiz va to‘lovni platforma orqali xavfsiz amalga oshirasiz."
-            },
-            {
-                q: "Ro‘yxatdan o‘tish pullikmi?",
-                a: "Yo‘q. Akkaunt yaratish bepul. Elektron pochta orqali tasdiqlash kodi bilan yoki Google akkauntingiz orqali ro‘yxatdan o‘tishingiz mumkin."
-            },
-            {
-                q: "Parolimni unutdim. Nima qilay?",
-                a: "Kirish sahifasidagi “Parolni unutdingizmi?” havolasini bosing. Elektron pochtangizga yuborilgan kod orqali yangi parol o‘rnatasiz."
-            }
+            { id: "whatIs", qKey: "legal.faq.general.whatIs.q", aKey: "legal.faq.general.whatIs.a" },
+            { id: "isFree", qKey: "legal.faq.general.isFree.q", aKey: "legal.faq.general.isFree.a" },
+            { id: "forgotPassword", qKey: "legal.faq.general.forgotPassword.q", aKey: "legal.faq.general.forgotPassword.a" }
         ]
     },
     {
-        title: "Ishlar va takliflar",
+        id: "jobs",
+        titleKey: "legal.faq.jobs.title",
         items: [
-            {
-                q: "Qanday qilib ish e’lon qilaman?",
-                a: "Yuqoridagi “Ish yaratish” tugmasini bosing, ish nomi, tavsifi, narxi, joylashuvi va xizmat turini kiriting. E’longa 5 tagacha rasm qo‘shishingiz va muddatni belgilashingiz mumkin."
-            },
-            {
-                q: "Ishga qanday taklif yuboraman?",
-                a: "“Ishlar” bo‘limida kerakli ishni tanlang va taklif yuboring: o‘z narxingiz, muddatingiz va qisqa izoh bilan. Ish egasi takliflarni ko‘rib chiqib, birini qabul qiladi."
-            },
-            {
-                q: "E’lonimni keyin o‘zgartira olamanmi?",
-                a: "Ha. Faol holatdagi o‘z e’loningizni “Tahrirlash” orqali yangilashingiz mumkin. Tahrirlangan e’lonlarda bu haqda belgi ko‘rinadi."
-            },
-            {
-                q: "Ish muddati o‘tib ketsa nima bo‘ladi?",
-                a: "Muddat yaqinlashganda sizga eslatma keladi. Muddat tugagan e’lon “muddati o‘tgan” deb belgilanadi va yangi takliflar qabul qilinmaydi."
-            }
+            { id: "post", qKey: "legal.faq.jobs.post.q", aKey: "legal.faq.jobs.post.a" },
+            { id: "offer", qKey: "legal.faq.jobs.offer.q", aKey: "legal.faq.jobs.offer.a" },
+            { id: "edit", qKey: "legal.faq.jobs.edit.q", aKey: "legal.faq.jobs.edit.a" },
+            { id: "deadline", qKey: "legal.faq.jobs.deadline.q", aKey: "legal.faq.jobs.deadline.a" }
         ]
     },
     {
-        title: "To‘lovlar va hamyon",
+        id: "payments",
+        titleKey: "legal.faq.payments.title",
         items: [
-            {
-                q: "To‘lov qanday ishlaydi?",
-                a: "Ish egasi to‘lovni FinJob hamyonidagi balansdan amalga oshiradi. Pul ish bajarilguncha platformada ushlab turiladi (escrow) va ish yakunlangach ijrochiga o‘tkaziladi."
-            },
-            {
-                q: "Komissiya bormi?",
-                a: "Ha, ish yakunlanib to‘lov ijrochiga o‘tkazilayotganda platforma komissiyasi ushlab qolinadi. Hamyonni to‘ldirishda komissiya olinmaydi."
-            },
-            {
-                q: "Ish bajarilmasa pulim qaytadimi?",
-                a: "To‘lov ushlab turilgan holatda muammo yuzaga kelsa, shikoyat yuboring. Administrator vaziyatni ko‘rib chiqadi va zarur bo‘lsa to‘lovni qaytaradi."
-            },
-            {
-                q: "Tranzaksiyalar tarixini qayerdan ko‘raman?",
-                a: "Profil sahifasidagi hamyon bo‘limida va “To‘lovlar” sahifasida barcha to‘lov va tranzaksiyalaringiz ko‘rinadi."
-            }
+            { id: "how", qKey: "legal.faq.payments.how.q", aKey: "legal.faq.payments.how.a" },
+            { id: "fee", qKey: "legal.faq.payments.fee.q", aKey: "legal.faq.payments.fee.a" },
+            { id: "refund", qKey: "legal.faq.payments.refund.q", aKey: "legal.faq.payments.refund.a" },
+            { id: "history", qKey: "legal.faq.payments.history.q", aKey: "legal.faq.payments.history.a" }
         ]
     },
     {
-        title: "Xavfsizlik va qoidalar",
+        id: "safety",
+        titleKey: "legal.faq.safety.title",
         items: [
-            {
-                q: "Foydalanuvchi qoidani buzsa nima qilaman?",
-                a: "Ish yoki suhbatdagi “Report” tugmasi orqali shikoyat yuboring. Imkon qadar dalillarni saqlang. Administratorlar har bir shikoyatni ko‘rib chiqadi."
-            },
-            {
-                q: "Akkauntimga cheklov qo‘yildi. Qanday e’tiroz bildiraman?",
-                a: "Hisob menyusidagi “Appeals” bo‘limida sizga qo‘yilgan cheklovlarni ko‘rasiz va qarorga o‘z fikringizni yuborishingiz mumkin."
-            },
-            {
-                q: "Reyting qanday hisoblanadi?",
-                a: "Ish yakunlangach, ikkala tomon ham bir-birini baholaydi. O‘rtacha baho profilingizda va “Reyting” sahifasida ko‘rinadi. Soxta yoki qasddan past baho qo‘yish qoidalarga zid."
-            }
+            { id: "report", qKey: "legal.faq.safety.report.q", aKey: "legal.faq.safety.report.a" },
+            { id: "appeal", qKey: "legal.faq.safety.appeal.q", aKey: "legal.faq.safety.appeal.a" },
+            { id: "rating", qKey: "legal.faq.safety.rating.q", aKey: "legal.faq.safety.rating.a" }
         ]
     }
 ]
+
+// Puts links into a translated sentence: "{rules}" in the text becomes links.rules.
+// Word order differs between languages, so the sentence stays one translation.
+function withLinks(text, links) {
+    return text.split(/(\{\w+\})/).map((part, index) => {
+        const link = links[part.slice(1, -1)]
+        return part.startsWith("{") && link ? <Fragment key={index}>{link}</Fragment> : part
+    })
+}
 
 export default function Faq() {
     return (
@@ -85,29 +59,31 @@ export default function Faq() {
             <div className="legal-shell">
                 <div className="legal-top">
                     <Link className="legal-brand" to="/">FinJob</Link>
-                    <Link className="link" to="/">Bosh sahifaga qaytish</Link>
+                    <Link className="link" to="/">{t("legal.backHome")}</Link>
                 </div>
                 <article className="legal-card faq-card">
-                    <span className="legal-eyebrow">FINJOB / YORDAM</span>
-                    <h1>Ko‘p so‘raladigan savollar</h1>
-                    <p className="faq-intro">FinJobdan foydalanish bo‘yicha eng ko‘p beriladigan savollarga javoblar.</p>
+                    <span className="legal-eyebrow">{t("legal.faq.eyebrow")}</span>
+                    <h1>{t("legal.faq.title")}</h1>
+                    <p className="faq-intro">{t("legal.faq.intro")}</p>
 
                     {sections.map((section) => (
-                        <section key={section.title} className="faq-section">
-                            <h2>{section.title}</h2>
+                        <section key={section.id} className="faq-section">
+                            <h2>{t(section.titleKey)}</h2>
                             {section.items.map((item) => (
-                                <details key={item.q} className="faq-item">
-                                    <summary>{item.q}</summary>
-                                    <p>{item.a}</p>
+                                <details key={item.id} className="faq-item">
+                                    <summary>{t(item.qKey)}</summary>
+                                    <p>{t(item.aKey)}</p>
                                 </details>
                             ))}
                         </section>
                     ))}
 
                     <div className="legal-note">
-                        Javob topa olmadingizmi? <Link className="link" to="/community-rules">Hamjamiyat qoidalari</Link>,{" "}
-                        <Link className="link" to="/terms">foydalanish shartlari</Link> va{" "}
-                        <Link className="link" to="/privacy">maxfiylik siyosati</Link> bilan tanishing.
+                        {withLinks(t("legal.faq.footer"), {
+                            rules: <Link className="link" to="/community-rules">{t("legal.faq.footerRules")}</Link>,
+                            terms: <Link className="link" to="/terms">{t("legal.faq.footerTerms")}</Link>,
+                            privacy: <Link className="link" to="/privacy">{t("legal.faq.footerPrivacy")}</Link>
+                        })}
                     </div>
                 </article>
             </div>

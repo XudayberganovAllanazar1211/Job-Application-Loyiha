@@ -8,6 +8,7 @@ from flask import jsonify, request, send_from_directory
 from werkzeug.utils import secure_filename
 
 from database import db
+from i18n import tr
 from core import CHAT_UPLOAD_DIR, admin_required, app, auth, enforce_block
 
 CHAT_ALLOWED_EXTENSIONS = {"pdf", "png", "jpg", "jpeg", "webp", "gif", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "zip"}
@@ -71,29 +72,29 @@ def send_message():
     try:
         job_id = int(job_id_raw)
     except (TypeError, ValueError):
-        return jsonify({"msg": "Xabar ma'lumotlari noto'g'ri"}), 400
+        return jsonify({"msg": tr("chat.bad_data")}), 400
 
     job = _chat_participant(job_id, request.uid)
     if not job:
-        return jsonify({"msg": "Bu chatga kirish huquqingiz yo'q"}), 403
+        return jsonify({"msg": tr("chat.no_access")}), 403
 
     owner_id, worker_id = job
     if not worker_id:
-        return jsonify({"msg": "Bu ishni hali hech kim qabul qilmagan"}), 400
+        return jsonify({"msg": tr("chat.no_worker")}), 400
     if receiver_id_raw in (None, ""):
         receiver_id = worker_id if request.uid == owner_id else owner_id
     else:
         try:
             receiver_id = int(receiver_id_raw)
         except (TypeError, ValueError):
-            return jsonify({"msg": "Xabar ma'lumotlari noto'g'ri"}), 400
+            return jsonify({"msg": tr("chat.bad_data")}), 400
     if receiver_id not in (owner_id, worker_id) or receiver_id == request.uid:
-        return jsonify({"msg": "Qabul qiluvchi ushbu chat ishtirokchisi emas"}), 403
+        return jsonify({"msg": tr("chat.wrong_receiver")}), 403
 
     if not message_text and not attachment:
-        return jsonify({"msg": "Xabar yoki fayl yuboring"}), 400
+        return jsonify({"msg": tr("chat.empty")}), 400
     if len(message_text) > 5000:
-        return jsonify({"msg": "Xabar 5000 belgidan oshmasligi kerak"}), 400
+        return jsonify({"msg": tr("chat.too_long")}), 400
 
     # A reply must point at a message in this same chat.
     reply_to_id = None
@@ -101,9 +102,9 @@ def send_message():
         try:
             reply_to_id = int(reply_to_raw)
         except (TypeError, ValueError):
-            return jsonify({"msg": "Javob berilayotgan xabar noto'g'ri"}), 400
+            return jsonify({"msg": tr("chat.reply.bad")}), 400
         if not db.q("SELECT 1 FROM messages WHERE id=? AND job_id=?", (reply_to_id, job_id)).fetchone():
-            return jsonify({"msg": "Javob berilayotgan xabar topilmadi"}), 400
+            return jsonify({"msg": tr("chat.reply.not_found")}), 400
 
     attachment_url = ""
     attachment_name = ""
@@ -112,16 +113,16 @@ def send_message():
     if attachment and attachment.filename:
         original_name = secure_filename(attachment.filename)
         if not original_name:
-            return jsonify({"msg": "Fayl nomi noto'g'ri"}), 400
+            return jsonify({"msg": tr("chat.file.bad_name")}), 400
         extension = original_name.rsplit(".", 1)[-1].lower() if "." in original_name else ""
         if extension not in CHAT_ALLOWED_EXTENSIONS:
-            return jsonify({"msg": "Bu fayl turi qo'llab-quvvatlanmaydi"}), 400
+            return jsonify({"msg": tr("chat.file.bad_type")}), 400
 
         attachment.seek(0, os.SEEK_END)
         size = attachment.tell()
         attachment.seek(0)
         if size > MAX_CHAT_FILE_SIZE:
-            return jsonify({"msg": "Fayl hajmi 10 MB dan oshmasligi kerak"}), 400
+            return jsonify({"msg": tr("chat.file.too_big")}), 400
 
         detected = _chat_file_type(attachment.stream)
         valid_image = extension in CHAT_IMAGE_EXTENSIONS and detected == ("jpeg" if extension in {"jpg", "jpeg"} else extension)
@@ -130,7 +131,7 @@ def send_message():
         valid_office_zip = extension in {"docx", "xlsx", "pptx", "zip"} and detected == "zip"
         valid_text = extension == "txt"
         if not (valid_image or valid_document or valid_office or valid_office_zip or valid_text):
-            return jsonify({"msg": "Fayl mazmuni uning kengaytmasiga mos kelmadi"}), 400
+            return jsonify({"msg": tr("chat.file.mismatch")}), 400
 
         stored_name = f"{uuid.uuid4().hex}.{extension}"
         filepath = os.path.join(CHAT_UPLOAD_DIR, stored_name)
@@ -157,11 +158,11 @@ def _own_message(message_id):
         (message_id,),
     ).fetchone()
     if not row:
-        return None, (jsonify({"msg": "Xabar topilmadi"}), 404)
+        return None, (jsonify({"msg": tr("chat.message.not_found")}), 404)
     if row[2] != request.uid or not _chat_participant(row[1], request.uid):
-        return None, (jsonify({"msg": "Faqat o'z xabaringizni o'zgartira olasiz"}), 403)
+        return None, (jsonify({"msg": tr("chat.message.not_own")}), 403)
     if row[3]:
-        return None, (jsonify({"msg": "Bu xabar o'chirilgan"}), 400)
+        return None, (jsonify({"msg": tr("chat.message.deleted")}), 400)
     return row, None
 
 
@@ -184,9 +185,9 @@ def change_message(message_id):
 
     message_text = str((request.json or {}).get("message", "")).strip()
     if not message_text and not row[4]:
-        return jsonify({"msg": "Xabar bo'sh bo'lishi mumkin emas"}), 400
+        return jsonify({"msg": tr("chat.message.empty")}), 400
     if len(message_text) > 5000:
-        return jsonify({"msg": "Xabar 5000 belgidan oshmasligi kerak"}), 400
+        return jsonify({"msg": tr("chat.too_long")}), 400
     db.q("UPDATE messages SET message=?, edited_at=? WHERE id=?", (message_text, now_time, message_id)).close()
     return jsonify({"msg": "edited", "ok": True, "edited_at": now_time})
 
@@ -200,7 +201,7 @@ def get_messages(job_id):
 
     job = _chat_participant(job_id, request.uid)
     if not job:
-        return jsonify({"msg": "Bu chatga kirish huquqingiz yo'q"}), 403
+        return jsonify({"msg": tr("chat.no_access")}), 403
 
     incremental = any(
         key in request.args
@@ -280,7 +281,7 @@ def get_messages(job_id):
         if after_id < 0 or since < 0:
             raise ValueError
     except (TypeError, ValueError):
-        return jsonify({"msg": "Sahifalash parametrlari noto'g'ri"}), 400
+        return jsonify({"msg": tr("chat.bad_paging")}), 400
 
     # Capture the cursor before reading rows. A concurrent write after this point will
     # have a larger sequence and will safely be delivered by the next poll.
@@ -358,17 +359,17 @@ def admin_report_attachment(report_id):
         (report_id,),
     ).fetchone()
     if not row or not row[0]:
-        return jsonify({"msg": "Bu shikoyatga biriktirilgan fayl topilmadi"}),404
+        return jsonify({"msg": tr("chat.attachment.none")}),404
     attachment_url = row[0]
     prefix = "/uploads/chat/"
     if not attachment_url.startswith(prefix):
-        return jsonify({"msg": "Biriktirilgan fayl manzili noto'g'ri"}),400
+        return jsonify({"msg": tr("chat.attachment.bad_url")}),400
     filename = attachment_url[len(prefix):]
     if not filename or "/" in filename or "\\" in filename:
-        return jsonify({"msg": "Biriktirilgan fayl nomi noto'g'ri"}),400
+        return jsonify({"msg": tr("chat.attachment.bad_name")}),400
     filepath = os.path.join(CHAT_UPLOAD_DIR, filename)
     if not os.path.isfile(filepath):
-        return jsonify({"msg": "Biriktirilgan fayl serverda topilmadi"}),404
+        return jsonify({"msg": tr("chat.attachment.missing")}),404
     return send_from_directory(CHAT_UPLOAD_DIR, filename, as_attachment=False)
 
 @app.route("/uploads/chat/<path:filename>")
@@ -382,7 +383,7 @@ def chat_upload(filename):
         (f"/uploads/chat/{filename}", request.uid, request.uid),
     ).fetchone()
     if not row:
-        return jsonify({"msg": "Fayl topilmadi yoki ruxsat berilmadi"}), 404
+        return jsonify({"msg": tr("chat.file.not_found")}), 404
     return send_from_directory(CHAT_UPLOAD_DIR, filename, as_attachment=False)
 
 
@@ -463,15 +464,15 @@ def get_presence(user_id):
         try:
             presence_job_id = int(raw_job_id)
         except (TypeError, ValueError):
-            return jsonify({"msg":"Presence ma’lumotini olish uchun chat identifikatori talab qilinadi"}),403
+            return jsonify({"msg":tr("chat.presence.job_required")}),403
 
         chat_job = _chat_participant(presence_job_id, request.uid)
         if not chat_job or user_id not in chat_job:
-            return jsonify({"msg":"Presence ma’lumotiga ruxsat berilmadi"}),403
+            return jsonify({"msg":tr("chat.presence.forbidden")}),403
 
     row = db.q("SELECT last_seen_at FROM users WHERE id=?", (user_id,)).fetchone()
     if not row:
-        return jsonify({"msg":"Foydalanuvchi topilmadi"}),404
+        return jsonify({"msg":tr("chat.user_not_found")}),404
     online=False
     last_seen=row[0] or ""
     if last_seen:
@@ -492,7 +493,7 @@ def typing(job_id):
     
     job = _chat_participant(job_id, request.uid)
     if not job:
-        return jsonify({"msg":"Bu chatga kirish huquqingiz yo‘q"}),403
+        return jsonify({"msg":tr("chat.no_access")}),403
     now=time.time()
     conn=db.get_connection()
     try:

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 import AppLayout from "../components/AppLayout"
 import { useNavigate } from "react-router-dom"
 import { api } from "../api"
+import { t } from "../i18n/index.js"
 
 export default function Leaderboard() {
     const [activeTab, setActiveTab] = useState("creators") // 'creators' yoki 'workers'
@@ -36,8 +37,8 @@ export default function Leaderboard() {
 
     return (
         <AppLayout
-            title="Reyting jadvali"
-            subtitle="Eng ko‘p ish yaratgan va muvaffaqiyatli yakunlagan foydalanuvchilar (10 talik)"
+            title={t("profile.leaderboard.title")}
+            subtitle={t("profile.leaderboard.subtitle")}
         >
             {/* TABS (Tugmalar) QISMI */}
             <div className="card" style={{ marginBottom: 18 }}>
@@ -47,14 +48,14 @@ export default function Leaderboard() {
                         style={{ flex: 1 }}
                         onClick={() => setActiveTab("creators")}
                     >
-                        Eng ko‘p ish yaratganlar
+                        {t("profile.leaderboard.clientsTab")}
                     </button>
                     <button
                         className={`btn ${activeTab === "workers" ? "btn-primary" : "btn-secondary"}`}
                         style={{ flex: 1 }}
                         onClick={() => setActiveTab("workers")}
                     >
-                        Eng ko‘p ish bajarganlar
+                        {t("profile.leaderboard.workersTab")}
                     </button>
                 </div>
             </div>
@@ -62,12 +63,12 @@ export default function Leaderboard() {
             {/* RO'YXAT QISMI */}
             <div className="card">
                 <h3 style={{ marginBottom: 18 }}>
-                    {activeTab === "creators" ? "Ish beruvchilar reytingi" : "Bajaruvchilar reytingi"}
+                    {activeTab === "creators" ? t("profile.leaderboard.clientsTitle") : t("profile.leaderboard.workersTitle")}
                 </h3>
 
                 <div className="leaderboard-list">
                     {loading ? (
-                        <div className="empty-state">Yuklanmoqda...</div>
+                        <div className="empty-state">{t("profile.leaderboard.loading")}</div>
                     ) : currentList.length > 0 ? (
                         currentList.map((user, idx) => (
                             <div key={user.id} className={idx < 3 ? "leaderboard-item top" : "leaderboard-item"}>
@@ -84,11 +85,11 @@ export default function Leaderboard() {
                                         <div className="helper">@{user.username}</div>
                                     </div>
                                 </div>
-                                <div className="leaderboard-count">{user.count} ta ish</div>
+                                <div className="leaderboard-count">{t("profile.leaderboard.jobs", { count: user.count })}</div>
                             </div>
                         ))
                     ) : (
-                        <div className="empty-state">Hozircha yakunlangan ishlar yo'q.</div>
+                        <div className="empty-state">{t("profile.leaderboard.empty")}</div>
                     )}
                 </div>
             </div>

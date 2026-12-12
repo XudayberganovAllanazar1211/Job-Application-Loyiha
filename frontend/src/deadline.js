@@ -1,5 +1,6 @@
 // Job deadlines are stored as plain dates (YYYY-MM-DD) and compared in the
 // viewer's local calendar, the same way the backend compares them to "today".
+import { t } from "./i18n/index.js"
 
 export const MAX_DEADLINE_DAYS = 730
 
@@ -35,8 +36,8 @@ export function daysUntil(deadline) {
 export function deadlineStatus(deadline) {
     const days = daysUntil(deadline)
     if (days === null) return null
-    if (days < 0) return { tone: "expired", label: "Muddati o‘tgan", days }
-    if (days === 0) return { tone: "urgent", label: "Bugun tugaydi", days }
-    if (days <= 3) return { tone: "urgent", label: `${days} kun qoldi`, days }
-    return { tone: "normal", label: `${days} kun qoldi`, days }
+    if (days < 0) return { tone: "expired", label: t("jobs.deadline.expired"), days }
+    if (days === 0) return { tone: "urgent", label: t("jobs.deadline.today"), days }
+    if (days <= 3) return { tone: "urgent", label: t("jobs.deadline.daysLeft", { count: days }), days }
+    return { tone: "normal", label: t("jobs.deadline.daysLeft", { count: days }), days }
 }

@@ -1148,7 +1148,7 @@ class JobPlatformTestCase(unittest.TestCase):
         for bidder_id in (worker_a_id, worker_b_id):
             sent = notifications(bidder_id, "job_edited")
             self.assertEqual(len(sent), 1)
-            self.assertIn("250,000", sent[0][1])
+            self.assertIn("250 000", sent[0][1])
         detail = self.client.get(f"/jobs/{job_id}", headers=owner).get_json()
         self.assertTrue(detail["edited_at"])
         listed = next(job for job in self.client.get("/jobs", headers=worker_a).get_json() if job["id"] == job_id)
@@ -1602,7 +1602,7 @@ class JobPlatformTestCase(unittest.TestCase):
             headers={"Authorization": f"Bearer {worker_token}"}
         )
         self.assertEqual(notifications.status_code, 200)
-        self.assertTrue(any("Chat blok" in item["message"] and "Chat qoidalarini" in item["message"] for item in notifications.get_json()["items"]))
+        self.assertTrue(any("suhbat cheklovi" in item["message"] and "Chat qoidalarini" in item["message"] for item in notifications.get_json()["items"]))
 
         appeals = self.client.get(
             "/appeals",
@@ -3567,7 +3567,7 @@ class PaymeWalletTopUpTests(unittest.TestCase):
         stub = DB.__new__(DB)
         stub.db_name = legacy
         for _ in range(2):  # repeated application start-ups
-            payme.register_payme_routes(Flask(f"legacy{_}"), stub, auth=lambda f: f, create_notification=lambda *a: None)
+            payme.register_payme_routes(Flask(f"legacy{_}"), stub, auth=lambda f: f, notify=lambda *a, **k: None)
             DB(legacy)
         conn = sqlite3.connect(legacy)
         try:
@@ -3581,7 +3581,7 @@ class PaymeWalletTopUpTests(unittest.TestCase):
             conn.commit()
         finally:
             conn.close()
-        payme.register_payme_routes(Flask("legacy3"), stub, auth=lambda f: f, create_notification=lambda *a: None)
+        payme.register_payme_routes(Flask("legacy3"), stub, auth=lambda f: f, notify=lambda *a, **k: None)
         conn = sqlite3.connect(legacy)
         try:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM wallet_deposits").fetchone()[0], 1)  # kept on restart
@@ -4049,6 +4049,105 @@ class ConfiguredAdminTests(unittest.TestCase):
             self.assertEqual(main.promote_configured_admins(), 1)
             self.assertEqual(main.promote_configured_admins(), 0)
         self.assertEqual(self.role_of("cfg_early"), "admin")
+
+
+class TranslationTests(unittest.TestCase):
+    """Server messages in Uzbek, Russian and English (backend/locales/<lang>/*.json)."""
+
+    def test_catalogs_have_same_keys_and_placeholders(self):
+        import glob
+        import re
+        import i18n
+
+        def placeholders(value):
+            texts = [value] if isinstance(value, str) else list(value.values())
+            return sorted({name for text in texts for name in re.findall(r"\{(\w+)\}", text)})
+
+        files = sorted({os.path.basename(p) for p in glob.glob(os.path.join(i18n.LOCALES_DIR, "*", "*.json"))})
+        self.assertIn("common.json", files)
+        catalogs = i18n.load_catalogs()
+        for lang in ("ru", "en"):
+            self.assertEqual(sorted(catalogs[lang]), sorted(catalogs["uz"]), f"{lang} keys differ from uz")
+        for key, uz_value in catalogs["uz"].items():
+            for lang in i18n.LANGS:
+                value = catalogs[lang][key]
+                texts = [value] if isinstance(value, str) else list(value.values())
+                self.assertTrue(texts and all(isinstance(t, str) and t.strip() for t in texts), f"{lang}: {key} is empty")
+                if isinstance(value, dict):
+                    self.assertIn("other", value, f"{lang}: plural {key} needs 'other'")
+                self.assertEqual(placeholders(value), placeholders(uz_value), f"{lang}: {key} placeholders differ")
+
+    def test_request_language_comes_from_x_lang_header(self):
+        import i18n
+        with app.test_request_context(headers={"X-Lang": "ru-RU"}):
+            self.assertEqual(i18n.request_lang(), "ru")
+            self.assertEqual(i18n.tr("common.not_found"), i18n.tr("common.not_found", lang="ru"))
+        with app.test_request_context(headers={"X-Lang": "de"}):
+            self.assertEqual(i18n.request_lang(), "uz")
+        with app.test_request_context():
+            self.assertEqual(i18n.request_lang(), "uz")
+        self.assertEqual(i18n.tr("no.such.key"), "no.such.key")
+
+    def test_plural_forms_and_placeholders(self):
+        import i18n
+        fake = {
+            "uz": {"common.items": {"other": "{count} ta"}},
+            "ru": {"common.items": {"one": "{count} штука", "few": "{count} штуки", "many": "{count} штук", "other": "{count} штуки"}},
+            "en": {"common.items": {"one": "{count} item", "other": "{count} items"}},
+        }
+        with mock.patch.dict(i18n._catalogs, {lang: {**i18n._catalogs[lang], **fake[lang]} for lang in i18n.LANGS}):
+            self.assertEqual(i18n.tr("common.items", lang="ru", count=1), "1 штука")
+            self.assertEqual(i18n.tr("common.items", lang="ru", count=3), "3 штуки")
+            self.assertEqual(i18n.tr("common.items", lang="ru", count=11), "11 штук")
+            self.assertEqual(i18n.tr("common.items", lang="en", count=1), "1 item")
+            self.assertEqual(i18n.tr("common.items", lang="uz", count=5), "5 ta")
+
+    def test_notifications_are_shown_in_the_readers_language(self):
+        import i18n
+        test_db = "test_i18n_notifications.db"
+        for suffix in ("", "-wal", "-shm"):
+            if os.path.exists(test_db + suffix):
+                os.remove(test_db + suffix)
+        original_name = main.db.db_name
+        DB(test_db)
+        main.db.db_name = test_db
+        original_send = routes_auth.send_email_code
+        routes_auth.send_email_code = lambda to_email, code: True
+        fake = {
+            "uz": {"common.hello.title": "Salom", "common.hello.message": "{name} sizga yozdi"},
+            "ru": {"common.hello.title": "Привет", "common.hello.message": "{name} написал вам"},
+            "en": {"common.hello.title": "Hello", "common.hello.message": "{name} wrote to you"},
+        }
+        try:
+            with main._rate_lock:
+                main._rate_buckets.clear()
+            client = app.test_client()
+            email = "i18n_reader@example.com"
+            client.post("/register/send-code", json={
+                "username": "i18n_reader", "password": "Password123!", "first_name": "T", "last_name": "U",
+                "birthday": "1999-01-01", "email": email,
+            })
+            code = pending_verifications[email]["code"]
+            client.post("/register/verify", json={"email": email, "code": code})
+            token = client.post("/login", json={"username": "i18n_reader", "password": "Password123!"}).get_json()["token"]
+            uid = client.get("/profile", headers={"Authorization": f"Bearer {token}"}).get_json()["id"]
+            with mock.patch.dict(i18n._catalogs, {lang: {**i18n._catalogs[lang], **fake[lang]} for lang in i18n.LANGS}):
+                main.notify(uid, "info", "common.hello", "/jobs", name="Ali")
+                stored = main.db.q("SELECT title, message, i18n_key FROM notifications WHERE user_id=?", (uid,)).fetchone()
+                self.assertEqual(stored, ("Salom", "Ali sizga yozdi", "common.hello"))
+                for lang, title, message in (("ru", "Привет", "Ali написал вам"), ("en", "Hello", "Ali wrote to you"), ("uz", "Salom", "Ali sizga yozdi")):
+                    body = client.get("/notifications", headers={"Authorization": f"Bearer {token}", "X-Lang": lang}).get_json()
+                    item = body["items"][0]
+                    self.assertEqual((item["title"], item["message"]), (title, message))
+                    self.assertNotIn("i18n_key", item)
+        finally:
+            main.db.db_name = original_name
+            routes_auth.send_email_code = original_send
+            for suffix in ("", "-wal", "-shm"):
+                try:
+                    os.remove(test_db + suffix)
+                except OSError:
+                    pass
 
 
 if __name__ == "__main__":

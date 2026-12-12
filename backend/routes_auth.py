@@ -12,6 +12,7 @@ from urllib.request import Request as URLRequest, urlopen
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from database import db
+from i18n import tr
 from core import (
     GOOGLE_CLIENT_ID,
     app,
@@ -35,7 +36,7 @@ def issue_user_token(user_id):
 
 def verify_google_credential(credential):
     if not GOOGLE_CLIENT_ID:
-        return None, "GOOGLE_CLIENT_ID serverda sozlanmagan."
+        return None, tr("auth.google.not_configured")
 
     try:
         request_obj = URLRequest(
@@ -45,19 +46,19 @@ def verify_google_credential(credential):
         with urlopen(request_obj, timeout=8) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except (HTTPError, URLError, TimeoutError, ValueError):
-        return None, "Google credentialini tekshirib bo‘lmadi."
+        return None, tr("auth.google.check_failed")
 
     if payload.get("aud") != GOOGLE_CLIENT_ID:
-        return None, "Google credentiali ushbu FinJob ilovasiga tegishli emas."
+        return None, tr("auth.google.wrong_app")
     if payload.get("iss") not in {"accounts.google.com", "https://accounts.google.com"}:
-        return None, "Google credentiali ishonchsiz."
+        return None, tr("auth.google.untrusted")
     if str(payload.get("email_verified", "")).lower() != "true":
-        return None, "Google email manzili tasdiqlanmagan."
+        return None, tr("auth.google.email_not_verified")
 
     email = str(payload.get("email", "")).strip().lower()
     sub = str(payload.get("sub", "")).strip()
     if not email or not sub:
-        return None, "Google account ma’lumotlari to‘liq emas."
+        return None, tr("auth.google.incomplete")
     return payload, None
 
 
@@ -77,7 +78,7 @@ def google_auth():
     d = request.json or {}
     credential = str(d.get("credential", "")).strip()
     if not credential:
-        return jsonify({"msg": "Google credentiali yuborilmadi."}), 400
+        return jsonify({"msg": tr("auth.google.no_credential")}), 400
 
     google_user, error = verify_google_credential(credential)
     if error:
@@ -92,7 +93,7 @@ def google_auth():
 
     if existing:
         if existing[3] != google_sub:
-            return jsonify({"msg": "Bu email allaqachon parol orqali ro‘yxatdan o‘tgan. Avval shu accountga parol bilan kiring."}), 409
+            return jsonify({"msg": tr("auth.google.email_has_password")}), 409
         access_token, user_role = issue_user_token(existing[0])
         return jsonify({"token": access_token, "role": user_role})
 
@@ -130,7 +131,7 @@ def google_auth():
         access_token, user_role = issue_user_token(new_user[0])
         return jsonify({"token": access_token, "role": user_role})
     except sqlite3.IntegrityError:
-        return jsonify({"msg": "Google accountni ro‘yxatdan o‘tkazishda account allaqachon mavjud bo‘lib qoldi. Qayta urinib ko‘ring."}), 409
+        return jsonify({"msg": tr("auth.google.account_exists")}), 409
 
 
 @app.route("/login", methods=["POST"])
@@ -141,12 +142,12 @@ def login():
     password = str(d.get("password", ""))
 
     if not username_or_email or not password:
-        return jsonify({"msg": "Foydalanuvchi nomi/elektron pochta va parol kiritilishi shart!"}), 400
+        return jsonify({"msg": tr("auth.login.missing")}), 400
     if len(username_or_email) > 254:
-        return jsonify({"msg": "Foydalanuvchi nomi yoki elektron pochta juda uzun"}), 400
+        return jsonify({"msg": tr("auth.login.too_long")}), 400
 
     if len(password) < 8 or len(password) > 256:
-        return jsonify({"msg": "Parol 8–256 belgidan iborat bo‘lishi kerak"}), 400
+        return jsonify({"msg": tr("auth.password_length")}), 400
 
     u = db.q(
         "SELECT id, password, role, auth_provider FROM users WHERE username=? OR lower(email)=?",
@@ -155,7 +156,7 @@ def login():
     if u and u[1] and check_password_hash(u[1], password):
         access_token, user_role = issue_user_token(u[0])
         return jsonify({"token": access_token, "role": user_role})
-    return jsonify({"msg": "Foydalanuvchi nomi/elektron pochta yoki parol xato!"}), 401
+    return jsonify({"msg": tr("auth.login.failed")}), 401
 
 
 # 1-QADAM: Emailga tasdiqlash kodini yuborish
@@ -163,12 +164,12 @@ def login():
 def send_code():
     d = request.json
     if not d:
-        return jsonify({"msg": "Ma'lumotlar yuborilmadi"}), 400
+        return jsonify({"msg": tr("auth.register.no_data")}), 400
 
     req = ["username", "password", "first_name", "last_name", "birthday", "email"]
     for i in req:
         if i not in d or not str(d[i]).strip():
-            return jsonify({"msg": f"{i} maydoni to'ldirilishi shart"}), 400
+            return jsonify({"msg": tr(f"auth.register.required.{i}")}), 400
 
     username = str(d["username"]).strip()
     email = str(d["email"]).strip().lower()
@@ -178,24 +179,24 @@ def send_code():
     birthday = str(d["birthday"]).strip()
 
     if not re.fullmatch(r"[A-Za-z0-9_.-]{3,32}", username):
-        return jsonify({"msg": "Foydalanuvchi nomi 3–32 belgidan iborat bo‘lishi va faqat harf, raqam, _ . - belgilaridan foydalanishi kerak"}), 400
+        return jsonify({"msg": tr("auth.register.username_invalid")}), 400
 
     if len(password) < 8 or len(password) > 256:
-        return jsonify({"msg": "Parol 8–256 belgidan iborat bo‘lishi kerak"}), 400
+        return jsonify({"msg": tr("auth.password_length")}), 400
 
     if len(first_name) > 100 or len(last_name) > 100 or len(birthday) > 32:
-        return jsonify({"msg": "Ism, familiya yoki tug‘ilgan sana juda uzun"}), 400
+        return jsonify({"msg": tr("auth.register.too_long")}), 400
 
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) or len(email) > 254:
-        return jsonify({"msg": "Elektron pochta manzili noto‘g‘ri"}), 400
+        return jsonify({"msg": tr("auth.email_invalid")}), 400
 
     exists_u = db.q("SELECT id FROM users WHERE username=?", (username,)).fetchone()
     if exists_u:
-        return jsonify({"msg": "Ushbu foydalanuvchi nomi allaqachon band!"}), 400
+        return jsonify({"msg": tr("auth.register.username_taken")}), 400
 
     exists_e = db.q("SELECT id FROM users WHERE email=?", (email,)).fetchone()
     if exists_e:
-        return jsonify({"msg": "Ushbu elektron pochta allaqachon ro‘yxatdan o‘tgan!"}), 400
+        return jsonify({"msg": tr("auth.register.email_taken")}), 400
 
     code = str(secrets.randbelow(900000) + 100000)
     email_key = email
@@ -204,7 +205,7 @@ def send_code():
     for key in expired_keys:
         pending_verifications.pop(key, None)
     if email_key not in pending_verifications and len(pending_verifications) >= 5000:
-        return jsonify({"msg": "Tasdiqlash xizmatida vaqtinchalik yuklama yuqori. Keyinroq qayta urinib ko‘ring."}), 503
+        return jsonify({"msg": tr("auth.register.busy")}), 503
 
     pending_verifications[email_key] = {
         "code": code,
@@ -215,8 +216,8 @@ def send_code():
 
     if not send_email_code(email_key, code):
         pending_verifications.pop(email_key, None)
-        return jsonify({"msg": "Tasdiqlash xatini yuborib bo‘lmadi. Elektron pochta sozlamalarini tekshiring."}), 502
-    return jsonify({"msg": "ok", "info": "Tasdiqlash kodi elektron pochtangizga yuborildi."})
+        return jsonify({"msg": tr("auth.register.email_failed")}), 502
+    return jsonify({"msg": "ok", "info": tr("auth.register.code_sent")})
 
 
 # 2-QADAM: Kodni tasdiqlab ro'yxatdan o'tkazish
@@ -224,33 +225,33 @@ def send_code():
 def verify_code():
     d = request.json
     if not d or "email" not in d or "code" not in d:
-        return jsonify({"msg": "Elektron pochta va tasdiqlash kodi talab qilinadi"}), 400
+        return jsonify({"msg": tr("auth.verify.missing")}), 400
 
     email = str(d["email"]).strip().lower()
     code = str(d["code"]).strip()
 
     if email not in pending_verifications:
-        return jsonify({"msg": "Ushbu elektron pochta uchun tasdiqlash kodi so‘ralmagan yoki eskirgan!"}), 400
+        return jsonify({"msg": tr("auth.verify.not_requested")}), 400
 
     record = pending_verifications[email]
 
     if datetime.datetime.now() > record["expiry"]:
         del pending_verifications[email]
-        return jsonify({"msg": "Tasdiqlash kodining amal qilish muddati tugagan. Qaytadan so'rang."}), 400
+        return jsonify({"msg": tr("auth.code_expired")}), 400
 
     if not code.isdigit() or len(code) != 6:
         record["attempts"] += 1
         if record["attempts"] >= 5:
             del pending_verifications[email]
-            return jsonify({"msg": "Tasdiqlash kodi uchun urinishlar limiti tugadi. Yangi kod so‘rang."}), 429
-        return jsonify({"msg": "Tasdiqlash kodi noto'g'ri!"}), 400
+            return jsonify({"msg": tr("auth.too_many_attempts")}), 429
+        return jsonify({"msg": tr("auth.code_wrong")}), 400
 
     record["attempts"] += 1
     if not secrets.compare_digest(record["code"], code):
         if record["attempts"] >= 5:
             del pending_verifications[email]
-            return jsonify({"msg": "Tasdiqlash kodi uchun urinishlar limiti tugadi. Yangi kod so‘rang."}), 429
-        return jsonify({"msg": "Tasdiqlash kodi noto'g'ri!"}), 400
+            return jsonify({"msg": tr("auth.too_many_attempts")}), 429
+        return jsonify({"msg": tr("auth.code_wrong")}), 400
 
     ud = record["data"]
     try:
@@ -279,7 +280,7 @@ def verify_code():
         del pending_verifications[email]
         return jsonify({"msg": "ok", "role": assigned_role})
     except Exception:
-        return jsonify({"msg": "Ro'yxatdan o'tishda xatolik yuz berdi"}), 400
+        return jsonify({"msg": tr("auth.register.failed")}), 400
 
 
 @app.route("/forgot-password/send-code", methods=["POST"])
@@ -288,12 +289,12 @@ def forgot_password_send_code():
     email = str(d.get("email", "")).strip().lower()
 
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) or len(email) > 254:
-        return jsonify({"msg": "Elektron pochta manzili noto‘g‘ri."}), 400
+        return jsonify({"msg": tr("auth.email_invalid")}), 400
 
     # Har doim bir xil javob qaytaramiz: email accountga tegishli ekanini oshkor qilmaymiz.
     user = db.q("SELECT id FROM users WHERE lower(email)=?", (email,)).fetchone()
     if not user:
-        return jsonify({"msg": "Agar bu email FinJob accountiga tegishli bo‘lsa, tiklash kodi yuborildi."})
+        return jsonify({"msg": tr("auth.reset.code_sent")})
 
     code = str(secrets.randbelow(900000) + 100000)
     now_dt = datetime.datetime.now()
@@ -310,9 +311,9 @@ def forgot_password_send_code():
 
     if not send_auth_code_email(email, code, "reset"):
         pending_password_resets.pop(email, None)
-        return jsonify({"msg": "Email yuborilmadi. Keyinroq qayta urinib ko‘ring."}), 502
+        return jsonify({"msg": tr("auth.reset.email_failed")}), 502
 
-    return jsonify({"msg": "Agar bu email FinJob accountiga tegishli bo‘lsa, tiklash kodi yuborildi."})
+    return jsonify({"msg": tr("auth.reset.code_sent")})
 
 
 @app.route("/forgot-password/reset", methods=["POST"])
@@ -323,24 +324,24 @@ def forgot_password_reset():
     new_password = str(d.get("password", ""))
 
     if not email or not code or len(code) != 6 or not code.isdigit():
-        return jsonify({"msg": "Email va 6 xonali kodni to‘g‘ri kiriting."}), 400
+        return jsonify({"msg": tr("auth.reset.bad_input")}), 400
     if len(new_password) < 8 or len(new_password) > 256:
-        return jsonify({"msg": "Yangi parol 8–256 belgidan iborat bo‘lishi kerak."}), 400
+        return jsonify({"msg": tr("auth.reset.password_length")}), 400
 
     record = pending_password_resets.get(email)
     if not record:
-        return jsonify({"msg": "Kod topilmadi yoki uning muddati tugagan. Yangi kod so‘rang."}), 400
+        return jsonify({"msg": tr("auth.reset.no_code")}), 400
 
     if datetime.datetime.now() > record["expiry"]:
         pending_password_resets.pop(email, None)
-        return jsonify({"msg": "Kodning amal qilish muddati tugagan. Yangi kod so‘rang."}), 400
+        return jsonify({"msg": tr("auth.code_expired")}), 400
 
     record["attempts"] += 1
     if not secrets.compare_digest(record["code"], code):
         if record["attempts"] >= 5:
             pending_password_resets.pop(email, None)
-            return jsonify({"msg": "Kod uchun urinishlar limiti tugadi. Yangi kod so‘rang."}), 429
-        return jsonify({"msg": "Tasdiqlash kodi noto‘g‘ri."}), 400
+            return jsonify({"msg": tr("auth.too_many_attempts")}), 429
+        return jsonify({"msg": tr("auth.code_wrong")}), 400
 
     password_hash = generate_password_hash(new_password)
     db.q(

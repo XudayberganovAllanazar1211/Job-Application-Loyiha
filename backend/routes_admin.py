@@ -17,10 +17,12 @@ from core import (
     admin_audit,
     admin_required,
     app,
-    create_notification,
+    notify,
     rows,
 )
+from i18n import tr
 from job_helpers import _job_image_urls
+from payments import wallet_tx_description
 
 @app.route("/admin/overview")
 @admin_required
@@ -108,7 +110,7 @@ def admin_analytics():
            FROM wallet_transactions GROUP BY type"""
     ).fetchall()
     top_services = db.q(
-        """SELECT COALESCE(s.name, NULLIF(j.custom_service,''), 'Noma'), COUNT(*)
+        """SELECT COALESCE(s.name, NULLIF(j.custom_service,'')), COUNT(*)
            FROM jobs j
            LEFT JOIN services s ON s.id=j.service_id
            GROUP BY COALESCE(s.id, NULLIF(j.custom_service,''))
@@ -118,7 +120,7 @@ def admin_analytics():
         "payments":[{"status":x[0],"count":x[1],"amount":float(x[2] or 0)} for x in payments],
         "wallet":{"balance":float(wallet[0] or 0) if wallet else 0,"escrow_balance":float(wallet[1] or 0) if wallet else 0},
         "transactions":[{"type":x[0],"count":x[1],"inflow":float(x[2] or 0),"outflow":float(x[3] or 0)} for x in tx],
-        "top_services":[{"name":x[0],"total":x[1]} for x in top_services],
+        "top_services":[{"name":x[0] or tr("admin.analytics.unknown_service"),"total":x[1]} for x in top_services],
     })
 
 
@@ -126,9 +128,10 @@ def admin_analytics():
 @admin_required
 def admin_finance():
     transactions = db.q(
-        """SELECT wt.id,wt.user_id,u.username,wt.type,wt.amount,wt.balance_after,wt.job_id,wt.description,wt.created_at
+        """SELECT wt.id,wt.user_id,u.username,wt.type,wt.amount,wt.balance_after,wt.job_id,wt.description,wt.created_at,j.title
            FROM wallet_transactions wt
            LEFT JOIN users u ON u.id=wt.user_id
+           LEFT JOIN jobs j ON j.id=wt.job_id
            ORDER BY wt.id DESC LIMIT 100"""
     ).fetchall()
     payments = db.q(
@@ -144,7 +147,7 @@ def admin_finance():
         "wallet":{"balance":float(wallet[0] or 0) if wallet else 0,"escrow_balance":float(wallet[1] or 0) if wallet else 0},
         "transactions":[
             {"id":x[0],"user_id":x[1],"username":x[2] or "—","type":x[3],"amount":float(x[4] or 0),
-             "balance_after":float(x[5] or 0),"job_id":x[6],"description":x[7],"created_at":x[8]}
+             "balance_after":float(x[5] or 0),"job_id":x[6],"description":wallet_tx_description(x[3],x[9],x[7]),"created_at":x[8]}
             for x in transactions
         ],
         "payments":[
@@ -163,7 +166,7 @@ def admin_audit_log():
         page=max(1,int(request.args.get("page",1)))
         limit=min(100,max(10,int(request.args.get("limit",25))))
     except (TypeError,ValueError):
-        return jsonify({"msg":"Pagination parametrlari noto‘g‘ri"}),400
+        return jsonify({"msg":tr("admin.invalid_page")}),400
     search=str(request.args.get("q","")).strip()[:100]
     where=""
     params=[]
@@ -235,36 +238,36 @@ def admin_user_status(user_id):
     value=(request.json or {}).get("is_blocked")
     blocked=value is True or str(value).lower() in ("1","true","yes")
     if user_id==int(request.uid):
-        return jsonify({"msg":"O‘zingizni bloklay olmaysiz."}),400
+        return jsonify({"msg":tr("admin.block_self")}),400
     target=db.q("SELECT id,role,username FROM users WHERE id=?",(user_id,)).fetchone()
     if not target:
-        return jsonify({"msg":"Foydalanuvchi topilmadi."}),404
+        return jsonify({"msg":tr("admin.user_not_found")}),404
     if target[1]=="admin" and blocked:
-        return jsonify({"msg":"Administrator hisobini bloklash mumkin emas."}),400
+        return jsonify({"msg":tr("admin.block_admin")}),400
     existing=_active_block_row(user_id,"full")
     if blocked:
         if existing:
-            return jsonify({"msg":"To‘liq block allaqachon mavjud.","block_id":existing[0]}),409
+            return jsonify({"msg":tr("admin.already_blocked"),"block_id":existing[0]}),409
         now=datetime.datetime.now(datetime.timezone.utc)
         result=db.q(
             "INSERT INTO user_blocks(user_id,block_type,reason,duration_minutes,created_at,expires_at,active,created_by) VALUES(?,?,?,?,?,?,1,?)",
-            (user_id,"full","Administrator tomonidan berilgan to‘liq blok.",None,now.isoformat(),None,request.uid)
+            (user_id,"full",tr("admin.full_block_default_reason",lang="uz"),None,now.isoformat(),None,request.uid)
         )
         block_id=result.lastrowid; result.close()
         db.q("UPDATE users SET is_blocked=1 WHERE id=?", (user_id,)).close()
         admin_audit("user_block_created","user",user_id,f"full: legacy endpoint")
-        create_notification(user_id,"account_moderation","Hisobingiz to‘liq bloklandi","Administrator hisobingizni to‘liq blokladi. Sabab: Administrator tomonidan berilgan to‘liq blok. Appeal yuborish uchun Appeals bo‘limiga kiring.","/appeals")
-        return jsonify({"msg":"Foydalanuvchi bloklandi.","block_id":block_id})
+        notify(user_id,"account_moderation","admin.notify.full_block","/appeals")
+        return jsonify({"msg":tr("admin.user_blocked"),"block_id":block_id})
     if not existing:
         db.q("UPDATE users SET is_blocked=0 WHERE id=?",(user_id,)).close()
-        return jsonify({"msg":"Faol to‘liq block topilmadi."})
+        return jsonify({"msg":tr("admin.no_active_block")})
     now=datetime.datetime.now(datetime.timezone.utc).isoformat()
     db.q("UPDATE user_blocks SET active=0,lifted_at=?,lifted_by=? WHERE id=?",(now,request.uid,existing[0])).close()
     if not _active_block_row(user_id, "full"):
         db.q("UPDATE users SET is_blocked=0 WHERE id=?", (user_id,)).close()
     admin_audit("user_block_lifted","user",user_id,f"block={existing[0]}: legacy endpoint")
-    create_notification(user_id,"account_moderation","To‘liq block olib tashlandi","Administrator to‘liq blokni olib tashladi.","/appeals")
-    return jsonify({"msg":"Foydalanuvchi qayta faollashtirildi."})
+    notify(user_id,"account_moderation","admin.notify.full_block_lifted","/appeals")
+    return jsonify({"msg":tr("admin.user_unblocked")})
 
 
 @app.route("/admin/settings/commission", methods=["PATCH"])
@@ -274,10 +277,10 @@ def admin_update_commission():
     try:
         value = float(d.get("commission_percent"))
     except (TypeError, ValueError):
-        return jsonify({"msg": "Komissiya foizi noto‘g‘ri kiritildi."}), 400
+        return jsonify({"msg": tr("admin.commission_invalid")}), 400
 
     if not math.isfinite(value) or value < 0 or value > 100:
-        return jsonify({"msg": "Komissiya 0% dan 100% gacha bo‘lishi kerak."}), 400
+        return jsonify({"msg": tr("admin.commission_range")}), 400
 
     value = round(value, 2)
     db.q(
@@ -287,7 +290,7 @@ def admin_update_commission():
     ).close()
     admin_audit("commission_update","settings",None,f"commission_percent={value:g}")
 
-    return jsonify({"ok": True, "msg": f"Platforma komissiyasi {value:g}% ga o‘zgartirildi.", "commission_percent": value})
+    return jsonify({"ok": True, "msg": tr("admin.commission_updated", percent=f"{value:g}"), "commission_percent": value})
 
 
 @app.route("/admin/user-role", methods=["PATCH"])
@@ -299,21 +302,21 @@ def admin_user_role():
     try:
         user_id = int(user_id)
     except (TypeError, ValueError):
-        return jsonify({"msg": "Foydalanuvchi ID raqami noto‘g‘ri."}), 400
+        return jsonify({"msg": tr("admin.invalid_user_id")}), 400
 
     if role not in ("user", "admin"):
-        return jsonify({"msg": "Foydalanuvchi ID raqami va roli to‘g‘ri ko‘rsatilishi kerak."}), 400
+        return jsonify({"msg": tr("admin.invalid_role")}), 400
 
     if user_id == int(request.uid):
-        return jsonify({"msg": "Bu yerdan o‘zingizning administrator rolingizni o‘zgartira olmaysiz."}), 400
+        return jsonify({"msg": tr("admin.own_role")}), 400
 
     target = db.q("SELECT id, role FROM users WHERE id=?", (user_id,)).fetchone()
     if not target:
-        return jsonify({"msg": "Foydalanuvchi topilmadi."}), 404
+        return jsonify({"msg": tr("admin.user_not_found")}), 404
 
     db.q("UPDATE users SET role=?, token_version=COALESCE(token_version,0)+1 WHERE id=?", (role, user_id)).close()
     admin_audit("user_role_update","user",user_id,f"role={role}")
-    return jsonify({"msg": "Foydalanuvchi roli yangilandi."})
+    return jsonify({"msg": tr("admin.role_updated")})
 
 
 @app.route("/admin/user/<int:user_id>", methods=["PATCH"])
@@ -327,7 +330,7 @@ def admin_update_user(user_id):
     ).fetchone()
 
     if not target:
-        return jsonify({"msg": "Foydalanuvchi topilmadi."}), 404
+        return jsonify({"msg": tr("admin.user_not_found")}), 404
 
     username = str(d.get("username", "")).strip()
     email = str(d.get("email", "")).strip().lower()
@@ -339,13 +342,13 @@ def admin_update_user(user_id):
     password = str(d.get("password", ""))
 
     if not username or not email:
-        return jsonify({"msg": "Foydalanuvchi nomi va elektron pochta bo‘sh bo‘lishi mumkin emas."}), 400
+        return jsonify({"msg": tr("admin.username_email_required")}), 400
     if not re.fullmatch(r"[A-Za-z0-9_.-]{3,32}", username):
-        return jsonify({"msg": "Foydalanuvchi nomi 3–32 belgidan iborat bo‘lishi kerak."}), 400
+        return jsonify({"msg": tr("admin.username_invalid")}), 400
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) or len(email) > 254:
-        return jsonify({"msg": "Elektron pochta manzili noto‘g‘ri."}), 400
+        return jsonify({"msg": tr("admin.email_invalid")}), 400
     if len(first_name) > 100 or len(last_name) > 100 or len(birthday) > 32 or len(bio) > 2000 or len(skills) > 2000:
-        return jsonify({"msg": "Foydalanuvchi ma'lumotlaridan biri juda uzun."}), 400
+        return jsonify({"msg": tr("admin.field_too_long")}), 400
 
     duplicate = db.q(
         """SELECT id FROM users
@@ -354,11 +357,11 @@ def admin_update_user(user_id):
     ).fetchone()
 
     if duplicate:
-        return jsonify({"msg": "Bu foydalanuvchi nomi yoki elektron pochta boshqa foydalanuvchida mavjud."}), 409
+        return jsonify({"msg": tr("admin.duplicate_user")}), 409
 
     if password:
         if len(password) < 8 or len(password) > 256:
-            return jsonify({"msg": "Yangi parol 8–256 belgidan iborat bo‘lishi kerak."}), 400
+            return jsonify({"msg": tr("admin.password_length")}), 400
 
         hashed = generate_password_hash(password)
         db.q(
@@ -378,28 +381,28 @@ def admin_update_user(user_id):
         ).close()
 
     admin_audit("user_update","user",user_id,f"@{username}")
-    return jsonify({"msg": "Foydalanuvchi ma'lumotlari yangilandi."})
+    return jsonify({"msg": tr("admin.user_updated")})
 
 
 @app.route("/admin/user/<int:user_id>", methods=["DELETE"])
 @admin_required
 def admin_delete_user(user_id):
     if user_id == int(request.uid):
-        return jsonify({"msg": "O'zingizni o'chira olmaysiz."}), 400
+        return jsonify({"msg": tr("admin.delete_self")}), 400
 
     target = db.q("SELECT id, role FROM users WHERE id=?", (user_id,)).fetchone()
     if not target:
-        return jsonify({"msg": "Foydalanuvchi topilmadi."}), 404
+        return jsonify({"msg": tr("admin.user_not_found")}), 404
 
     if target[1] == "admin":
-        return jsonify({"msg": "Boshqa administratorni o‘chirish uchun avval uning rolini foydalanuvchiga o‘zgartiring."}), 400
+        return jsonify({"msg": tr("admin.delete_admin")}), 400
 
     held_payment = db.q(
         "SELECT id FROM payments WHERE (payer_id=? OR payee_id=?) AND status='held' LIMIT 1",
         (user_id, user_id),
     ).fetchone()
     if held_payment:
-        return jsonify({"msg": "Bu foydalanuvchiga tegishli waiting to‘lovi mavjud. Avval ishni refund yoki yakunlash orqali hal qiling."}), 409
+        return jsonify({"msg": tr("admin.delete_user_held_payment")}), 409
 
     # Payme deposits reference users(id). Keep every record where money moved, may still move, or needs review.
     has_deposit_table = bool(db.q(
@@ -411,7 +414,7 @@ def admin_delete_user(user_id):
            LIMIT 1""",
         (user_id,),
     ).fetchone():
-        return jsonify({"msg": "Bu foydalanuvchida Payme orqali to‘ldirish tarixi yoki kutilayotgan to‘lov bor. Moliyaviy yozuvlarni saqlash uchun hisobni o‘chirish o‘rniga bloklang."}), 409
+        return jsonify({"msg": tr("admin.delete_user_has_deposits")}), 409
 
     profile_files_to_remove = []
     profile_row = db.q("SELECT avatar_url FROM users WHERE id=?", (user_id,)).fetchone()
@@ -479,8 +482,8 @@ def admin_delete_user(user_id):
         _remove_stored_upload(stored_url, "/uploads/chat/", CHAT_UPLOAD_DIR)
         _remove_stored_upload(stored_url, "/uploads/jobs/", JOB_UPLOAD_DIR)
 
-    admin_audit("user_delete","user",user_id,"Admin foydalanuvchini o‘chirdi.")
-    return jsonify({"msg": "Foydalanuvchi va unga bog'liq ma'lumotlar o'chirildi."})
+    admin_audit("user_delete","user",user_id,"Administrator foydalanuvchini o‘chirdi.")
+    return jsonify({"msg": tr("admin.user_deleted")})
 
 
 @app.route("/admin/job/<int:job_id>", methods=["PATCH"])
@@ -491,11 +494,11 @@ def admin_update_job(job_id):
     allowed = {"active", "payment_pending", "accepted", "pending_finish", "finished", "blocked"}
 
     if status not in allowed:
-        return jsonify({"msg": "Ish holati noto‘g‘ri."}), 400
+        return jsonify({"msg": tr("admin.job_invalid_status")}), 400
 
     job = db.q("SELECT id FROM jobs WHERE id=?", (job_id,)).fetchone()
     if not job:
-        return jsonify({"msg": "Ish topilmadi."}), 404
+        return jsonify({"msg": tr("admin.job_not_found")}), 404
 
     job_state = db.q("SELECT worker_id FROM jobs WHERE id=?", (job_id,)).fetchone()
     worker_id = job_state[0] if job_state else None
@@ -505,7 +508,7 @@ def admin_update_job(job_id):
     ).fetchone()
 
     if status in {"payment_pending", "accepted", "pending_finish", "finished"} and not worker_id:
-        return jsonify({"msg": "Bu holatni tanlash uchun avval ishga bajaruvchi biriktirilishi kerak."}), 400
+        return jsonify({"msg": tr("admin.job_needs_worker")}), 400
 
     if held_payment and status in {"active", "blocked"}:
         refund_payment = app.config.get("FINJOB_REFUND_PAYMENT")
@@ -538,7 +541,7 @@ def admin_update_job(job_id):
                 return jsonify({"msg": message}), 400
 
     admin_audit("job_status_update","job",job_id,f"status={status}")
-    return jsonify({"msg": "Ish holati yangilandi."})
+    return jsonify({"msg": tr("admin.job_status_updated")})
 
 
 @app.route("/admin/job/<int:job_id>", methods=["DELETE"])
@@ -546,11 +549,11 @@ def admin_update_job(job_id):
 def admin_delete_job(job_id):
     job = db.q("SELECT id FROM jobs WHERE id=?", (job_id,)).fetchone()
     if not job:
-        return jsonify({"msg": "Ish topilmadi."}), 404
+        return jsonify({"msg": tr("admin.job_not_found")}), 404
 
     held_payment = db.q("SELECT id FROM payments WHERE job_id=? AND status='held' LIMIT 1", (job_id,)).fetchone()
     if held_payment:
-        return jsonify({"msg": "Bu ishda waiting to‘lovi bor. Avval refund qiling yoki shikoyatni admin orqali hal qiling."}), 409
+        return jsonify({"msg": tr("admin.delete_job_held_payment")}), 409
 
     attachment_urls_to_remove = [
         row[0]
@@ -582,8 +585,8 @@ def admin_delete_job(job_id):
     for image_url in job_image_urls:
         _remove_stored_upload(image_url, "/uploads/jobs/", JOB_UPLOAD_DIR)
 
-    admin_audit("job_delete","job",job_id,"Admin jobni o‘chirdi.")
-    return jsonify({"msg": "Ish o‘chirildi."})
+    admin_audit("job_delete","job",job_id,"Administrator ishni o‘chirdi.")
+    return jsonify({"msg": tr("admin.job_deleted")})
 
 
 @app.route("/admin/service", methods=["POST"])
@@ -594,7 +597,7 @@ def admin_create_service():
     parent_id = d.get("parent_id")
 
     if not name:
-        return jsonify({"msg": "Xizmat nomi kiritilishi kerak."}), 400
+        return jsonify({"msg": tr("admin.service_name_required")}), 400
 
     if parent_id in ("", None):
         parent_id = None
@@ -602,18 +605,18 @@ def admin_create_service():
         try:
             parent_id = int(parent_id)
         except (TypeError, ValueError):
-            return jsonify({"msg": "Ota kategoriya noto'g'ri."}), 400
+            return jsonify({"msg": tr("admin.parent_invalid")}), 400
 
         parent = db.q("SELECT id FROM services WHERE id=?", (parent_id,)).fetchone()
         if not parent:
-            return jsonify({"msg": "Ota kategoriya topilmadi."}), 404
+            return jsonify({"msg": tr("admin.parent_not_found")}), 404
 
     duplicate = db.q(
         "SELECT id FROM services WHERE name=? AND parent_id IS ?",
         (name, parent_id)
     ).fetchone()
     if duplicate:
-        return jsonify({"msg": "Bunday xizmat allaqachon mavjud."}), 409
+        return jsonify({"msg": tr("admin.service_exists")}), 409
 
     result = db.q(
         "INSERT INTO services(name,parent_id,created_by) VALUES(?,?,?)",
@@ -623,7 +626,7 @@ def admin_create_service():
     result.close()
 
     admin_audit("service_create","service",new_id,name)
-    return jsonify({"msg": "Xizmat qo‘shildi.", "id": new_id}), 201
+    return jsonify({"msg": tr("admin.service_created"), "id": new_id}), 201
 
 
 @app.route("/admin/service/<int:service_id>", methods=["DELETE"])
@@ -631,22 +634,22 @@ def admin_create_service():
 def admin_delete_service(service_id):
     service = db.q("SELECT id FROM services WHERE id=?", (service_id,)).fetchone()
     if not service:
-        return jsonify({"msg": "Xizmat topilmadi."}), 404
+        return jsonify({"msg": tr("admin.service_not_found")}), 404
 
     child = db.q("SELECT id FROM services WHERE parent_id=? LIMIT 1", (service_id,)).fetchone()
     if child:
-        return jsonify({"msg": "Avval uning ichidagi xizmatlarni o'chiring."}), 409
+        return jsonify({"msg": tr("admin.service_has_children")}), 409
 
     used = db.q(
         "SELECT id FROM jobs WHERE service_id=? OR id IN (SELECT job_id FROM job_services WHERE service_id=?) LIMIT 1",
         (service_id, service_id)
     ).fetchone()
     if used:
-        return jsonify({"msg": "Bu xizmat mavjud joblarda ishlatilgan, o'chirib bo'lmaydi."}), 409
+        return jsonify({"msg": tr("admin.service_in_use")}), 409
 
     db.q("DELETE FROM services WHERE id=?", (service_id,)).close()
-    admin_audit("service_delete","service",service_id,"Admin xizmatni o‘chirdi.")
-    return jsonify({"msg": "Xizmat o‘chirildi."})
+    admin_audit("service_delete","service",service_id,"Administrator xizmatni o‘chirdi.")
+    return jsonify({"msg": tr("admin.service_deleted")})
 
 
 @app.route("/admin/rating/<int:rating_id>", methods=["DELETE"])
@@ -654,7 +657,7 @@ def admin_delete_service(service_id):
 def admin_delete_rating(rating_id):
     rating = db.q("SELECT id FROM ratings WHERE id=?", (rating_id,)).fetchone()
     if not rating:
-        return jsonify({"msg": "Baho topilmadi."}), 404
+        return jsonify({"msg": tr("admin.rating_not_found")}), 404
 
     target = db.q("SELECT to_user FROM ratings WHERE id=?", (rating_id,)).fetchone()
     db.q("DELETE FROM ratings WHERE id=?", (rating_id,)).close()
@@ -666,5 +669,5 @@ def admin_delete_rating(rating_id):
         ).fetchone()[0]
         db.q("UPDATE users SET average_rating=? WHERE id=?", (round(float(average), 2), target[0])).close()
 
-    admin_audit("rating_delete","rating",rating_id,"Admin bahoni o‘chirdi.")
-    return jsonify({"msg": "Baho o‘chirildi."})
+    admin_audit("rating_delete","rating",rating_id,"Administrator bahoni o‘chirdi.")
+    return jsonify({"msg": tr("admin.rating_deleted")})

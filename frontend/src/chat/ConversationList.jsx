@@ -1,15 +1,9 @@
 import { useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { formatListTime, getAvatarSrc, getInitials, messagePreview } from "./chatUtils"
+import { formatListTime, getAvatarSrc, getInitials, jobStatusLabel, messagePreview } from "./chatUtils"
+import { t } from "../i18n/index.js"
 
 const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "")
-
-const STATUS_LABELS = {
-    payment_pending: "To‘lov kutilmoqda",
-    accepted: "Jarayonda",
-    pending_finish: "Tasdiqlash kutilmoqda",
-    finished: "Yakunlangan"
-}
 
 export function Avatar({ url, name, online = false, size = "md" }) {
     // Falls back to initials when there is no photo or it fails to load.
@@ -20,7 +14,7 @@ export function Avatar({ url, name, online = false, size = "md" }) {
             {showImage
                 ? <img src={getAvatarSrc(url, API_BASE)} alt="" onError={() => setFailedUrl(url)} />
                 : <span aria-hidden="true">{getInitials(name)}</span>}
-            {online && <i className="msgr-online" aria-label="Online" />}
+            {online && <i className="msgr-online" aria-label={t("chat.presence.online")} />}
         </span>
     )
 }
@@ -42,24 +36,24 @@ export default function ConversationList({ items, loading, error, activeJobId = 
     }, [items, query, unreadOnly])
 
     return (
-        <aside className="msgr-sidebar" aria-label="Suhbatlar ro‘yxati">
+        <aside className="msgr-sidebar" aria-label={t("chat.list.label")}>
             <div className="msgr-sidebar-head">
                 <div className="msgr-sidebar-title">
-                    <h2>Suhbatlar</h2>
+                    <h2>{t("chat.list.title")}</h2>
                     {unreadTotal > 0 && <span className="msgr-count">{unreadTotal}</span>}
                 </div>
                 <input
                     className="msgr-search"
                     type="search"
-                    placeholder="Ism, ish yoki xabar bo‘yicha qidirish"
+                    placeholder={t("chat.list.searchPlaceholder")}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    aria-label="Suhbatlarni qidirish"
+                    aria-label={t("chat.list.searchLabel")}
                 />
                 <div className="msgr-tabs" role="tablist">
-                    <button type="button" role="tab" aria-selected={!unreadOnly} className={!unreadOnly ? "active" : ""} onClick={() => setUnreadOnly(false)}>Barchasi</button>
+                    <button type="button" role="tab" aria-selected={!unreadOnly} className={!unreadOnly ? "active" : ""} onClick={() => setUnreadOnly(false)}>{t("chat.list.all")}</button>
                     <button type="button" role="tab" aria-selected={unreadOnly} className={unreadOnly ? "active" : ""} onClick={() => setUnreadOnly(true)}>
-                        O‘qilmagan{unreadTotal > 0 ? ` · ${unreadTotal}` : ""}
+                        {t("chat.list.unread")}{unreadTotal > 0 ? ` · ${unreadTotal}` : ""}
                     </button>
                 </div>
             </div>
@@ -77,18 +71,19 @@ export default function ConversationList({ items, loading, error, activeJobId = 
                 {error && !items.length && <div className="msgr-list-empty">{error}</div>}
                 {!loading && !error && !items.length && (
                     <div className="msgr-list-empty">
-                        <strong>Hali suhbatlar yo‘q</strong>
-                        <span>Ish qabul qilingach, ish egasi va bajaruvchi shu yerda yozishadi.</span>
+                        <strong>{t("chat.list.emptyTitle")}</strong>
+                        <span>{t("chat.list.emptyText")}</span>
                     </div>
                 )}
                 {!!items.length && !visible.length && (
                     <div className="msgr-list-empty">
-                        <span>{unreadOnly ? "O‘qilmagan xabarlar yo‘q." : "Hech narsa topilmadi."}</span>
+                        <span>{unreadOnly ? t("chat.list.noUnread") : t("chat.list.noResults")}</span>
                     </div>
                 )}
                 {visible.map((item) => {
                     const unread = Number(item.unread || 0)
-                    const name = item.other_name || (item.other_username ? `@${item.other_username}` : "Foydalanuvchi")
+                    const name = item.other_name || (item.other_username ? `@${item.other_username}` : t("chat.user.fallback"))
+                    const status = jobStatusLabel(item.job_status)
                     const active = String(activeJobId) === String(item.job_id)
                     return (
                         <button
@@ -105,8 +100,8 @@ export default function ConversationList({ items, loading, error, activeJobId = 
                                     <time className="msgr-item-time">{formatListTime(item.sent_at)}</time>
                                 </span>
                                 <span className="msgr-item-job">
-                                    {item.title || `Ish #${item.job_id}`}
-                                    {STATUS_LABELS[item.job_status] && <em> · {STATUS_LABELS[item.job_status]}</em>}
+                                    {item.title || t("chat.jobNumber", { id: item.job_id })}
+                                    {status && <em> · {status}</em>}
                                 </span>
                                 <span className="msgr-item-bottom">
                                     <span className={`msgr-item-preview ${item.deleted ? "deleted" : ""}`}>{messagePreview(item, myId)}</span>

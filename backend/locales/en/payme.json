@@ -1,0 +1,14 @@
+{
+  "payme.bad_request": "Something’s wrong with the request. Please try again.",
+  "payme.own_wallet_only": "You can only top up your own wallet.",
+  "payme.provider_not_supported": "This payment method isn’t supported.",
+  "payme.disabled": "Top-ups with Payme aren’t available right now.",
+  "payme.amount_not_whole": "Enter the amount in UZS as a whole number.",
+  "payme.amount_out_of_range": "The amount must be between {min} and {max} UZS.",
+  "payme.too_many_open": "You have too many unfinished top-ups. Please try again a bit later.",
+  "payme.checkout_failed": "We couldn’t reach Payme. Please try again a bit later.",
+  "payme.deposit_not_found": "Top-up not found.",
+  "payme.return_not_configured": "The return page isn’t set up. Please open your wallet page yourself.",
+  "payme.notify.deposit_credited.title": "Wallet topped up",
+  "payme.notify.deposit_credited.message": "{amount} UZS has been added to your wallet with Payme."
+}

@@ -1,0 +1,48 @@
+export default {
+    "layout.nav.home": "Главная",
+    "layout.nav.jobs": "Заказы",
+    "layout.nav.post": "Разместить заказ",
+    "layout.nav.postShort": "Разместить",
+    "layout.nav.payments": "Платежи",
+    "layout.nav.leaderboard": "Рейтинг",
+    "layout.nav.chats": "Чаты",
+    "layout.nav.profile": "Профиль",
+    "layout.nav.appeals": "Апелляции",
+    "layout.nav.admin": "Панель администратора",
+    "layout.nav.mainLabel": "Главное меню",
+    "layout.nav.mobileLabel": "Мобильное меню",
+    "layout.brandHome": "FinJob — главная страница",
+
+    "layout.account.menu": "Меню аккаунта",
+    "layout.account.guest": "Гость",
+    "layout.account.roleAdmin": "Администратор",
+    "layout.account.roleUser": "Пользователь FinJob",
+    "layout.account.signOut": "Выйти",
+    "layout.theme.light": "Светлая тема",
+    "layout.theme.dark": "Тёмная тема",
+
+    "layout.notifications.title": "Уведомления",
+    "layout.notifications.unread": { one: "{count} новое", few: "{count} новых", many: "{count} новых", other: "{count} новых" },
+    "layout.notifications.allRead": "Всё прочитано",
+    "layout.notifications.markAllRead": "Прочитать все",
+    "layout.notifications.unreadDot": "Не прочитано",
+    "layout.notifications.empty": "Уведомлений пока нет.",
+    "layout.close": "Закрыть",
+
+    "layout.time.unknown": "Время неизвестно",
+    "layout.time.justNow": "Только что",
+    "layout.time.minutesAgo": { one: "{count} минуту назад", few: "{count} минуты назад", many: "{count} минут назад", other: "{count} минуты назад" },
+    "layout.time.hoursAgo": { one: "{count} час назад", few: "{count} часа назад", many: "{count} часов назад", other: "{count} часа назад" },
+    "layout.time.daysAgo": { one: "{count} день назад", few: "{count} дня назад", many: "{count} дней назад", other: "{count} дня назад" },
+
+    "layout.legal.label": "Правовая информация",
+    "layout.legal.faq": "Вопросы и ответы",
+    "layout.legal.privacy": "Конфиденциальность",
+    "layout.legal.terms": "Условия",
+    "layout.legal.rules": "Правила",
+
+    "layout.mobile.menu": "Меню",
+    "layout.mobile.sheetLabel": "Дополнительное меню",
+    "layout.mobile.title": "Другие разделы",
+    "layout.mobile.close": "Закрыть меню"
+}

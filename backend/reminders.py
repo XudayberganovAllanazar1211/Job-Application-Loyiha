@@ -12,7 +12,7 @@ import threading
 import time
 
 from database import db
-from core import app, create_notification, job_link
+from core import app, job_link, notify
 
 SWEEP_INTERVAL_SECONDS = 600
 _sweep_lock = threading.Lock()
@@ -59,19 +59,24 @@ def run_deadline_sweep(today=None):
     for job_id, owner_id, title, deadline in due_soon:
         if not _claim(job_id, "deadline_reminder_for", deadline):
             continue
-        when = "bugun" if deadline == today_iso else "ertaga"
+        when = "today" if deadline == today_iso else "tomorrow"
         waiting = len(_pending_bidders(job_id))
         if waiting:
-            detail = f"{waiting} ta taklif javob kutmoqda — muddat tugashidan oldin bajaruvchini tanlang."
+            notify(
+                owner_id,
+                "deadline_reminder",
+                f"reminders.notify.due_{when}_offers",
+                job_link(job_id),
+                title=title, deadline=deadline, count=waiting,
+            )
         else:
-            detail = "Hali taklif yo‘q. Kerak bo‘lsa, muddatni uzaytiring."
-        create_notification(
-            owner_id,
-            "deadline_reminder",
-            f"Muddat {when} tugaydi",
-            f"«{title}» ishining muddati {when} ({deadline}) tugaydi. {detail}",
-            job_link(job_id),
-        )
+            notify(
+                owner_id,
+                "deadline_reminder",
+                f"reminders.notify.due_{when}",
+                job_link(job_id),
+                title=title, deadline=deadline,
+            )
         reminders += 1
 
     # 2. The deadline has passed: tell the owner (job is hidden now) and every waiting bidder.
@@ -86,23 +91,29 @@ def run_deadline_sweep(today=None):
         if not _claim(job_id, "deadline_expired_notice_for", deadline):
             continue
         bidders = _pending_bidders(job_id)
-        create_notification(
-            owner_id,
-            "deadline_expired",
-            "Ish muddati tugadi",
-            f"«{title}» ishining muddati ({deadline}) tugadi. E’lon endi boshqalarga ko‘rinmaydi"
-            + (f", {len(bidders)} ta taklif hali ko‘rib chiqilmagan" if bidders else "")
-            + ". Davom ettirish uchun muddatni uzaytiring.",
-            job_link(job_id),
-        )
+        if bidders:
+            notify(
+                owner_id,
+                "deadline_expired",
+                "reminders.notify.expired_owner_offers",
+                job_link(job_id),
+                title=title, deadline=deadline, count=len(bidders),
+            )
+        else:
+            notify(
+                owner_id,
+                "deadline_expired",
+                "reminders.notify.expired_owner",
+                job_link(job_id),
+                title=title, deadline=deadline,
+            )
         for bidder_id in bidders:
-            create_notification(
+            notify(
                 bidder_id,
                 "deadline_expired",
-                "Ish muddati tugadi",
-                f"Siz taklif yuborgan «{title}» ishining muddati tugadi. Ish egasi muddatni uzaytirsa, "
-                "taklifingiz yana ko‘rib chiqilishi mumkin.",
+                "reminders.notify.expired_bidder",
                 job_link(job_id),
+                title=title,
             )
         expiries += 1
 

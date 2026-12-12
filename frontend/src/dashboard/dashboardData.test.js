@@ -1,12 +1,33 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { buildTodos, greeting, groupMyJobs, profileCompleteness, suggestedJobs } from "./dashboardData.js"
+import { buildTodos, greeting, groupMyJobs, profileCompleteness, suggestedJobs, todayLabel } from "./dashboardData.js"
+import { getLanguage, setLanguage } from "../i18n/index.js"
 
 test("greeting follows the time of day", () => {
     assert.equal(greeting(7), "Xayrli tong")
     assert.equal(greeting(14), "Xayrli kun")
     assert.equal(greeting(20), "Xayrli kech")
     assert.equal(greeting(2), "Xayrli tun")
+})
+
+test("greeting, date and to-do texts follow the interface language", () => {
+    const before = getLanguage()
+    const date = new Date(2026, 2, 5)
+    try {
+        setLanguage("uz")
+        assert.equal(todayLabel(date), "5-mart, payshanba")
+        assert.equal(buildTodos([{ id: 9, title: "Kran", user_id: 1, status: "active", proposal_count: 2 }], 1)[0].text, "“Kran” uchun 2 ta taklif keldi")
+        setLanguage("ru")
+        assert.equal(greeting(7), "Доброе утро")
+        assert.match(todayLabel(date), /^Четверг, 5 марта$/)
+        assert.equal(buildTodos([{ id: 9, title: "Кран", user_id: 1, status: "active", proposal_count: 5 }], 1)[0].text, "«Кран»: 5 предложений")
+        setLanguage("en")
+        assert.equal(greeting(14), "Good afternoon")
+        assert.match(todayLabel(date), /Thursday/)
+        assert.equal(buildTodos([{ id: 9, title: "Tap", user_id: 1, status: "active", proposal_count: 1 }], 1)[0].text, "“Tap”: 1 offer")
+    } finally {
+        setLanguage(before)
+    }
 })
 
 const jobs = [
@@ -61,5 +82,5 @@ test("describeTransaction labels wallet rows and their direction", async () => {
     const { describeTransaction } = await import("./dashboardData.js")
     assert.deepEqual(describeTransaction({ type: "payment_hold", amount: -1 }), { label: "Ish uchun to‘lov", icon: "🔒", amount: -1, incoming: false })
     assert.equal(describeTransaction({ type: "payment_release", amount: 0.98 }).incoming, true)
-    assert.equal(describeTransaction({ type: "mystery", amount: 5 }).label, "Hamyon amali")
+    assert.equal(describeTransaction({ type: "mystery", amount: 5 }).label, "Hamyondagi harakat")
 })

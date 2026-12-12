@@ -6,7 +6,8 @@ import { maxDeadlineIso, toIsoDate, todayIso } from "../deadline"
 import JobCard from "../jobs/JobCard"
 import LocationInput from "../components/LocationInput"
 import { resolveLocationCoordinates } from "../components/locationResolver"
-import { formatDate, formatPrice, jobFormChecklist } from "../jobs/jobFormat"
+import { formatDate, formatMoney, jobFormChecklist } from "../jobs/jobFormat"
+import { getLanguage, getLocale, t } from "../i18n/index.js"
 
 const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "")
 
@@ -18,20 +19,25 @@ const TITLE_MAX = 160
 const DESCRIPTION_MAX = 5000
 const DRAFT_KEY = "finjob-job-draft"
 const EMPTY_FORM = { title: "", description: "", price: "", currency: "UZS", location: "", location_latitude: null, location_longitude: null, deadline: "" }
-const DEADLINE_SHORTCUTS = [
-    { label: "3 kun", days: 3 },
-    { label: "1 hafta", days: 7 },
-    { label: "2 hafta", days: 14 },
-    { label: "1 oy", days: 30 }
+// Texts are built on each render (not at import time) so they follow the chosen language.
+const deadlineShortcuts = () => [
+    { label: t("create.deadline.days3"), days: 3 },
+    { label: t("create.deadline.week1"), days: 7 },
+    { label: t("create.deadline.weeks2"), days: 14 },
+    { label: t("create.deadline.month1"), days: 30 }
 ]
-const DESCRIPTION_TEMPLATE = "Vazifa:\n- \n\nTalablar:\n- \n\nKutilayotgan natija:\n- \n\nQo‘shimcha:\n- "
-const TIPS = [
-    ["Aniq sarlavha", "Natijani ayting: “Oshxona jo‘mragini almashtirish”, “Logo uchun 3 ta variant”."],
-    ["Batafsil tavsif", "Vazifa, talablar, kutilgan natija va format — mutaxassis aniq narx aytishi osonlashadi."],
-    ["Realistik narx", "Budjetni ish hajmiga mos qo‘ying. Kelishsa bo‘ladigan bo‘lsa, tavsifda yozing."],
-    ["Xavfsiz manzil", "Hudud yoki mahallani yozing — to‘liq uy manzilini e’londa ko‘rsatmang."],
-    ["Rasm qo‘shing", "Rasmli e’lonlar ko‘proq taklif oladi: ish joyi, namuna yoki muammo rasmi."]
+const tips = () => [
+    [t("create.tips.title.title"), t("create.tips.title.text")],
+    [t("create.tips.details.title"), t("create.tips.details.text")],
+    [t("create.tips.price.title"), t("create.tips.price.text")],
+    [t("create.tips.location.title"), t("create.tips.location.text")],
+    [t("create.tips.photos.title"), t("create.tips.photos.text")]
 ]
+
+// Uzbek keeps plain numbers; Russian and English use their own digit grouping.
+function formatNumber(value) {
+    return getLanguage() === "uz" ? String(value) : value.toLocaleString(getLocale())
+}
 
 // Downscale large photos in the browser so several phone pictures fit in one request.
 async function shrinkImage(file, maxDimension = 1920) {
@@ -74,7 +80,7 @@ function ServiceNode({ node, level, selected, onSelect }) {
         <div>
             <div className="service-tree-row" style={{ paddingLeft: 10 + level * 20 }}>
                 {hasChildren ? (
-                    <button type="button" className="service-tree-toggle" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`${node.name} bo‘limini ${open ? "yopish" : "ochish"}`}>
+                    <button type="button" className="service-tree-toggle" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={open ? t("create.service.collapse", { name: node.name }) : t("create.service.expand", { name: node.name })}>
                         {open ? "▾" : "▸"}
                     </button>
                 ) : <span className="service-tree-spacer" />}
@@ -171,7 +177,7 @@ export default function CreateJob() {
     }, [services, serviceSearch])
     const filteredServiceTree = useMemo(() => buildServiceTree(filteredServices), [filteredServices])
     const parentIds = useMemo(() => new Set(services.filter((service) => service.parent_id != null).map((service) => String(service.parent_id))), [services])
-    const serviceName = (id) => services.find((service) => String(service.id) === String(id))?.name || "Xizmat"
+    const serviceName = (id) => services.find((service) => String(service.id) === String(id))?.name || t("create.service.fallbackName")
     const allServiceNames = [...selectedServiceIds.map(serviceName), ...customServices]
 
     useEffect(() => {
@@ -228,7 +234,7 @@ export default function CreateJob() {
             if (cancelled) return
             setJobLoading(false)
             if (!job?.ok) {
-                setEditBlocked(job?.msg || "Ish topilmadi.")
+                setEditBlocked(job?.msg || t("create.edit.notFound"))
                 return
             }
             let me = null
@@ -238,11 +244,11 @@ export default function CreateJob() {
                 me = null
             }
             if (String(job.user_id) !== String(me?.id)) {
-                setEditBlocked("Faqat o‘zingiz yaratgan ishni tahrirlashingiz mumkin.")
+                setEditBlocked(t("create.edit.notOwner"))
                 return
             }
             if (String(job.status || "").toLowerCase() !== "active") {
-                setEditBlocked("Ish qabul qilingandan keyin uni tahrirlab bo‘lmaydi.")
+                setEditBlocked(t("create.edit.notActive"))
                 return
             }
             setForm({
@@ -280,27 +286,27 @@ export default function CreateJob() {
         setImageError("")
         const room = MAX_JOB_IMAGES - images.length
         if (room <= 0) {
-            setImageError(`Ko‘pi bilan ${MAX_JOB_IMAGES} ta rasm qo‘shish mumkin.`)
+            setImageError(t("create.images.tooMany", { count: MAX_JOB_IMAGES }))
             return
         }
 
-        let error = picked.length > room ? `Ko‘pi bilan ${MAX_JOB_IMAGES} ta rasm qo‘shish mumkin.` : ""
+        let error = picked.length > room ? t("create.images.tooMany", { count: MAX_JOB_IMAGES }) : ""
         let total = images.reduce((sum, image) => sum + (image.file?.size || 0), 0)
         const accepted = []
 
         setImageProcessing(true)
         for (const file of picked.slice(0, room)) {
             if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-                error = "Faqat PNG, JPG yoki WEBP rasm yuklash mumkin."
+                error = t("create.images.badType")
                 continue
             }
             const prepared = await shrinkImage(file)
             if (prepared.size > MAX_JOB_IMAGE_BYTES) {
-                error = "Har bir rasm hajmi 5 MB dan oshmasligi kerak."
+                error = t("create.images.tooBig")
                 continue
             }
             if (total + prepared.size > MAX_TOTAL_UPLOAD_BYTES) {
-                error = "Rasmlarning umumiy hajmi juda katta. Kichikroq rasm tanlang."
+                error = t("create.images.totalTooBig")
                 continue
             }
             total += prepared.size
@@ -349,7 +355,7 @@ export default function CreateJob() {
     // ----- validation -----
     const priceNumber = Number(form.price)
     const priceError = form.price !== "" && (!Number.isFinite(priceNumber) || priceNumber <= 0 || priceNumber > 100000000000)
-        ? "Narx 0 dan katta va 100 000 000 000 dan oshmasligi kerak."
+        ? t("create.price.invalid")
         : ""
     const checklist = jobFormChecklist({
         services: selectedServiceIds.length + customServices.length,
@@ -362,17 +368,17 @@ export default function CreateJob() {
     const missingRequired = checklist.filter((item) => item.required && !item.done)
     const progress = Math.round((checklist.filter((item) => item.done).length / checklist.length) * 100)
     const errors = attempted ? {
-        service: missingRequired.some((item) => item.key === "service") ? "Kamida bitta soha tanlang." : "",
-        title: missingRequired.some((item) => item.key === "title") ? "Sarlavha kamida 8 belgidan iborat bo‘lsin." : "",
-        description: missingRequired.some((item) => item.key === "description") ? "Tavsifni batafsilroq yozing (kamida 30 belgi)." : "",
-        price: priceError || (missingRequired.some((item) => item.key === "price") ? "Narxni kiriting." : ""),
+        service: missingRequired.some((item) => item.key === "service") ? t("create.errors.service") : "",
+        title: missingRequired.some((item) => item.key === "title") ? t("create.errors.title") : "",
+        description: missingRequired.some((item) => item.key === "description") ? t("create.errors.description") : "",
+        price: priceError || (missingRequired.some((item) => item.key === "price") ? t("create.price.required") : ""),
         location: ""
     } : { price: priceError }
 
     // ----- location -----
     const detectLocation = () => {
         if (!navigator.geolocation) {
-            setLocationError("Brauzeringiz joylashuvni aniqlashni qo‘llab-quvvatlamaydi.")
+            setLocationError(t("create.geo.unsupported"))
             return
         }
 
@@ -382,7 +388,7 @@ export default function CreateJob() {
             async (position) => {
                 const { latitude, longitude, accuracy } = position.coords
                 if (accuracy > 5000) {
-                    setLocationError(`Joylashuv juda noaniq (taxminan ${Math.round(accuracy / 100) / 10} km). Manzilni qo‘lda tanlang.`)
+                    setLocationError(t("create.geo.tooImprecise", { km: formatNumber(Math.round(accuracy / 100) / 10) }))
                     setLocationLoading(false)
                     return
                 }
@@ -396,20 +402,20 @@ export default function CreateJob() {
                     }
                     setLocation(result.location, { latitude, longitude })
                     setLocationError(accuracy > 1000
-                        ? `Joylashuv taxminan ${Math.round(accuracy)} metr aniqlikda topildi. Manzilni tekshirib oling.`
+                        ? t("create.geo.approximate", { meters: formatNumber(Math.round(accuracy)) })
                         : "")
                 } catch {
-                    setLocationError("Yaqin joy nomini aniqlab bo‘lmadi. Internet aloqasini tekshiring va qayta urinib ko‘ring.")
+                    setLocationError(t("create.geo.placeNameFailed"))
                 }
                 setLocationLoading(false)
             },
             (error) => {
                 setLocationLoading(false)
                 setLocationError({
-                    1: "Joylashuvga ruxsat berilmadi. Brauzer sozlamalaridan ruxsat bering.",
-                    2: "Qurilma joylashuvni aniqlay olmadi. GPS yoki joylashuv xizmatini tekshiring.",
-                    3: "Joylashuvni aniqlash vaqti tugadi. Qaytadan urinib ko‘ring."
-                }[error.code] || "Joylashuvni aniqlashda xatolik yuz berdi.")
+                    1: t("create.geo.denied"),
+                    2: t("create.geo.unavailable"),
+                    3: t("create.geo.timeout")
+                }[error.code] || t("create.geo.failed"))
             },
             { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 }
         )
@@ -418,13 +424,15 @@ export default function CreateJob() {
     // ----- description helpers -----
     const insertTemplate = () => {
         const current = form.description.trimEnd()
-        const next = (current ? `${current}\n\n` : "") + DESCRIPTION_TEMPLATE
+        const template = t("create.details.template")
+        const next = (current ? `${current}\n\n` : "") + template
         setField("description", next.slice(0, DESCRIPTION_MAX))
         requestAnimationFrame(() => {
             const element = descriptionRef.current
             if (!element) return
             element.focus()
-            const caret = (current ? current.length + 2 : 0) + "Vazifa:\n- ".length
+            // Put the caret right after the first "- " so typing starts under the first heading.
+            const caret = (current ? current.length + 2 : 0) + template.indexOf("\n- ") + 3
             element.setSelectionRange(caret, caret)
         })
     }
@@ -441,13 +449,13 @@ export default function CreateJob() {
         setAttempted(true)
         setNotice(null)
         if (missingRequired.length || priceError) {
-            setNotice({ tone: "warn", text: "Ba’zi maydonlar to‘ldirilmagan. Qizil bilan belgilangan joylarni tekshiring." })
+            setNotice({ tone: "warn", text: t("create.notice.fixFields") })
             requestAnimationFrame(() => document.querySelector(".cj-card.has-error")?.scrollIntoView({ behavior: "smooth", block: "center" }))
             return
         }
 
         if (locationLoading) {
-            setNotice({ tone: "warn", text: "Joylashuv aniqlanishini kuting." })
+            setNotice({ tone: "warn", text: t("create.notice.waitLocation") })
             return
         }
 
@@ -477,7 +485,7 @@ export default function CreateJob() {
                 }
                 resolvedLocation = locationResult.location
             } catch {
-                const message = "Yaqin joy nomini aniqlab bo‘lmadi. Internet aloqasini tekshiring va qayta urinib ko‘ring."
+                const message = t("create.geo.placeNameFailed")
                 setLocationError(message)
                 setNotice({ tone: "warn", text: message })
                 setLoading(false)
@@ -526,10 +534,10 @@ export default function CreateJob() {
             setNotice({
                 tone: "ok",
                 text: !isEdit
-                    ? "E’lon joylandi! Hozir uni ishlar ro‘yxatida ochamiz."
+                    ? t("create.notice.posted")
                     : notified > 0
-                        ? `O‘zgarishlar saqlandi. Taklif yuborgan ${notified} ta bajaruvchiga xabar berildi.`
-                        : "O‘zgarishlar saqlandi."
+                        ? t("create.notice.savedNotified", { count: notified })
+                        : t("create.notice.saved")
             })
             const targetId = isEdit ? jobId : result.id
             setTimeout(() => navigate(targetId ? `/jobs?job=${targetId}` : "/jobs"), notified > 0 ? 1600 : 800)
@@ -539,21 +547,21 @@ export default function CreateJob() {
         setNotice({
             tone: "warn",
             text: result?.status === 413
-                ? "Rasmlar hajmi juda katta. Kamroq yoki kichikroq rasm tanlang."
-                : result?.msg || (isEdit ? "Ishni saqlashda xato yuz berdi." : "Ish yaratishda xato yuz berdi.")
+                ? t("create.notice.imagesTooLarge")
+                : result?.msg || (isEdit ? t("create.notice.saveFailed") : t("create.notice.postFailed"))
         })
     }
 
     if (isEdit && (jobLoading || editBlocked)) {
         return (
-            <AppLayout title="Ishni tahrirlash" subtitle="E’loningiz ma’lumotlarini yangilang.">
+            <AppLayout title={t("create.page.editTitle")} subtitle={t("create.page.editSubtitle")}>
                 <section className="card">
                     {jobLoading ? (
-                        <div className="empty-state">Ish ma’lumotlari yuklanmoqda...</div>
+                        <div className="empty-state">{t("create.page.loadingJob")}</div>
                     ) : (
                         <div className="empty-state">
                             <p>{editBlocked}</p>
-                            <button type="button" className="btn btn-secondary" onClick={() => navigate("/jobs")}>Ishlarga qaytish</button>
+                            <button type="button" className="btn btn-secondary" onClick={() => navigate("/jobs")}>{t("create.page.backToJobs")}</button>
                         </div>
                     )}
                 </section>
@@ -563,8 +571,8 @@ export default function CreateJob() {
 
     const previewJob = {
         id: "preview",
-        title: form.title.trim() || "E’lon sarlavhasi",
-        description: form.description.trim() || "Tavsif shu yerda ko‘rinadi.",
+        title: form.title.trim() || t("create.preview.title"),
+        description: form.description.trim() || t("create.preview.description"),
         price: form.price && !priceError ? priceNumber : null,
         currency: form.currency,
         location: form.location.trim(),
@@ -581,33 +589,33 @@ export default function CreateJob() {
 
     return (
         <AppLayout
-            title={isEdit ? "Ishni tahrirlash" : "Ish e’lon qilish"}
-            subtitle={isEdit ? "E’loningiz ma’lumotlarini yangilang." : "Bir necha qadamda e’lon joylang — mutaxassislar o‘z takliflarini yuborishadi."}
+            title={isEdit ? t("create.page.editTitle") : t("create.page.newTitle")}
+            subtitle={isEdit ? t("create.page.editSubtitle") : t("create.page.newSubtitle")}
         >
             {draftRestored && (
                 <div className="cj-draft">
-                    <span>📝 Oldingi qoralamangiz tiklandi{initialDraft?.savedAt ? ` (${formatDate(new Date(initialDraft.savedAt).toISOString())})` : ""}. Rasmlarni qaytadan qo‘shing.</span>
+                    <span>📝 {initialDraft?.savedAt ? t("create.draft.restoredAt", { date: formatDate(new Date(initialDraft.savedAt).toISOString()) }) : t("create.draft.restored")}</span>
                     <span className="cj-draft-actions">
-                        <button type="button" onClick={() => setDraftRestored(false)}>Davom etish</button>
-                        <button type="button" onClick={discardDraft}>Qoralamani o‘chirish</button>
+                        <button type="button" onClick={() => setDraftRestored(false)}>{t("create.draft.continue")}</button>
+                        <button type="button" onClick={discardDraft}>{t("create.draft.discard")}</button>
                     </span>
                 </div>
             )}
 
             <form className="cj" onSubmit={submit} noValidate>
                 <div className="cj-main">
-                    <Section step="1" title="Soha" hint="E’lon qaysi mutaxassislarga ko‘rsatilishini belgilaydi. Bir nechtasini tanlash mumkin." error={errors.service}>
+                    <Section step="1" title={t("create.service.title")} hint={t("create.service.hint")} error={errors.service}>
                         <div className="cj-chips">
                             {selectedServiceIds.map((id) => (
                                 <span className="cj-chip" key={id}>
                                     {serviceName(id)}
-                                    <button type="button" onClick={() => setSelectedServiceIds(selectedServiceIds.filter((serviceId) => serviceId !== id))} aria-label={`${serviceName(id)} sohasini olib tashlash`}>×</button>
+                                    <button type="button" onClick={() => setSelectedServiceIds(selectedServiceIds.filter((serviceId) => serviceId !== id))} aria-label={t("create.service.remove", { name: serviceName(id) })}>×</button>
                                 </span>
                             ))}
                             {customServices.map((service, index) => (
                                 <span className="cj-chip custom" key={service}>
                                     {service}
-                                    <button type="button" onClick={() => setCustomServices(customServices.filter((_, i) => i !== index))} aria-label={`${service} sohasini olib tashlash`}>×</button>
+                                    <button type="button" onClick={() => setCustomServices(customServices.filter((_, i) => i !== index))} aria-label={t("create.service.remove", { name: service })}>×</button>
                                 </span>
                             ))}
                         </div>
@@ -615,17 +623,17 @@ export default function CreateJob() {
                             <input
                                 className="input"
                                 type="search"
-                                placeholder="Sohani qidiring: santexnik, dizayn, tarjima..."
+                                placeholder={t("create.service.searchPlaceholder")}
                                 value={serviceSearch}
                                 onFocus={() => setShowCategories(true)}
                                 onChange={(event) => {
                                     setServiceSearch(event.target.value)
                                     setShowCategories(true)
                                 }}
-                                aria-label="Sohani qidirish"
+                                aria-label={t("create.service.searchLabel")}
                             />
                             <button type="button" className="btn btn-secondary" onClick={() => { setShowCategories((current) => !current); setServiceSearch("") }} aria-expanded={showCategories}>
-                                {showCategories ? "Yopish" : "Ro‘yxatdan tanlash"}
+                                {showCategories ? t("create.service.close") : t("create.service.browse")}
                             </button>
                         </div>
                         {showCategories && (
@@ -647,7 +655,7 @@ export default function CreateJob() {
                                         </button>
                                     )) : (
                                         <div className="cj-tree-empty">
-                                            <span>“{serviceSearch.trim()}” ro‘yxatda yo‘q.</span>
+                                            <span>{t("create.service.notInList", { query: serviceSearch.trim() })}</span>
                                             <button
                                                 type="button"
                                                 className="btn btn-secondary"
@@ -658,7 +666,7 @@ export default function CreateJob() {
                                                     setShowCategories(false)
                                                 }}
                                             >
-                                                “{serviceSearch.trim()}” sohasini qo‘shish
+                                                {t("create.service.addCustom", { query: serviceSearch.trim() })}
                                             </button>
                                         </div>
                                     )
@@ -673,17 +681,17 @@ export default function CreateJob() {
                                             setShowCategories(false)
                                         }}
                                     />
-                                )) : <div className="cj-tree-empty">Sohalar yuklanmoqda...</div>}
+                                )) : <div className="cj-tree-empty">{t("create.service.loading")}</div>}
                             </div>
                         )}
                     </Section>
 
-                    <Section step="2" title="Ish tafsilotlari" hint="Mutaxassis vazifani qanchalik aniq tushunsa, taklif shunchalik to‘g‘ri bo‘ladi." error={errors.title || errors.description}>
+                    <Section step="2" title={t("create.details.title")} hint={t("create.details.hint")} error={errors.title || errors.description}>
                         <label className="cj-field">
-                            <span className="cj-label">Sarlavha <em>{form.title.length}/{TITLE_MAX}</em></span>
+                            <span className="cj-label">{t("create.details.titleLabel")} <em>{form.title.length}/{TITLE_MAX}</em></span>
                             <input
                                 className={`input ${errors.title ? "invalid" : ""}`}
-                                placeholder="Masalan: Oshxonadagi jo‘mrakni almashtirish"
+                                placeholder={t("create.details.titlePlaceholder")}
                                 value={form.title}
                                 maxLength={TITLE_MAX}
                                 onChange={(event) => setField("title", event.target.value)}
@@ -692,12 +700,12 @@ export default function CreateJob() {
                         </label>
                         <label className="cj-field">
                             <span className="cj-label">
-                                Tavsif <em>{form.description.length}/{DESCRIPTION_MAX}</em>
+                                {t("create.details.descriptionLabel")} <em>{form.description.length}/{DESCRIPTION_MAX}</em>
                             </span>
                             <textarea
                                 ref={descriptionRef}
                                 className={`textarea cj-textarea ${errors.description ? "invalid" : ""}`}
-                                placeholder="Nima qilish kerak, qanday talablar bor, natija qanday bo‘lishi kerak..."
+                                placeholder={t("create.details.descriptionPlaceholder")}
                                 value={form.description}
                                 maxLength={DESCRIPTION_MAX}
                                 rows={7}
@@ -706,12 +714,12 @@ export default function CreateJob() {
                             />
                         </label>
                         <div className="cj-inline-tools">
-                            <button type="button" className="cj-link-btn" onClick={insertTemplate}>＋ Tuzilma qo‘shish (Vazifa · Talablar · Natija)</button>
-                            {form.description.trim().length > 0 && form.description.trim().length < 30 && <span className="cj-soft">Yana {30 - form.description.trim().length} ta belgi yozing</span>}
+                            <button type="button" className="cj-link-btn" onClick={insertTemplate}>＋ {t("create.details.addSections")}</button>
+                            {form.description.trim().length > 0 && form.description.trim().length < 30 && <span className="cj-soft">{t("create.details.charsLeft", { count: 30 - form.description.trim().length })}</span>}
                         </div>
                     </Section>
 
-                    <Section step="3" title="Rasmlar" hint={`Ixtiyoriy, ${MAX_JOB_IMAGES} tagacha. Birinchi rasm e’lon muqovasi bo‘ladi.`}>
+                    <Section step="3" title={t("create.images.title")} hint={t("create.images.hint", { max: MAX_JOB_IMAGES })}>
                         <div
                             className={`cj-drop ${dragOver ? "over" : ""} ${images.length >= MAX_JOB_IMAGES ? "full" : ""}`}
                             onDragOver={(event) => {
@@ -729,13 +737,13 @@ export default function CreateJob() {
                                 <div className="cj-images">
                                     {images.map((image, index) => (
                                         <figure className="cj-image" key={image.id}>
-                                            <img src={image.preview} alt={`Rasm ${index + 1}`} />
-                                            {index === 0 && <span className="cj-cover">Muqova</span>}
+                                            <img src={image.preview} alt={t("create.images.alt", { number: index + 1 })} />
+                                            {index === 0 && <span className="cj-cover">{t("create.images.cover")}</span>}
                                             <div className="cj-image-tools">
-                                                <button type="button" onClick={() => moveImage(index, -1)} disabled={!canSwap(images[index], images[index - 1])} aria-label="Chapga surish">‹</button>
-                                                {index > 0 && <button type="button" onClick={() => makeCover(index)} disabled={!canBeCover(image)} title={canBeCover(image) ? "Muqova qilish" : "Avval saqlangan rasmlar muqova bo‘ladi"} aria-label="Muqova qilish">★</button>}
-                                                <button type="button" onClick={() => moveImage(index, 1)} disabled={!canSwap(images[index], images[index + 1])} aria-label="O‘ngga surish">›</button>
-                                                <button type="button" className="danger" onClick={() => removeImage(image.id)} aria-label="Rasmni olib tashlash">×</button>
+                                                <button type="button" onClick={() => moveImage(index, -1)} disabled={!canSwap(images[index], images[index - 1])} aria-label={t("create.images.moveLeft")}>‹</button>
+                                                {index > 0 && <button type="button" onClick={() => makeCover(index)} disabled={!canBeCover(image)} title={canBeCover(image) ? t("create.images.makeCover") : t("create.images.coverSavedOnly")} aria-label={t("create.images.makeCover")}>★</button>}
+                                                <button type="button" onClick={() => moveImage(index, 1)} disabled={!canSwap(images[index], images[index + 1])} aria-label={t("create.images.moveRight")}>›</button>
+                                                <button type="button" className="danger" onClick={() => removeImage(image.id)} aria-label={t("create.images.remove")}>×</button>
                                             </div>
                                         </figure>
                                     ))}
@@ -744,8 +752,8 @@ export default function CreateJob() {
                             {images.length < MAX_JOB_IMAGES && (
                                 <button type="button" className="cj-drop-btn" onClick={() => imageInputRef.current?.click()} disabled={imageProcessing}>
                                     <span className="cj-drop-icon" aria-hidden="true">🖼</span>
-                                    <strong>{imageProcessing ? "Rasmlar tayyorlanmoqda..." : "Rasm qo‘shish"}</strong>
-                                    <span>yoki shu yerga sudrab tashlang · PNG, JPG, WEBP · {images.length}/{MAX_JOB_IMAGES}</span>
+                                    <strong>{imageProcessing ? t("create.images.preparing") : t("create.images.add")}</strong>
+                                    <span>{t("create.images.dropHint", { added: images.length, max: MAX_JOB_IMAGES })}</span>
                                 </button>
                             )}
                             <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={(event) => addImages(event.target.files)} />
@@ -753,10 +761,10 @@ export default function CreateJob() {
                         {imageError && <div className="cj-error">{imageError}</div>}
                     </Section>
 
-                    <Section step="4" title="Narx va manzil" error={errors.price}>
+                    <Section step="4" title={t("create.price.sectionTitle")} error={errors.price}>
                         <div className="cj-row">
                             <label className="cj-field">
-                                <span className="cj-label">Budjet</span>
+                                <span className="cj-label">{t("create.price.label")}</span>
                                 <div className="cj-price">
                                     <input
                                         className={`input ${errors.price ? "invalid" : ""}`}
@@ -764,22 +772,22 @@ export default function CreateJob() {
                                         inputMode="numeric"
                                         min="1"
                                         step="1000"
-                                        placeholder="Masalan: 250000"
+                                        placeholder={t("create.price.placeholder")}
                                         value={form.price}
                                         onChange={(event) => setField("price", event.target.value)}
                                         aria-invalid={Boolean(errors.price)}
                                     />
-                                    <span className="cj-currency">so‘m</span>
+                                    <span className="cj-currency">{t("create.price.currency")}</span>
                                 </div>
-                                <span className="cj-soft">{form.price && !priceError ? `${formatPrice(form.price)} so‘m` : "Taxminiy narx — mutaxassislar o‘z narxini taklif qilishi mumkin."}</span>
+                                <span className="cj-soft">{form.price && !priceError ? formatMoney(form.price, form.currency) : t("create.price.hint")}</span>
                             </label>
                             <div className="cj-field cj-location-control">
-                                <label className="cj-label" htmlFor="cj-job-location">Manzil (ixtiyoriy)</label>
+                                <label className="cj-label" htmlFor="cj-job-location">{t("create.location.label")}</label>
                                 <LocationInput
                                     id="cj-job-location"
                                     token={token}
                                     className="input cj-location-input"
-                                    placeholder="Shahar, tuman yoki viloyat"
+                                    placeholder={t("create.location.placeholder")}
                                     value={form.location}
                                     initialPosition={
                                         form.location_latitude != null && form.location_longitude != null
@@ -796,17 +804,17 @@ export default function CreateJob() {
                                 <div className="cj-location-meta">
                                     <button type="button" className="cj-location-detect" onClick={detectLocation} disabled={locationLoading} aria-busy={locationLoading}>
                                         <span className="cj-location-detect-icon" aria-hidden="true">⌖</span>
-                                        <span>{locationLoading ? "Joylashuv aniqlanmoqda..." : "Joylashuvimni aniqlash"}</span>
+                                        <span>{locationLoading ? t("create.location.detecting") : t("create.location.detect")}</span>
                                     </button>
-                                    <span className="cj-location-hint">Bu maydon majburiy emas. Kerak bo‘lsa shahar yoki tumanni ko‘rsating; uy manzilingizni kiritmang.</span>
+                                    <span className="cj-location-hint">{t("create.location.hint")}</span>
                                 </div>
                                 {locationError && <span className="cj-soft warn cj-location-error" role="status">{locationError}</span>}
                             </div>
                         </div>
-                        <div className="cj-attribution">Manzil ma’lumoti: © OpenStreetMap hissadorlari</div>
+                        <div className="cj-attribution">{t("create.location.attribution")}</div>
                     </Section>
 
-                    <Section step="5" title="Muddat" hint="Ixtiyoriy. Shu sanadan keyin e’lon yangi takliflar uchun yopiladi.">
+                    <Section step="5" title={t("create.deadline.title")} hint={t("create.deadline.hint")}>
                         <div className="cj-deadline">
                             <input
                                 className="input"
@@ -815,17 +823,17 @@ export default function CreateJob() {
                                 min={minDeadline}
                                 max={maxDeadlineIso()}
                                 onChange={(event) => setField("deadline", event.target.value)}
-                                aria-label="Muddat sanasi"
+                                aria-label={t("create.deadline.dateLabel")}
                             />
-                            <div className="cj-shortcuts" role="group" aria-label="Tezkor muddatlar">
-                                {DEADLINE_SHORTCUTS.map((item) => (
+                            <div className="cj-shortcuts" role="group" aria-label={t("create.deadline.shortcutsLabel")}>
+                                {deadlineShortcuts().map((item) => (
                                     <button type="button" key={item.days} onClick={() => setDeadlineIn(item.days)}>{item.label}</button>
                                 ))}
-                                {form.deadline && <button type="button" className="clear" onClick={() => setField("deadline", "")}>Muddatsiz</button>}
+                                {form.deadline && <button type="button" className="clear" onClick={() => setField("deadline", "")}>{t("create.deadline.none")}</button>}
                             </div>
                         </div>
                         {originalDeadline && originalDeadline < todayIso() && form.deadline === originalDeadline && (
-                            <div className="cj-soft warn">Muddat o‘tgan: e’lon boshqalarga ko‘rinmaydi. Yangi sana tanlang.</div>
+                            <div className="cj-soft warn">{t("create.deadline.expired")}</div>
                         )}
                     </Section>
                 </div>
@@ -834,15 +842,15 @@ export default function CreateJob() {
                     <div className="cj-side-inner">
                         <div className="cj-side-block">
                             <div className="cj-side-title">
-                                <span>Ko‘rinishi</span>
-                                <small>Ro‘yxatda shunday chiqadi</small>
+                                <span>{t("create.side.previewTitle")}</span>
+                                <small>{t("create.side.previewHint")}</small>
                             </div>
                             <JobCard job={previewJob} preview />
                         </div>
 
                         <div className="cj-side-block">
                             <div className="cj-side-title">
-                                <span>Tayyorlik</span>
+                                <span>{t("create.side.progress")}</span>
                                 <small>{progress}%</small>
                             </div>
                             <div className="cj-progress" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${progress}%` }} /></div>
@@ -850,7 +858,7 @@ export default function CreateJob() {
                                 {checklist.map((item) => (
                                     <li key={item.key} className={item.done ? "done" : ""}>
                                         <span aria-hidden="true">{item.done ? "✓" : "○"}</span>
-                                        {item.label}{!item.required && <em> · tavsiya</em>}
+                                        {item.label}{!item.required && <em> · {t("create.side.recommended")}</em>}
                                     </li>
                                 ))}
                             </ul>
@@ -859,14 +867,14 @@ export default function CreateJob() {
                         {notice && <div className={`notice ${notice.tone}`} role="status">{notice.text}</div>}
 
                         <button className="btn btn-primary cj-submit" type="submit" disabled={loading || imageProcessing || locationLoading}>
-                            {loading ? "Yuborilmoqda..." : isEdit ? "O‘zgarishlarni saqlash" : "E’lonni joylash"}
+                            {loading ? t("create.submit.sending") : isEdit ? t("create.submit.save") : t("create.submit.post")}
                         </button>
-                        {!isEdit && <div className="cj-soft center">Qoralama avtomatik saqlanadi.</div>}
+                        {!isEdit && <div className="cj-soft center">{t("create.draft.autosave")}</div>}
 
                         <details className="cj-tips">
-                            <summary>Yaxshi e’lon uchun maslahatlar</summary>
+                            <summary>{t("create.side.tipsTitle")}</summary>
                             <ul>
-                                {TIPS.map(([title, text]) => <li key={title}><strong>{title}.</strong> {text}</li>)}
+                                {tips().map(([title, text]) => <li key={title}><strong>{title}.</strong> {text}</li>)}
                             </ul>
                         </details>
                     </div>

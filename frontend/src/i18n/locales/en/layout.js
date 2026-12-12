@@ -1,0 +1,48 @@
+export default {
+    "layout.nav.home": "Home",
+    "layout.nav.jobs": "Jobs",
+    "layout.nav.post": "Post a job",
+    "layout.nav.postShort": "Post a job",
+    "layout.nav.payments": "Payments",
+    "layout.nav.leaderboard": "Leaderboard",
+    "layout.nav.chats": "Chats",
+    "layout.nav.profile": "Profile",
+    "layout.nav.appeals": "Appeals",
+    "layout.nav.admin": "Admin panel",
+    "layout.nav.mainLabel": "Main navigation",
+    "layout.nav.mobileLabel": "Mobile navigation",
+    "layout.brandHome": "FinJob home",
+
+    "layout.account.menu": "Account menu",
+    "layout.account.guest": "Guest",
+    "layout.account.roleAdmin": "Admin",
+    "layout.account.roleUser": "FinJob user",
+    "layout.account.signOut": "Sign out",
+    "layout.theme.light": "Light mode",
+    "layout.theme.dark": "Dark mode",
+
+    "layout.notifications.title": "Notifications",
+    "layout.notifications.unread": "{count} new",
+    "layout.notifications.allRead": "All caught up",
+    "layout.notifications.markAllRead": "Mark all as read",
+    "layout.notifications.unreadDot": "Unread",
+    "layout.notifications.empty": "No notifications yet.",
+    "layout.close": "Close",
+
+    "layout.time.unknown": "Unknown time",
+    "layout.time.justNow": "Just now",
+    "layout.time.minutesAgo": { one: "{count} minute ago", other: "{count} minutes ago" },
+    "layout.time.hoursAgo": { one: "{count} hour ago", other: "{count} hours ago" },
+    "layout.time.daysAgo": { one: "{count} day ago", other: "{count} days ago" },
+
+    "layout.legal.label": "Legal links",
+    "layout.legal.faq": "FAQ",
+    "layout.legal.privacy": "Privacy",
+    "layout.legal.terms": "Terms",
+    "layout.legal.rules": "Rules",
+
+    "layout.mobile.menu": "Menu",
+    "layout.mobile.sheetLabel": "More menu",
+    "layout.mobile.title": "More",
+    "layout.mobile.close": "Close menu"
+}

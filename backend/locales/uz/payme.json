@@ -1,0 +1,14 @@
+{
+  "payme.bad_request": "So‘rov noto‘g‘ri yuborildi. Qayta urinib ko‘ring.",
+  "payme.own_wallet_only": "Faqat o‘z hamyoningizni to‘ldira olasiz.",
+  "payme.provider_not_supported": "Bu to‘lov usulini ishlatib bo‘lmaydi.",
+  "payme.disabled": "Payme orqali to‘ldirish hozircha ishlamayapti.",
+  "payme.amount_not_whole": "Summani so‘mda, butun son bilan kiriting.",
+  "payme.amount_out_of_range": "Summa {min} so‘mdan {max} so‘mgacha bo‘lishi kerak.",
+  "payme.too_many_open": "Sizda tugallanmagan to‘ldirishlar juda ko‘p. Birozdan keyin qayta urinib ko‘ring.",
+  "payme.checkout_failed": "Payme bilan bog‘lanib bo‘lmadi. Birozdan keyin qayta urinib ko‘ring.",
+  "payme.deposit_not_found": "To‘ldirish topilmadi.",
+  "payme.return_not_configured": "Qaytish sahifasi sozlanmagan. Hamyon sahifasini o‘zingiz oching.",
+  "payme.notify.deposit_credited.title": "Hamyoningiz to‘ldirildi",
+  "payme.notify.deposit_credited.message": "Payme orqali hamyoningizga {amount} so‘m tushdi."
+}

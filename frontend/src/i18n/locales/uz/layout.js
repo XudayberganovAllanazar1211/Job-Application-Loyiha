@@ -1,0 +1,48 @@
+export default {
+    "layout.nav.home": "Bosh sahifa",
+    "layout.nav.jobs": "Ishlar",
+    "layout.nav.post": "Ish e’lon qilish",
+    "layout.nav.postShort": "E’lon qilish",
+    "layout.nav.payments": "To‘lovlar",
+    "layout.nav.leaderboard": "Reyting",
+    "layout.nav.chats": "Suhbatlar",
+    "layout.nav.profile": "Profil",
+    "layout.nav.appeals": "E’tirozlar",
+    "layout.nav.admin": "Administrator paneli",
+    "layout.nav.mainLabel": "Asosiy menyu",
+    "layout.nav.mobileLabel": "Mobil menyu",
+    "layout.brandHome": "FinJob bosh sahifasi",
+
+    "layout.account.menu": "Hisob menyusi",
+    "layout.account.guest": "Mehmon",
+    "layout.account.roleAdmin": "Administrator",
+    "layout.account.roleUser": "FinJob foydalanuvchisi",
+    "layout.account.signOut": "Chiqish",
+    "layout.theme.light": "Yorug‘ rejim",
+    "layout.theme.dark": "Qorong‘i rejim",
+
+    "layout.notifications.title": "Bildirishnomalar",
+    "layout.notifications.unread": "{count} ta yangi",
+    "layout.notifications.allRead": "Hammasi o‘qilgan",
+    "layout.notifications.markAllRead": "Hammasini o‘qilgan deb belgilash",
+    "layout.notifications.unreadDot": "O‘qilmagan",
+    "layout.notifications.empty": "Hozircha bildirishnoma yo‘q.",
+    "layout.close": "Yopish",
+
+    "layout.time.unknown": "Vaqt noma’lum",
+    "layout.time.justNow": "Hozirgina",
+    "layout.time.minutesAgo": "{count} daqiqa oldin",
+    "layout.time.hoursAgo": "{count} soat oldin",
+    "layout.time.daysAgo": "{count} kun oldin",
+
+    "layout.legal.label": "Huquqiy ma’lumotlar",
+    "layout.legal.faq": "Savol-javob",
+    "layout.legal.privacy": "Maxfiylik",
+    "layout.legal.terms": "Shartlar",
+    "layout.legal.rules": "Qoidalar",
+
+    "layout.mobile.menu": "Menyu",
+    "layout.mobile.sheetLabel": "Qo‘shimcha menyu",
+    "layout.mobile.title": "Boshqa bo‘limlar",
+    "layout.mobile.close": "Menyuni yopish"
+}

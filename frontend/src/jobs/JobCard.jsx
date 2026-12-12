@@ -1,6 +1,7 @@
 import { JobCardImage } from "../components/JobImages"
 import DeadlineChip from "../components/DeadlineChip"
-import { formatMoney, formatTimeAgo, jobServices, statusLabel } from "./jobFormat"
+import { formatMoney, formatPrice, formatTimeAgo, jobServices, statusLabel } from "./jobFormat"
+import { t } from "../i18n/index.js"
 
 // One job in the list (also used as the live preview on the create page).
 export default function JobCard({
@@ -48,7 +49,7 @@ export default function JobCard({
             tabIndex={interactive ? 0 : undefined}
             role={interactive ? "button" : undefined}
             aria-pressed={interactive ? selected : undefined}
-            aria-label={interactive ? `${job.title || "Ish"} — batafsil` : undefined}
+            aria-label={interactive ? t("jobs.card.open", { title: job.title || t("jobs.card.job") }) : undefined}
         >
             <div className="jc-media">
                 {hasImage ? <JobCardImage job={job} /> : (
@@ -57,8 +58,8 @@ export default function JobCard({
                     </div>
                 )}
                 <div className="jc-badges">
-                    {matchedSkills?.length > 0 && <span className="jc-badge match">★ Sizga mos</span>}
-                    {isMine && <span className="jc-badge mine">Sizning e’loningiz</span>}
+                    {matchedSkills?.length > 0 && <span className="jc-badge match">{t("jobs.card.match")}</span>}
+                    {isMine && <span className="jc-badge mine">{t("jobs.card.mine")}</span>}
                     {status !== "active" && <span className={`jc-badge status-${status}`}>{statusLabel(status)}</span>}
                 </div>
                 {!preview && onToggleSave && (
@@ -66,8 +67,8 @@ export default function JobCard({
                         type="button"
                         className={`jc-save ${saved ? "saved" : ""}`}
                         aria-pressed={saved}
-                        aria-label={saved ? "Saqlanganlardan olib tashlash" : "Ishni saqlash"}
-                        title={saved ? "Saqlangan" : "Saqlash"}
+                        aria-label={saved ? t("jobs.card.unsave") : t("jobs.card.save")}
+                        title={saved ? t("jobs.card.savedTitle") : t("jobs.card.saveTitle")}
                         onClick={(event) => {
                             event.stopPropagation()
                             onToggleSave(job.id)
@@ -85,13 +86,15 @@ export default function JobCard({
                         {services.length > 2 && <span>+{services.length - 2}</span>}
                     </div>
                 )}
-                <h3 className="jc-title">{job.title || "Sarlavha"}</h3>
-                <p className="jc-desc">{job.description || "Tavsif kiritilmagan"}</p>
+                <h3 className="jc-title">{job.title || t("jobs.card.titlePlaceholder")}</h3>
+                <p className="jc-desc">{job.description || t("jobs.noDescription")}</p>
                 <div className="jc-meta">
-                    {job.location && <span title="Manzil">📍 {job.location}</span>}
+                    {job.location && <span title={t("jobs.card.locationTitle")}>📍 {job.location}</span>}
                     {Number.isFinite(nearbyDistance) && (
-                        <span title="Sizning joylashuvingizdan to‘g‘ri chiziq bo‘yicha masofa">
-                            ↗ {nearbyDistance < 1 ? `${Math.round(nearbyDistance * 1000)} m` : `${nearbyDistance.toFixed(1)} km`}
+                        <span title={t("jobs.card.distanceTitle")}>
+                            ↗ {nearbyDistance < 1
+                                ? t("jobs.card.meters", { value: Math.round(nearbyDistance * 1000) })
+                                : t("jobs.card.kilometers", { value: formatPrice(nearbyDistance.toFixed(1)) })}
                         </span>
                     )}
                     {mapUrl && (
@@ -102,13 +105,13 @@ export default function JobCard({
                             rel="noreferrer"
                             onClick={(event) => event.stopPropagation()}
                         >
-                            Xaritada ko‘rish ↗
+                            {t("jobs.card.showOnMap")}
                         </a>
                     )}
-                    <span title={job.created_at || ""}>🕒 {preview ? "Hozirgina" : formatTimeAgo(job.created_at)}</span>
-                    {!preview && status === "active" && <span>💬 {proposals ? `${proposals} ta taklif` : "Taklif yo‘q"}</span>}
+                    <span title={job.created_at || ""}>🕒 {preview ? t("jobs.time.justNow") : formatTimeAgo(job.created_at)}</span>
+                    {!preview && status === "active" && <span>💬 {proposals ? t("jobs.proposalCount", { count: proposals }) : t("jobs.card.noProposals")}</span>}
                 </div>
-                {matchedSkills?.length > 0 && <div className="jc-match">Mos: {matchedSkills.join(", ")}</div>}
+                {matchedSkills?.length > 0 && <div className="jc-match">{t("jobs.card.matched", { skills: matchedSkills.join(", ") })}</div>}
             </div>
 
             <div className="jc-foot">
@@ -125,7 +128,7 @@ export default function JobCard({
                             onPropose(job)
                         }}
                     >
-                        Taklif berish
+                        {t("jobs.actions.sendProposal")}
                     </button>
                 )}
                 {!preview && onReport && (
@@ -139,7 +142,7 @@ export default function JobCard({
                         }}
                         onKeyDown={(event) => event.stopPropagation()}
                     >
-                        ⚑ Shikoyat
+                        {t("jobs.actions.report")}
                     </button>
                 )}
             </div>

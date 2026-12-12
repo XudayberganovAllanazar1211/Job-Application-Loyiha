@@ -15,23 +15,31 @@ import {
     formatMessageDate,
     formatMessageTime,
     isGroupedWith,
+    jobStatusLabel,
     messageDateKey,
     messagePreview,
     splitLinks
 } from "../chat/chatUtils"
+import { formatMoney } from "../jobs/jobFormat"
+import { t } from "../i18n/index.js"
 
 const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "")
 const MAX_FILE_SIZE = 10 * 1024 * 1024
 const ALLOWED_EXTENSIONS = ["pdf", "png", "jpg", "jpeg", "webp", "gif", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "zip"]
 const EMOJIS = ["😀", "😂", "😊", "😍", "🤝", "👍", "👌", "🙏", "👏", "🔥", "✅", "❌", "⏰", "💰", "📍", "📎", "🛠️", "🚚", "🏠", "📦", "❤️", "🎉", "🤔", "😅"]
-const QUICK_REPLIES = ["Assalomu alaykum! Ish bo‘yicha gaplashsak.", "Qachon boshlashingiz mumkin?", "Manzilni yuborib bera olasizmi?", "Rahmat, kelishdik!"]
-const REPORT_REASONS = ["Spam", "Haqorat / tahqirlash", "Firibgarlik", "Nomaqbul kontent", "Tahdid", "Reklama", "Shaxsiy ma’lumot tarqatish", "Boshqa sabab"]
-const STATUS_LABELS = {
-    payment_pending: "To‘lov kutilmoqda",
-    accepted: "Jarayonda",
-    pending_finish: "Tasdiqlash kutilmoqda",
-    finished: "Yakunlangan"
-}
+const QUICK_REPLY_KEYS = ["chat.quickReply.greeting", "chat.quickReply.startWhen", "chat.quickReply.askLocation", "chat.quickReply.agreed"]
+// `value` is what /report stores and admins read, so it stays the same in every language.
+const OTHER_REASON = "Boshqa sabab"
+const REPORT_REASONS = [
+    { value: "Spam", labelKey: "chat.report.reason.spam" },
+    { value: "Haqorat / tahqirlash", labelKey: "chat.report.reason.insult" },
+    { value: "Firibgarlik", labelKey: "chat.report.reason.fraud" },
+    { value: "Nomaqbul kontent", labelKey: "chat.report.reason.inappropriate" },
+    { value: "Tahdid", labelKey: "chat.report.reason.threat" },
+    { value: "Reklama", labelKey: "chat.report.reason.ads" },
+    { value: "Shaxsiy ma’lumot tarqatish", labelKey: "chat.report.reason.privacy" },
+    { value: OTHER_REASON, labelKey: "chat.report.reason.other" }
+]
 
 function fileExtension(name) {
     const parts = String(name || "").toLowerCase().split(".")
@@ -114,7 +122,7 @@ export default function Chat() {
     const [dragOver, setDragOver] = useState(false)
     const [emojiOpen, setEmojiOpen] = useState(false)
     const [reportTarget, setReportTarget] = useState(null)
-    const [reportReason, setReportReason] = useState(REPORT_REASONS[0])
+    const [reportReason, setReportReason] = useState(REPORT_REASONS[0].value)
     const [reportDetails, setReportDetails] = useState("")
     const [reportSending, setReportSending] = useState(false)
     const [deleteTarget, setDeleteTarget] = useState(null)
@@ -136,7 +144,7 @@ export default function Chat() {
     const otherName = (job && (iAmOwner
         ? [job.worker_first, job.worker_last].filter(Boolean).join(" ") || job.worker_username
         : [job.creator_first, job.creator_last].filter(Boolean).join(" ") || job.creator_username))
-        || conversation?.other_name || conversation?.other_username || "Foydalanuvchi"
+        || conversation?.other_name || conversation?.other_username || t("chat.user.fallback")
     const otherUsername = (job && (iAmOwner ? job.worker_username : job.creator_username)) || conversation?.other_username || ""
     const avatarUrl = otherAvatarUrl || conversation?.other_avatar_url || ""
 
@@ -156,7 +164,7 @@ export default function Chat() {
         if (result?.ok === false && Number(result.status) === 403) {
             navigate("/conversations", {
                 replace: true,
-                state: { notice: "Bu suhbat mavjud emas yoki siz uning ishtirokchisi emassiz." }
+                state: { noticeKey: "chat.notice.noAccess" }
             })
             return false
         }
@@ -254,7 +262,7 @@ export default function Chat() {
             const jobData = await api(`/jobs/${jobId}`, { token })
             if (cancelled) return
             if (jobData?.ok === false && Number(jobData.status) === 404) {
-                navigate("/conversations", { replace: true, state: { notice: "Bu ish yoki suhbat topilmadi." } })
+                navigate("/conversations", { replace: true, state: { noticeKey: "chat.notice.notFound" } })
                 return
             }
             if (jobData?.id) setJobState({ jobId, data: jobData })
@@ -363,7 +371,7 @@ export default function Chat() {
     const jumpToMessage = (id) => {
         const element = document.getElementById(`msg-${id}`)
         if (!element) {
-            showNotice("Asl xabar topilmadi (juda eski bo‘lishi mumkin).")
+            showNotice(t("chat.notice.originalNotFound"))
             return
         }
         stickToBottomRef.current = false
@@ -422,16 +430,16 @@ export default function Chat() {
     const attachFile = (file) => {
         if (!file) return
         if (editing) {
-            showNotice("Tahrirlash paytida fayl biriktirib bo‘lmaydi.")
+            showNotice(t("chat.notice.noFileWhileEditing"))
             return
         }
         const extension = fileExtension(file.name) || (file.type === "image/png" ? "png" : "")
         if (!ALLOWED_EXTENSIONS.includes(extension)) {
-            showNotice("Bu fayl turi qo‘llab-quvvatlanmaydi. Rasm, PDF, Office, TXT yoki ZIP yuboring.")
+            showNotice(t("chat.notice.fileTypeNotAllowed"))
             return
         }
         if (file.size > MAX_FILE_SIZE) {
-            showNotice("Fayl hajmi 10 MB dan oshmasligi kerak.")
+            showNotice(t("chat.notice.fileTooBig"))
             return
         }
         // Pasted screenshots often have no name; give them one with the right extension.
@@ -506,9 +514,9 @@ export default function Chat() {
         setMenuFor(null)
         try {
             await navigator.clipboard.writeText(message.message)
-            showNotice("Xabar nusxalandi.", "ok")
+            showNotice(t("chat.notice.copied"), "ok")
         } catch {
-            showNotice("Nusxa olib bo‘lmadi.")
+            showNotice(t("chat.notice.copyFailed"))
         }
     }
 
@@ -527,7 +535,7 @@ export default function Chat() {
             const result = await api(`/message/${editing.id}`, { method: "PATCH", body: { message: value }, token })
             setSending(false)
             if (!result?.ok) {
-                showNotice(result?.msg || "Xabarni tahrirlab bo‘lmadi.")
+                showNotice(result?.msg || t("chat.notice.editFailed"))
                 return
             }
             setEditing(null)
@@ -562,7 +570,7 @@ export default function Chat() {
             refreshConversations()
             textareaRef.current?.focus()
         } else {
-            showNotice(result?.msg || "Xabar yuborilmadi.")
+            showNotice(result?.msg || t("chat.notice.sendFailed"))
         }
     }
 
@@ -609,7 +617,7 @@ export default function Chat() {
         if (!target) return
         const result = await api(`/message/${target.id}`, { method: "DELETE", token })
         if (!result?.ok) {
-            showNotice(result?.msg || "Xabarni o‘chirib bo‘lmadi.")
+            showNotice(result?.msg || t("chat.notice.deleteFailed"))
             return
         }
         if (editing?.id === target.id) cancelComposerMode()
@@ -620,7 +628,7 @@ export default function Chat() {
 
     const openReport = (message) => {
         setMenuFor(null)
-        setReportReason(REPORT_REASONS[0])
+        setReportReason(REPORT_REASONS[0].value)
         setReportDetails("")
         setReportTarget(message)
     }
@@ -628,8 +636,8 @@ export default function Chat() {
     const submitReport = async (event) => {
         event.preventDefault()
         if (!reportTarget) return
-        if (reportReason === "Boshqa sabab" && !reportDetails.trim()) {
-            showNotice("Sababni qisqacha yozing.")
+        if (reportReason === OTHER_REASON && !reportDetails.trim()) {
+            showNotice(t("chat.report.needDetails"))
             return
         }
         setReportSending(true)
@@ -639,39 +647,40 @@ export default function Chat() {
                 job_id: Number(jobId),
                 message_id: Number(reportTarget.id),
                 reported_user_id: Number(reportTarget.sender_id),
-                reason: reportReason === "Boshqa sabab" ? reportDetails.trim().slice(0, 120) : reportReason,
+                reason: reportReason === OTHER_REASON ? reportDetails.trim().slice(0, 120) : reportReason,
                 details: reportDetails.trim()
             },
             token
         })
         setReportSending(false)
         setReportTarget(null)
-        showNotice(result?.msg || "Shikoyat yuborildi.", result?.ok ? "ok" : "warn")
+        showNotice(result?.msg || t("chat.report.sent"), result?.ok ? "ok" : "warn")
     }
 
     const openAttachment = async (url) => {
         try {
             const response = await fetch(API_BASE + url, { headers: { Authorization: `Bearer ${token}` } })
-            if (!response.ok) throw new Error("Faylni ochib bo‘lmadi")
+            if (!response.ok) throw new Error(`Attachment request failed: ${response.status}`)
             const blob = await response.blob()
             const objectUrl = URL.createObjectURL(blob)
             window.open(objectUrl, "_blank", "noopener,noreferrer")
             setTimeout(() => URL.revokeObjectURL(objectUrl), 60000)
-        } catch (error) {
-            showNotice(error.message || "Faylni ochib bo‘lmadi")
+        } catch {
+            showNotice(t("chat.notice.fileOpenFailed"))
         }
     }
 
     // ----- render -----
     const statusLine = otherTyping
-        ? <span className="msgr-typing-text">yozmoqda<span className="msgr-dots"><i /><i /><i /></span></span>
-        : otherOnline ? <span className="msgr-status-online">online</span>
-            : otherLastSeen ? `oxirgi faollik: ${formatLastSeen(otherLastSeen, now)}` : "offline"
-    const jobStatus = STATUS_LABELS[job?.status]
+        ? <span className="msgr-typing-text">{t("chat.presence.typing")}<span className="msgr-dots"><i /><i /><i /></span></span>
+        : otherOnline ? <span className="msgr-status-online">{t("chat.presence.online")}</span>
+            : otherLastSeen ? t("chat.presence.lastSeen", { time: formatLastSeen(otherLastSeen, now) }) : t("chat.presence.offline")
+    const jobStatus = jobStatusLabel(job?.status)
+    const jobLabel = job?.title || t("chat.jobNumber", { id: jobId })
     const canSend = Boolean(text.trim() || pendingFile) && !sending
 
     return (
-        <AppLayout title="Suhbat" subtitle={job?.title || `Ish #${jobId}`} fullBleed>
+        <AppLayout title={t("chat.title")} subtitle={jobLabel} fullBleed>
             <div className="messenger messenger-thread-open">
                 <ConversationList
                     items={conversations.items}
@@ -683,7 +692,7 @@ export default function Chat() {
 
                 <section
                     className={`msgr-thread ${dragOver ? "drag-over" : ""}`}
-                    aria-label={`${otherName} bilan suhbat`}
+                    aria-label={t("chat.thread.label", { name: otherName })}
                     onDragOver={(event) => {
                         if ([...(event.dataTransfer?.types || [])].includes("Files")) {
                             event.preventDefault()
@@ -696,13 +705,13 @@ export default function Chat() {
                     onDrop={handleDrop}
                 >
                     <header className="msgr-header">
-                        <button type="button" className="msgr-icon-btn msgr-back" onClick={() => navigate("/conversations")} aria-label="Suhbatlar ro‘yxatiga qaytish">←</button>
+                        <button type="button" className="msgr-icon-btn msgr-back" onClick={() => navigate("/conversations")} aria-label={t("chat.header.back")}>←</button>
                         <button
                             type="button"
                             className="msgr-peer"
                             onClick={() => otherUsername && navigate(`/profile/${otherUsername}`)}
                             disabled={!otherUsername}
-                            title={otherUsername ? "Profilni ko‘rish" : undefined}
+                            title={otherUsername ? t("chat.header.viewProfile") : undefined}
                         >
                             <Avatar url={avatarUrl} name={otherName} online={otherOnline} />
                             <span className="msgr-peer-text">
@@ -715,19 +724,19 @@ export default function Chat() {
                                 type="button"
                                 className={`msgr-icon-btn ${searchOpen ? "active" : ""}`}
                                 onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
-                                aria-label="Xabarlardan qidirish"
-                                title="Qidirish"
+                                aria-label={t("chat.search.open")}
+                                title={t("chat.search.title")}
                             >
                                 <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M20 20l-4-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
                             </button>
-                            <Link className="msgr-job-link" to={`/jobs?job=${jobId}`}>Ishni ko‘rish</Link>
+                            <Link className="msgr-job-link" to={`/jobs?job=${jobId}`}>{t("chat.header.viewJob")}</Link>
                         </div>
                     </header>
 
                     <div className="msgr-jobbar">
-                        <span className="msgr-jobbar-title" title={job?.title || ""}>{job?.title || `Ish #${jobId}`}</span>
+                        <span className="msgr-jobbar-title" title={job?.title || ""}>{jobLabel}</span>
                         {job?.price != null && (
-                            <span className="msgr-jobbar-price">{Number(job.price).toLocaleString("uz-UZ").replace(/,/g, " ")} {job.currency || "UZS"}</span>
+                            <span className="msgr-jobbar-price">{formatMoney(job.price, job.currency || "UZS")}</span>
                         )}
                         {jobStatus && <span className={`msgr-jobbar-status status-${job.status}`}>{jobStatus}</span>}
                     </div>
@@ -737,7 +746,7 @@ export default function Chat() {
                             <input
                                 autoFocus
                                 type="search"
-                                placeholder="Suhbatdan qidirish..."
+                                placeholder={t("chat.search.placeholder")}
                                 value={searchQuery}
                                 onChange={(event) => {
                                     setSearchQuery(event.target.value)
@@ -749,11 +758,11 @@ export default function Chat() {
                                 }}
                             />
                             <span className="msgr-search-count">
-                                {query ? (matchIds.length ? `${matchPosition + 1} / ${matchIds.length}` : "0 ta") : ""}
+                                {query ? (matchIds.length ? `${matchPosition + 1} / ${matchIds.length}` : t("chat.search.noMatches")) : ""}
                             </span>
-                            <button type="button" className="msgr-icon-btn" onClick={() => stepSearch(1)} disabled={!matchIds.length} aria-label="Oldingi (eskiroq) natija">↑</button>
-                            <button type="button" className="msgr-icon-btn" onClick={() => stepSearch(-1)} disabled={!matchIds.length} aria-label="Keyingi (yangiroq) natija">↓</button>
-                            <button type="button" className="msgr-icon-btn" onClick={closeSearch} aria-label="Qidiruvni yopish">×</button>
+                            <button type="button" className="msgr-icon-btn" onClick={() => stepSearch(1)} disabled={!matchIds.length} aria-label={t("chat.search.older")}>↑</button>
+                            <button type="button" className="msgr-icon-btn" onClick={() => stepSearch(-1)} disabled={!matchIds.length} aria-label={t("chat.search.newer")}>↓</button>
+                            <button type="button" className="msgr-icon-btn" onClick={closeSearch} aria-label={t("chat.search.close")}>×</button>
                         </div>
                     )}
 
@@ -769,12 +778,13 @@ export default function Chat() {
                         {messageState.loaded && !messages.length && (
                             <div className="msgr-empty">
                                 <span className="msgr-placeholder-icon">👋</span>
-                                <h3>Suhbatni boshlang</h3>
-                                <p>{otherName} bilan ish tafsilotlarini kelishib oling. Tez yozish uchun tanlang:</p>
+                                <h3>{t("chat.empty.title")}</h3>
+                                <p>{t("chat.empty.text", { name: otherName })}</p>
                                 <div className="msgr-quick">
-                                    {QUICK_REPLIES.map((reply) => (
-                                        <button type="button" key={reply} onClick={() => { setText(reply); requestAnimationFrame(() => { textareaRef.current?.focus(); resizeTextarea() }) }}>{reply}</button>
-                                    ))}
+                                    {QUICK_REPLY_KEYS.map((replyKey) => {
+                                        const reply = t(replyKey)
+                                        return <button type="button" key={replyKey} onClick={() => { setText(reply); requestAnimationFrame(() => { textareaRef.current?.focus(); resizeTextarea() }) }}>{reply}</button>
+                                    })}
                                 </div>
                             </div>
                         )}
@@ -814,23 +824,23 @@ export default function Chat() {
                                             }}
                                         >
                                             {message.deleted ? (
-                                                <span className="msgr-deleted-text">🚫 Xabar o‘chirildi</span>
+                                                <span className="msgr-deleted-text">🚫 {t("chat.message.deleted")}</span>
                                             ) : (
                                                 <>
                                                     {message.reply_to && (
                                                         <button type="button" className="msgr-quote" onClick={() => jumpToMessage(message.reply_to.id)}>
-                                                            <strong>{String(message.reply_to.sender_id) === myId ? "Siz" : otherName}</strong>
+                                                            <strong>{String(message.reply_to.sender_id) === myId ? t("chat.message.you") : otherName}</strong>
                                                             <span>{messagePreview(message.reply_to)}</span>
                                                         </button>
                                                     )}
                                                     {message.attachment_url && (
                                                         message.attachment_type === "image" ? (
-                                                            <ChatImage url={message.attachment_url} name={message.attachment_name || "Rasm"} token={token} onOpen={openAttachment} onLoad={handleMediaLoad} />
+                                                            <ChatImage url={message.attachment_url} name={message.attachment_name || t("chat.attachment.image")} token={token} onOpen={openAttachment} onLoad={handleMediaLoad} />
                                                         ) : (
                                                             <button type="button" className="msgr-file" onClick={() => openAttachment(message.attachment_url)}>
-                                                                <span className="msgr-file-icon">{(fileExtension(message.attachment_name) || message.attachment_type || "fayl").slice(0, 4).toUpperCase()}</span>
-                                                                <span className="msgr-file-name">{message.attachment_name || "Fayl"}</span>
-                                                                <span className="msgr-file-open">Ochish</span>
+                                                                <span className="msgr-file-icon">{(fileExtension(message.attachment_name) || message.attachment_type || t("chat.attachment.file")).slice(0, 4).toUpperCase()}</span>
+                                                                <span className="msgr-file-name">{message.attachment_name || t("chat.attachment.file")}</span>
+                                                                <span className="msgr-file-open">{t("chat.attachment.open")}</span>
                                                             </button>
                                                         )
                                                     )}
@@ -838,26 +848,26 @@ export default function Chat() {
                                                 </>
                                             )}
                                             <span className="msgr-meta">
-                                                {message.edited_at && !message.deleted && <em>tahrirlangan</em>}
+                                                {message.edited_at && !message.deleted && <em>{t("chat.message.edited")}</em>}
                                                 <time dateTime={message.sent_at}>{formatMessageTime(message.sent_at)}</time>
                                                 {mine && !message.deleted && (
-                                                    <span className={`msgr-ticks ${message.read_at ? "read" : ""}`} title={message.read_at ? "Ko‘rildi" : "Yuborildi"}>
+                                                    <span className={`msgr-ticks ${message.read_at ? "read" : ""}`} title={message.read_at ? t("chat.message.read") : t("chat.message.sent")}>
                                                         {message.read_at ? "✓✓" : "✓"}
                                                     </span>
                                                 )}
                                             </span>
                                         </div>
                                         {!message.deleted && (
-                                            <div className="msgr-actions" role="toolbar" aria-label="Xabar amallari">
-                                                <button type="button" onClick={() => startReply(message)} title="Javob berish" aria-label="Javob berish">↩</button>
-                                                {message.message && <button type="button" onClick={() => copyMessage(message)} title="Nusxa olish" aria-label="Nusxa olish">⧉</button>}
+                                            <div className="msgr-actions" role="toolbar" aria-label={t("chat.actions.label")}>
+                                                <button type="button" onClick={() => startReply(message)} title={t("chat.actions.reply")} aria-label={t("chat.actions.reply")}>↩</button>
+                                                {message.message && <button type="button" onClick={() => copyMessage(message)} title={t("chat.actions.copy")} aria-label={t("chat.actions.copy")}>⧉</button>}
                                                 {mine ? (
                                                     <>
-                                                        {(message.message || message.attachment_url) && <button type="button" onClick={() => startEdit(message)} title="Tahrirlash" aria-label="Tahrirlash">✎</button>}
-                                                        <button type="button" className="danger" onClick={() => { setMenuFor(null); setDeleteTarget(message) }} title="O‘chirish" aria-label="O‘chirish">🗑</button>
+                                                        {(message.message || message.attachment_url) && <button type="button" onClick={() => startEdit(message)} title={t("chat.actions.edit")} aria-label={t("chat.actions.edit")}>✎</button>}
+                                                        <button type="button" className="danger" onClick={() => { setMenuFor(null); setDeleteTarget(message) }} title={t("chat.actions.delete")} aria-label={t("chat.actions.delete")}>🗑</button>
                                                     </>
                                                 ) : (
-                                                    <button type="button" className="danger" onClick={() => openReport(message)} title="Shikoyat qilish" aria-label="Shikoyat qilish">⚑</button>
+                                                    <button type="button" className="danger" onClick={() => openReport(message)} title={t("chat.actions.report")} aria-label={t("chat.actions.report")}>⚑</button>
                                                 )}
                                             </div>
                                         )}
@@ -869,7 +879,7 @@ export default function Chat() {
                         {otherTyping && (
                             <div className="msgr-row theirs">
                                 <span className="msgr-row-avatar"><Avatar url={avatarUrl} name={otherName} size="sm" /></span>
-                                <div className="msgr-bubble msgr-typing-bubble" aria-label={`${otherName} yozmoqda`}>
+                                <div className="msgr-bubble msgr-typing-bubble" aria-label={t("chat.presence.typingName", { name: otherName })}>
                                     <span className="msgr-dots"><i /><i /><i /></span>
                                 </div>
                             </div>
@@ -877,22 +887,26 @@ export default function Chat() {
                     </div>
 
                     {(!atBottom || newCount > 0) && messages.length > 0 && (
-                        <button type="button" className="msgr-jump" onClick={jumpToBottom} aria-label="Oxirgi xabarlarga o‘tish">
+                        <button type="button" className="msgr-jump" onClick={jumpToBottom} aria-label={t("chat.jumpToLatest")}>
                             ↓{newCount > 0 && <b>{newCount}</b>}
                         </button>
                     )}
 
-                    {dragOver && <div className="msgr-drop">Faylni shu yerga tashlang</div>}
+                    {dragOver && <div className="msgr-drop">{t("chat.dropHere")}</div>}
 
                     <form className="msgr-composer" onSubmit={send}>
                         {(replyTo || editing) && (
                             <div className="msgr-context">
                                 <span className="msgr-context-icon">{editing ? "✎" : "↩"}</span>
                                 <span className="msgr-context-body">
-                                    <strong>{editing ? "Xabarni tahrirlash" : `${String(replyTo.sender_id) === myId ? "O‘zingizga" : otherName + "ga"} javob`}</strong>
+                                    <strong>
+                                        {editing
+                                            ? t("chat.composer.editing")
+                                            : String(replyTo.sender_id) === myId ? t("chat.composer.replyToSelf") : t("chat.composer.replyTo", { name: otherName })}
+                                    </strong>
                                     <span>{messagePreview(editing || replyTo)}</span>
                                 </span>
-                                <button type="button" className="msgr-icon-btn" onClick={cancelComposerMode} aria-label="Bekor qilish">×</button>
+                                <button type="button" className="msgr-icon-btn" onClick={cancelComposerMode} aria-label={t("chat.common.cancel")}>×</button>
                             </div>
                         )}
                         {pendingFile && (
@@ -904,7 +918,7 @@ export default function Chat() {
                                     <strong>{pendingFile.file.name}</strong>
                                     <span>{formatSize(pendingFile.file.size)}</span>
                                 </span>
-                                <button type="button" className="msgr-icon-btn" onClick={clearPendingFile} aria-label="Faylni olib tashlash">×</button>
+                                <button type="button" className="msgr-icon-btn" onClick={clearPendingFile} aria-label={t("chat.composer.removeFile")}>×</button>
                             </div>
                         )}
                         <div className="msgr-input-row">
@@ -915,11 +929,11 @@ export default function Chat() {
                                 accept={ALLOWED_EXTENSIONS.map((extension) => `.${extension}`).join(",")}
                                 onChange={(event) => attachFile(event.target.files?.[0])}
                             />
-                            <button type="button" className="msgr-icon-btn" onClick={() => fileInputRef.current?.click()} disabled={Boolean(editing)} aria-label="Fayl biriktirish" title="Fayl biriktirish (10 MB gacha)">
+                            <button type="button" className="msgr-icon-btn" onClick={() => fileInputRef.current?.click()} disabled={Boolean(editing)} aria-label={t("chat.composer.attach")} title={t("chat.composer.attachHint")}>
                                 <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5 5 0 01-7.1-7.1l8.6-8.6a3.4 3.4 0 014.8 4.8l-8.6 8.6a1.7 1.7 0 01-2.4-2.4l7.9-7.9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
                             </button>
                             <div className="msgr-emoji-wrap">
-                                <button type="button" className={`msgr-icon-btn ${emojiOpen ? "active" : ""}`} onClick={() => setEmojiOpen((open) => !open)} aria-label="Emoji" aria-expanded={emojiOpen}>☺</button>
+                                <button type="button" className={`msgr-icon-btn ${emojiOpen ? "active" : ""}`} onClick={() => setEmojiOpen((open) => !open)} aria-label={t("chat.composer.emoji")} aria-expanded={emojiOpen}>☺</button>
                                 {emojiOpen && (
                                     <div className="msgr-emoji-panel">
                                         {EMOJIS.map((emoji) => <button type="button" key={emoji} onClick={() => insertEmoji(emoji)}>{emoji}</button>)}
@@ -930,21 +944,21 @@ export default function Chat() {
                                 ref={textareaRef}
                                 rows={1}
                                 className="msgr-textarea"
-                                placeholder={editing ? "Xabarni tahrirlang..." : "Xabar yozing..."}
+                                placeholder={editing ? t("chat.composer.placeholderEdit") : t("chat.composer.placeholder")}
                                 value={text}
                                 maxLength={5000}
                                 onChange={handleTextChange}
                                 onKeyDown={handleComposerKeyDown}
                                 onPaste={handlePaste}
-                                aria-label="Xabar matni"
+                                aria-label={t("chat.composer.textLabel")}
                             />
-                            <button type="submit" className="msgr-send" disabled={!canSend} aria-label={editing ? "Saqlash" : "Yuborish"}>
+                            <button type="submit" className="msgr-send" disabled={!canSend} aria-label={editing ? t("chat.composer.save") : t("chat.composer.send")}>
                                 {sending ? <span className="msgr-spinner" /> : editing ? "✓" : (
                                     <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5L4 12z" fill="currentColor" /></svg>
                                 )}
                             </button>
                         </div>
-                        <div className="msgr-hint">Enter — yuborish · Shift+Enter — yangi qator · ↑ — oxirgi xabarni tahrirlash</div>
+                        <div className="msgr-hint">{t("chat.composer.hint")}</div>
                     </form>
 
                     {notice && (
@@ -956,12 +970,12 @@ export default function Chat() {
             {deleteTarget && (
                 <div className="msgr-modal-backdrop" onClick={() => setDeleteTarget(null)}>
                     <div className="msgr-modal" role="dialog" aria-modal="true" aria-labelledby="delete-title" onClick={(event) => event.stopPropagation()}>
-                        <h3 id="delete-title">Xabarni o‘chirasizmi?</h3>
-                        <p>Xabar ikkala tomon uchun ham o‘chiriladi. Bu amalni ortga qaytarib bo‘lmaydi.</p>
+                        <h3 id="delete-title">{t("chat.delete.title")}</h3>
+                        <p>{t("chat.delete.text")}</p>
                         <blockquote>{messagePreview(deleteTarget)}</blockquote>
                         <div className="msgr-modal-actions">
-                            <button type="button" className="btn btn-secondary" onClick={() => setDeleteTarget(null)}>Bekor qilish</button>
-                            <button type="button" className="btn btn-danger" onClick={confirmDelete} autoFocus>O‘chirish</button>
+                            <button type="button" className="btn btn-secondary" onClick={() => setDeleteTarget(null)}>{t("chat.common.cancel")}</button>
+                            <button type="button" className="btn btn-danger" onClick={confirmDelete} autoFocus>{t("chat.actions.delete")}</button>
                         </div>
                     </div>
                 </div>
@@ -970,13 +984,13 @@ export default function Chat() {
             {reportTarget && (
                 <div className="msgr-modal-backdrop" onClick={() => setReportTarget(null)}>
                     <form className="msgr-modal" role="dialog" aria-modal="true" aria-labelledby="report-title" onClick={(event) => event.stopPropagation()} onSubmit={submitReport}>
-                        <h3 id="report-title">Xabar ustidan shikoyat</h3>
+                        <h3 id="report-title">{t("chat.report.title")}</h3>
                         <blockquote>{messagePreview(reportTarget)}</blockquote>
                         <div className="msgr-reasons">
                             {REPORT_REASONS.map((reason) => (
-                                <label key={reason} className={reportReason === reason ? "active" : ""}>
-                                    <input type="radio" name="reason" value={reason} checked={reportReason === reason} onChange={() => setReportReason(reason)} />
-                                    {reason}
+                                <label key={reason.value} className={reportReason === reason.value ? "active" : ""}>
+                                    <input type="radio" name="reason" value={reason.value} checked={reportReason === reason.value} onChange={() => setReportReason(reason.value)} />
+                                    {t(reason.labelKey)}
                                 </label>
                             ))}
                         </div>
@@ -984,13 +998,13 @@ export default function Chat() {
                             className="input"
                             rows={3}
                             maxLength={1000}
-                            placeholder={reportReason === "Boshqa sabab" ? "Sababni yozing (majburiy)" : "Qo‘shimcha izoh (ixtiyoriy)"}
+                            placeholder={reportReason === OTHER_REASON ? t("chat.report.detailsRequired") : t("chat.report.detailsOptional")}
                             value={reportDetails}
                             onChange={(event) => setReportDetails(event.target.value)}
                         />
                         <div className="msgr-modal-actions">
-                            <button type="button" className="btn btn-secondary" onClick={() => setReportTarget(null)}>Bekor qilish</button>
-                            <button type="submit" className="btn btn-danger" disabled={reportSending}>{reportSending ? "Yuborilmoqda..." : "Shikoyat yuborish"}</button>
+                            <button type="button" className="btn btn-secondary" onClick={() => setReportTarget(null)}>{t("chat.common.cancel")}</button>
+                            <button type="submit" className="btn btn-danger" disabled={reportSending}>{reportSending ? t("chat.report.sending") : t("chat.report.submit")}</button>
                         </div>
                     </form>
                 </div>
@@ -1010,7 +1024,7 @@ function ChatImage({ url, name, token, onOpen, onLoad }) {
         const load = async () => {
             try {
                 const response = await fetch(API_BASE + url, { headers: { Authorization: `Bearer ${token}` } })
-                if (!response.ok) throw new Error("Rasmni yuklab bo‘lmadi")
+                if (!response.ok) throw new Error(`Image request failed: ${response.status}`)
                 const blob = await response.blob()
                 if (cancelled) return
                 objectUrl = URL.createObjectURL(blob)
@@ -1027,13 +1041,13 @@ function ChatImage({ url, name, token, onOpen, onLoad }) {
     }, [token, url])
 
     if (error) {
-        return <button type="button" className="msgr-file" onClick={() => onOpen(url)}><span className="msgr-file-icon">IMG</span><span className="msgr-file-name">{name}</span><span className="msgr-file-open">Ochish</span></button>
+        return <button type="button" className="msgr-file" onClick={() => onOpen(url)}><span className="msgr-file-icon">IMG</span><span className="msgr-file-name">{name}</span><span className="msgr-file-open">{t("chat.attachment.open")}</span></button>
     }
-    if (!src) return <span className="msgr-image-loading skeleton" aria-label="Rasm yuklanmoqda" />
+    if (!src) return <span className="msgr-image-loading skeleton" aria-label={t("chat.attachment.imageLoading")} />
 
     return (
         <>
-            <button type="button" className="msgr-image" onClick={() => setViewerOpen(true)} aria-label={`Rasmni kattalashtirish: ${name}`}>
+            <button type="button" className="msgr-image" onClick={() => setViewerOpen(true)} aria-label={t("chat.attachment.zoom", { name })}>
                 <img src={src} alt={name} onLoad={onLoad} />
             </button>
             {viewerOpen && <ImageViewer images={[src]} index={0} onClose={() => setViewerOpen(false)} onNavigate={() => {}} />}

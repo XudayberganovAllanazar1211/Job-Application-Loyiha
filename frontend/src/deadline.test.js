@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { daysUntil, deadlineStatus, toIsoDate, todayIso, maxDeadlineIso, MAX_DEADLINE_DAYS } from "./deadline.js"
+import { getLanguage, setLanguage } from "./i18n/index.js"
 
 function offset(days) {
     const date = new Date()
@@ -28,6 +29,21 @@ test("deadlineStatus labels and tones", () => {
     assert.equal(deadlineStatus(offset(4)).tone, "normal")
     assert.equal(deadlineStatus(offset(4)).label, "4 kun qoldi")
     assert.equal(deadlineStatus(""), null)
+})
+
+test("deadlineStatus labels follow the interface language", () => {
+    const before = getLanguage()
+    try {
+        setLanguage("ru")
+        assert.equal(deadlineStatus(offset(4)).label, "Осталось 4 дня")
+        assert.equal(deadlineStatus(offset(5)).label, "Осталось 5 дней")
+        assert.equal(deadlineStatus(todayIso()).label, "Срок сегодня")
+        setLanguage("en")
+        assert.equal(deadlineStatus(offset(1)).label, "1 day left")
+        assert.equal(deadlineStatus(offset(-1)).label, "Deadline passed")
+    } finally {
+        setLanguage(before)
+    }
 })
 
 test("maxDeadlineIso matches the backend limit", () => {

@@ -9,6 +9,8 @@ import uuid
 from urllib.parse import urlencode
 from flask import jsonify, request
 
+from i18n import tr
+
 
 CLICK_SERVICE_ID = os.environ.get("CLICK_SERVICE_ID", "").strip()
 CLICK_MERCHANT_ID = os.environ.get("CLICK_MERCHANT_ID", "").strip()
@@ -16,8 +18,28 @@ CLICK_SECRET_KEY = os.environ.get("CLICK_SECRET_KEY", "").strip()
 CLICK_RETURN_URL = os.environ.get("CLICK_RETURN_URL", "http://localhost:5173/jobs").strip()
 CLICK_CHECKOUT_URL = "https://my.click.uz/services/pay"
 
+# Wallet history rows keep an Uzbek `description`; when they are shown, the text is rebuilt
+# from the row type (and the job title) in the reader's language.
+WALLET_TX_KEYS = {
+    "payment_hold": "payments.tx.payment_hold",
+    "payment_release": "payments.tx.payment_release",
+    "payment_refund": "payments.tx.payment_refund",
+    "withdrawal": "payments.tx.withdrawal",
+    "admin_topup": "payments.tx.admin_topup",
+    "deposit": "payments.tx.deposit",
+}
+_JOB_TX_TYPES = {"payment_hold", "payment_release", "payment_refund"}
 
-def register_payment_routes(app, db, auth, admin_required, create_notification, admin_audit=None, enforce_block=None):
+
+def wallet_tx_description(tx_type, job_title, stored):
+    """Description of a wallet transaction in the request's language (the stored text if unknown)."""
+    key = WALLET_TX_KEYS.get(tx_type)
+    if not key or (tx_type in _JOB_TX_TYPES and not job_title):
+        return stored
+    return tr(key, title=job_title or "")
+
+
+def register_payment_routes(app, db, auth, admin_required, notify, admin_audit=None, enforce_block=None):
     def click_signature(click_trans_id, service_id, secret_key, merchant_trans_id, amount, action, sign_time):
         raw = f"{click_trans_id}{service_id}{secret_key}{merchant_trans_id}{amount}{action}{sign_time}"
         return hashlib.md5(raw.encode("utf-8")).hexdigest()
@@ -129,7 +151,7 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
             (job_id,),
         ).fetchone()
         if not job:
-            return jsonify({"msg": "To‘lov topilmadi"}), 404
+            return jsonify({"msg": tr("payments.not_found")}), 404
 
         owner_id, worker_id, job_status, price, currency, title = job
         payment = db.q(
@@ -140,7 +162,7 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
 
         is_participant = request.uid in (owner_id, worker_id)
         if not is_participant:
-            return jsonify({"msg": "To‘lov topilmadi"}), 404
+            return jsonify({"msg": tr("payments.not_found")}), 404
 
         if payment:
             return jsonify({
@@ -166,7 +188,7 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
                 "title": title,
             })
 
-        return jsonify({"msg": "To‘lov topilmadi"}), 404
+        return jsonify({"msg": tr("payments.not_found")}), 404
 
 
     @app.route("/payments/create/<int:job_id>", methods=["POST"])
@@ -177,15 +199,15 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
             (job_id,),
         ).fetchone()
         if not job:
-            return jsonify({"msg": "Ish topilmadi"}), 404
+            return jsonify({"msg": tr("payments.job_not_found")}), 404
 
         owner_id, worker_id, job_status, price, currency, title = job
         if owner_id != request.uid:
-            return jsonify({"msg": "To‘lovni faqat ish egasi amalga oshirishi mumkin"}), 403
+            return jsonify({"msg": tr("payments.owner_only")}), 403
         if job_status != "payment_pending" or not worker_id:
-            return jsonify({"msg": "Bu ish hozir to‘lov uchun tayyor emas"}), 400
+            return jsonify({"msg": tr("payments.job_not_ready")}), 400
         if str(currency).upper() != "UZS":
-            return jsonify({"msg": "Click orqali hozircha faqat UZS to‘lovlari qabul qilinadi"}), 400
+            return jsonify({"msg": tr("payments.click_uzs_only")}), 400
         if not CLICK_SERVICE_ID or not CLICK_MERCHANT_ID or not CLICK_SECRET_KEY:
             existing = db.q(
                 "SELECT payment_uuid,amount,currency,status FROM payments WHERE job_id=? AND provider='dummy'",
@@ -232,7 +254,7 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
                         "commission_amount": _commission_preview(existing[1])[1],
                         "worker_amount": _commission_preview(existing[1])[2],
                     })
-                return jsonify({"msg": "To‘lovni yaratishda to‘qnashuv yuz berdi"}), 409
+                return jsonify({"msg": tr("payments.create_conflict")}), 409
             return jsonify({
                 "msg": "ok",
                 "status": "pending",
@@ -299,7 +321,7 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
                     "commission_amount": _commission_preview(amount_existing)[1],
                     "worker_amount": _commission_preview(amount_existing)[2],
                 })
-            return jsonify({"msg": "To‘lovni yaratishda to‘qnashuv yuz berdi"}), 409
+            return jsonify({"msg": tr("payments.create_conflict")}), 409
 
         return jsonify({
             "msg": "ok",
@@ -325,10 +347,10 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
             (payment_uuid,),
         ).fetchone()
         if not payment:
-            return jsonify({"msg": "To‘lov topilmadi"}), 404
+            return jsonify({"msg": tr("payments.not_found")}), 404
         current_job = db.q("SELECT user_id,worker_id FROM jobs WHERE id=?", (payment[1],)).fetchone()
         if not current_job or request.uid not in (current_job[0], current_job[1]):
-            return jsonify({"msg": "Ruxsat berilmadi"}), 403
+            return jsonify({"msg": tr("payments.forbidden")}), 403
 
         return jsonify({
             "payment_uuid": payment[0],
@@ -392,21 +414,21 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
     def release_payment(job_id):
         job = db.q("SELECT user_id,worker_id,status,COALESCE(agreed_price,price),title FROM jobs WHERE id=?", (job_id,)).fetchone()
         if not job or not job[1]:
-            return False, "Ish yoki bajaruvchi topilmadi", None
+            return False, tr("payments.release.job_or_worker_not_found"), None
         payment = db.q(
             """SELECT id,payment_uuid,payer_id,payee_id,amount,status
                FROM payments WHERE job_id=? ORDER BY id DESC LIMIT 1""",
             (job_id,),
         ).fetchone()
         if not payment:
-            return False, "Bu ish uchun to‘lov topilmadi", None
+            return False, tr("payments.job_payment_not_found"), None
         payment_id,payment_uuid,payer_id,payee_id,amount,status = payment
         if status == "released":
             return True, "already_released", {"amount": float(amount)}
         if status != "held":
-            return False, "To‘lov hali waiting holatida emas", None
+            return False, tr("payments.release.not_held"), None
         if payee_id != job[1]:
-            return False, "To‘lovning bajaruvchisi ishdagi hozirgi bajaruvchi bilan mos emas", None
+            return False, tr("payments.release.worker_mismatch"), None
 
         amount = float(amount)
         commission = round(amount * _commission_percent() / 100, 2)
@@ -434,40 +456,40 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
             )
             if cur.rowcount != 1:
                 raise ValueError("payment_state_changed")
-            _wallet_tx(cur, job[1], "payment_release", worker_amount, worker_after, job_id, f"«{job[4]}» ishidan yechilgan waiting to‘lovi", now)
+            _wallet_tx(cur, job[1], "payment_release", worker_amount, worker_after, job_id, f"«{job[4]}» ishi uchun daromad", now)
             conn.commit()
         except Exception as e:
             conn.rollback()
             if str(e) == "escrow_insufficient":
-                return False, "Escrow balansida mablag‘ yetarli emas", None
+                return False, tr("payments.escrow_insufficient"), None
             if str(e) == "payment_state_changed":
-                return False, "To‘lov holati o‘zgardi", None
+                return False, tr("payments.state_changed"), None
             raise
         finally:
             conn.close()
 
-        create_notification(payer_id, "payment_released", "To‘lov ishchiga o‘tkazildi",
-            f"«{job[4]}» bo‘yicha {amount:,.0f} UZS waiting to‘lovi ish yakunlangani tasdiqlangach ishchiga o‘tkazildi.", "/payments")
-        create_notification(job[1], "payment_received", "To‘lov balansingizga tushdi",
-            f"«{job[4]}» bo‘yicha {worker_amount:,.0f} UZS daromad balansingizga o‘tkazildi.", "/payments")
+        notify(payer_id, "payment_released", "payments.notify.released", "/payments",
+            title=job[4], amount=f"{amount:,.0f}".replace(",", " "))
+        notify(job[1], "payment_received", "payments.notify.received", "/payments",
+            title=job[4], amount=f"{worker_amount:,.0f}".replace(",", " "))
         return True, "released", {"amount": amount, "commission": commission, "worker_amount": worker_amount}
 
     def refund_payment(job_id):
         job = db.q("SELECT user_id,worker_id,status,COALESCE(agreed_price,price),title FROM jobs WHERE id=?", (job_id,)).fetchone()
         if not job:
-            return False, "Ish topilmadi", None
+            return False, tr("payments.job_not_found"), None
         payment = db.q(
             """SELECT id,payment_uuid,payer_id,payee_id,amount,status
                FROM payments WHERE job_id=? ORDER BY id DESC LIMIT 1""",
             (job_id,),
         ).fetchone()
         if not payment:
-            return False, "Bu ish uchun to‘lov topilmadi", None
+            return False, tr("payments.job_payment_not_found"), None
         payment_id,payment_uuid,payer_id,payee_id,amount,status = payment
         if status == "refunded":
             return True, "already_refunded", {"amount": float(amount)}
         if status != "held":
-            return False, "Faqat waiting holatidagi to‘lovni refund qilish mumkin", None
+            return False, tr("payments.refund.not_held"), {"code": "not_held"}
 
         amount = float(amount)
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -488,23 +510,23 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
             )
             if cur.rowcount != 1:
                 raise ValueError("payment_state_changed")
-            _wallet_tx(cur, payer_id, "payment_refund", amount, payer_after, job_id, f"«{job[4]}» bo‘yicha refund", now)
+            _wallet_tx(cur, payer_id, "payment_refund", amount, payer_after, job_id, f"«{job[4]}» ishi uchun to‘lov qaytarildi", now)
             conn.commit()
         except Exception as e:
             conn.rollback()
             if str(e) == "escrow_insufficient":
-                return False, "Escrow balansida yetarli mablag‘ yo‘q", None
+                return False, tr("payments.escrow_insufficient"), None
             if str(e) == "payment_state_changed":
-                return False, "To‘lov holati o‘zgardi", None
+                return False, tr("payments.state_changed"), None
             raise
         finally:
             conn.close()
 
-        create_notification(payer_id, "payment_refunded", "To‘lov qaytarildi",
-            f"«{job[4]}» bo‘yicha {amount:,.0f} UZS to‘liq refund qilindi.", "/payments")
+        notify(payer_id, "payment_refunded", "payments.notify.refunded_client", "/payments",
+            title=job[4], amount=f"{amount:,.0f}".replace(",", " "))
         if payee_id:
-            create_notification(payee_id, "payment_refunded", "To‘lov refund qilindi",
-                f"«{job[4]}» bo‘yicha admin qarori sabab waiting to‘lovi qaytarildi.", "/payments")
+            notify(payee_id, "payment_refunded", "payments.notify.refunded_worker", "/payments",
+                title=job[4])
         return True, "refunded", {"amount": amount}
 
     app.config["FINJOB_RELEASE_PAYMENT"] = release_payment
@@ -519,14 +541,14 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
 
         job = db.q("SELECT user_id,worker_id,status,COALESCE(agreed_price,price),currency,title FROM jobs WHERE id=?", (job_id,)).fetchone()
         if not job:
-            return jsonify({"msg": "Ish topilmadi"}), 404
+            return jsonify({"msg": tr("payments.job_not_found")}), 404
         owner_id, worker_id, job_status, price, currency, title = job
         if owner_id != request.uid:
-            return jsonify({"msg": "To‘lovni faqat ish egasi amalga oshirishi mumkin"}), 403
+            return jsonify({"msg": tr("payments.owner_only")}), 403
         if job_status != "payment_pending" or not worker_id:
-            return jsonify({"msg": "Bu ish hozir to‘lov uchun tayyor emas"}), 400
+            return jsonify({"msg": tr("payments.job_not_ready")}), 400
         if float(price) <= 0:
-            return jsonify({"msg": "Ish narxi noto‘g‘ri"}), 400
+            return jsonify({"msg": tr("payments.invalid_price")}), 400
 
         existing = db.q("SELECT payment_uuid,status FROM payments WHERE job_id=? AND provider='dummy'", (job_id,)).fetchone()
         if existing and existing[1] == "held":
@@ -537,7 +559,7 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
         payer_balance = db.q("SELECT COALESCE(balance,0) FROM users WHERE id=?", (owner_id,)).fetchone()
         amount = float(price)
         if not payer_balance or float(payer_balance[0]) < amount:
-            return jsonify({"msg": "Hisobingizda mablag‘ yetarli emas", "required": amount, "balance": float(payer_balance[0]) if payer_balance else 0}), 400
+            return jsonify({"msg": tr("payments.insufficient_balance"), "required": amount, "balance": float(payer_balance[0]) if payer_balance else 0}), 400
 
         payment_uuid = existing[0] if existing else str(uuid.uuid4())
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -591,7 +613,7 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
                 )"""
             )
             payer_after = cur.execute("SELECT balance FROM users WHERE id=?", (owner_id,)).fetchone()[0]
-            _wallet_tx(cur, owner_id, "payment_hold", -amount, payer_after, job_id, f"«{title}» uchun waiting to‘lovi", now)
+            _wallet_tx(cur, owner_id, "payment_hold", -amount, payer_after, job_id, f"«{title}» ishi uchun himoyalangan to‘lov", now)
             cur.execute("UPDATE jobs SET status='accepted' WHERE id=? AND status='payment_pending'", (job_id,))
             if cur.rowcount != 1:
                 raise ValueError("job_state_changed")
@@ -599,17 +621,17 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
         except Exception as e:
             conn.rollback()
             if str(e) == "insufficient_balance":
-                return jsonify({"msg": "Hisobingizda mablag‘ yetarli emas"}), 400
+                return jsonify({"msg": tr("payments.insufficient_balance")}), 400
             if str(e) == "job_state_changed":
-                return jsonify({"msg": "Ish holati o‘zgardi. Qayta urinib ko‘ring"}), 409
+                return jsonify({"msg": tr("payments.job_state_changed")}), 409
             raise
         finally:
             conn.close()
 
-        create_notification(owner_id, "payment_success", "To‘lov waiting holatiga o‘tdi",
-            f"«{title}» uchun {amount:,.0f} UZS yechildi va ish yakunlanguncha FinJob escrowida saqlanadi.", "/payments")
-        create_notification(worker_id, "payment_held", "To‘lov waiting holatida",
-            f"«{title}» uchun {amount:,.0f} UZS to‘lov qilingan. Ish yakunlangach va tasdiqlangach pul balansingizga o‘tadi.", "/jobs")
+        notify(owner_id, "payment_success", "payments.notify.held_client", "/payments",
+            title=title, amount=f"{amount:,.0f}".replace(",", " "))
+        notify(worker_id, "payment_held", "payments.notify.held_worker", "/jobs",
+            title=title, amount=f"{amount:,.0f}".replace(",", " "))
         return jsonify({"msg": "ok", "status": "held", "payment_uuid": payment_uuid, "amount": amount, "currency": "UZS", "provider": "dummy"})
 
     @app.route("/payments/release/<int:job_id>", methods=["POST"])
@@ -621,9 +643,9 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
 
         job = db.q("SELECT user_id,worker_id,status FROM jobs WHERE id=?", (job_id,)).fetchone()
         if not job or job[1] != request.uid:
-            return jsonify({"msg": "Faqat shu ishning hozirgi ishchisi to‘lovni yakunlay oladi"}), 403
+            return jsonify({"msg": tr("payments.release.worker_only")}), 403
         if job[2] != "finished":
-            return jsonify({"msg": "Ish hali ikki tomon tomonidan yakunlanmagan"}), 400
+            return jsonify({"msg": tr("payments.release.not_finished")}), 400
         ok, message, data = release_payment(job_id)
         if not ok:
             return jsonify({"msg": message}), 400
@@ -654,9 +676,9 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
             (payment_uuid,),
         ).fetchone()
         if not payment:
-            return jsonify({"msg": "To‘lov topilmadi"}), 404
+            return jsonify({"msg": tr("payments.not_found")}), 404
         if request.uid not in (payment[2], payment[3]):
-            return jsonify({"msg": "Ruxsat berilmadi"}), 403
+            return jsonify({"msg": tr("payments.forbidden")}), 403
 
         amount = float(payment[4])
         commission_percent, commission, worker_amount = _commission_preview(amount)
@@ -687,8 +709,9 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
     def get_wallet():
         user = db.q("SELECT COALESCE(balance,0) FROM users WHERE id=?", (request.uid,)).fetchone()
         transactions = db.q(
-            """SELECT type,amount,balance_after,job_id,description,created_at
-               FROM wallet_transactions WHERE user_id=? ORDER BY id DESC LIMIT 100""",
+            """SELECT wt.type,wt.amount,wt.balance_after,wt.job_id,wt.description,wt.created_at,j.title
+               FROM wallet_transactions wt LEFT JOIN jobs j ON j.id=wt.job_id
+               WHERE wt.user_id=? ORDER BY wt.id DESC LIMIT 100""",
             (request.uid,),
         ).fetchall() if db.q(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='wallet_transactions'"
@@ -697,7 +720,7 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
             "balance": float(user[0]) if user else 0,
             "transactions": [
                 {"type": x[0], "amount": x[1], "balance_after": x[2], "job_id": x[3],
-                 "description": x[4], "created_at": x[5]}
+                 "description": wallet_tx_description(x[0], x[6], x[4]), "created_at": x[5]}
                 for x in transactions
             ],
         })
@@ -714,12 +737,12 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
         try:
             amount = float(data.get("amount", 0))
         except (TypeError, ValueError):
-            return jsonify({"msg": "Summa noto‘g‘ri"}), 400
+            return jsonify({"msg": tr("payments.invalid_amount")}), 400
 
         if not amount or amount <= 0:
-            return jsonify({"msg": "Yechib olish summasi 0 dan katta bo‘lishi kerak"}), 400
+            return jsonify({"msg": tr("payments.withdraw.amount_required")}), 400
         if amount > 1000000000:
-            return jsonify({"msg": "Bir martalik yechib olish 1 000 000 000 UZS dan oshmasligi kerak"}), 400
+            return jsonify({"msg": tr("payments.withdraw.too_large")}), 400
 
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
         withdrawal_fee = 0.0
@@ -731,12 +754,12 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
             current = cur.execute("SELECT COALESCE(balance,0) FROM users WHERE id=?", (request.uid,)).fetchone()
             if not current:
                 conn.rollback()
-                return jsonify({"msg": "Foydalanuvchi topilmadi"}), 404
+                return jsonify({"msg": tr("payments.user_not_found")}), 404
 
             balance = float(current[0] or 0)
             if withdrawal_net > balance:
                 conn.rollback()
-                return jsonify({"msg": "Balansda yetarli mablag‘ yo‘q", "balance": balance}), 400
+                return jsonify({"msg": tr("payments.withdraw.not_enough"), "balance": balance}), 400
 
             cur.execute(
                 "UPDATE users SET balance=ROUND(COALESCE(balance,0)-?,2) WHERE id=? AND COALESCE(balance,0)>=?",
@@ -744,7 +767,7 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
             )
             if cur.rowcount != 1:
                 conn.rollback()
-                return jsonify({"msg": "Balans o‘zgardi. Qayta urinib ko‘ring"}), 409
+                return jsonify({"msg": tr("payments.balance_changed")}), 409
 
             balance_after = cur.execute(
                 "SELECT COALESCE(balance,0) FROM users WHERE id=?", (request.uid,)
@@ -757,7 +780,7 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
                 -withdrawal_net,
                 balance_after,
                 None,
-                "Test wallet orqali balansdan mablag‘ yechildi (qo‘shimcha withdrawal komissiyasi 0%)",
+                "Hamyondan pul yechib olindi (komissiya 0%)",
                 now,
             )
             conn.commit()
@@ -767,12 +790,12 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
         finally:
             conn.close()
 
-        create_notification(
+        notify(
             request.uid,
             "wallet_withdrawal",
-            "Mablag‘ yechildi",
-            f"{amount:,.0f} UZS balansingizdan yechildi.",
+            "payments.notify.withdrawal",
             "/profile",
+            amount=f"{amount:,.0f}".replace(",", " "),
         )
         return jsonify({
             "msg": "ok",
@@ -790,13 +813,13 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
         try:
             amount = float(data.get("amount", 0))
         except (TypeError, ValueError):
-            return jsonify({"msg": "Summa noto‘g‘ri"}), 400
+            return jsonify({"msg": tr("payments.invalid_amount")}), 400
         if amount <= 0 or amount > 1000000000:
-            return jsonify({"msg": "Summa 0 dan katta va 1 000 000 000 UZS dan oshmasligi kerak"}), 400
+            return jsonify({"msg": tr("payments.topup.amount_range")}), 400
 
         target = db.q("SELECT id,username FROM users WHERE id=?", (user_id,)).fetchone()
         if not target:
-            return jsonify({"msg": "Foydalanuvchi topilmadi"}), 404
+            return jsonify({"msg": tr("payments.user_not_found")}), 404
 
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
         conn = db.get_connection()
@@ -823,7 +846,7 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
                 """INSERT INTO wallet_transactions
                    (user_id,type,amount,balance_after,job_id,description,created_at)
                    VALUES(?,?,?,?,?,?,?)""",
-                (user_id,"admin_topup",amount,balance,None,"Admin tomonidan test balansi qo‘shildi",now),
+                (user_id,"admin_topup",amount,balance,None,"Administrator test mablag‘i qo‘shdi",now),
             )
             conn.commit()
         except Exception:
@@ -834,12 +857,12 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
 
         if admin_audit:
             admin_audit("wallet_topup","user",user_id,f"amount={amount:g}")
-        create_notification(
-            user_id,"wallet_topup","Test balansi to‘ldirildi",
-            f"Admin hisobingizga {amount:,.0f} UZS test mablag‘i qo‘shdi.",
-            "/payments"
+        notify(
+            user_id,"wallet_topup","payments.notify.test_topup",
+            "/payments",
+            amount=f"{amount:,.0f}".replace(",", " "),
         )
-        return jsonify({"msg": "Test balansi qo‘shildi", "balance": float(balance)})
+        return jsonify({"msg": tr("payments.topup.done"), "balance": float(balance)})
 
 
 
@@ -1043,13 +1066,12 @@ def register_payment_routes(app, db, auth, admin_required, create_notification, 
             conn.close()
 
         if changed:
-            create_notification(
-                payer_id,"payment_success","To‘lov muvaffaqiyatli amalga oshdi",
-                f"«{payment_uuid}» to‘lovingiz qabul qilindi va ish yakunlanguncha ushlab turiladi.","/payments"
+            notify(
+                payer_id,"payment_success","payments.notify.click_paid","/payments",
+                payment_id=payment_uuid,
             )
-            create_notification(
-                payee_id,"payment_received","To‘lov qabul qilindi",
-                "Ish bo‘yicha to‘lov qabul qilindi. Ish yakunlangach va tasdiqlangach pul balansingizga o‘tadi.","/jobs"
+            notify(
+                payee_id,"payment_received","payments.notify.click_received","/jobs",
             )
 
         return jsonify({

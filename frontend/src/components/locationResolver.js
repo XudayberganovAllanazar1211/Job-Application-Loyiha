@@ -1,3 +1,6 @@
+import { t } from "../i18n/index.js"
+
+// Placeholder labels from older drafts and servers (machine values, not shown as text).
 const UNRESOLVED_LABELS = new Set(["", "tanlangan joy", "tanlangan nuqta", "hudud (nomi aniqlanmadi)"])
 
 export async function resolveLocationCoordinates(latitude, longitude, token = "", request, signal) {
@@ -9,7 +12,7 @@ export async function resolveLocationCoordinates(latitude, longitude, token = ""
         lat < -90 || lat > 90 ||
         lon < -180 || lon > 180
     ) {
-        return { ok: false, msg: "Xarita koordinatalari noto‘g‘ri." }
+        return { ok: false, msg: t("create.geo.badCoordinates") }
     }
 
     const result = await request(
@@ -20,7 +23,7 @@ export async function resolveLocationCoordinates(latitude, longitude, token = ""
     if (!result?.ok || UNRESOLVED_LABELS.has(location.toLocaleLowerCase())) {
         return {
             ok: false,
-            msg: result?.msg || "Yaqin atrofdagi joy nomini aniqlab bo‘lmadi. Boshqa nuqtani tanlang yoki manzilni qo‘lda kiriting."
+            msg: result?.msg || t("create.geo.noPlaceName")
         }
     }
     return { ok: true, location }

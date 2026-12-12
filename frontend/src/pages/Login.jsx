@@ -3,11 +3,14 @@ import { Link, useLocation, useNavigate } from "react-router-dom"
 import { api } from "../api"
 import GoogleAuthButton from "../components/GoogleAuthButton"
 import BrandLogo from "../components/BrandLogo"
+import LanguageSwitcher from "../components/LanguageSwitcher"
+import { t } from "../i18n/index.js"
 
 export default function Login() {
     const [form, setForm] = useState({ username: "", password: "" })
     const location = useLocation()
-    const [notice, setNotice] = useState(location.state?.message || "")
+    // The sign-in gate passes a key, so the message follows a language switch.
+    const [notice, setNotice] = useState(location.state?.messageKey ? t(location.state.messageKey) : location.state?.message || "")
     const [loading, setLoading] = useState(false)
     const navigate = useNavigate()
 
@@ -43,7 +46,7 @@ export default function Login() {
         }
 
         setLoading(false)
-        setNotice(result?.msg || "Google orqali kirishda xatolik yuz berdi.")
+        setNotice(result?.msg || t("auth.login.googleFailed"))
     }
 
     const submit = async (e) => {
@@ -68,7 +71,7 @@ export default function Login() {
             return
         }
 
-        setNotice(result?.msg || "Login muvaffaqiyatsiz")
+        setNotice(result?.msg || t("auth.login.failed"))
     }
 
     return (
@@ -79,27 +82,28 @@ export default function Login() {
                         <div className="brand-badge"><BrandLogo size={46} /></div>
                         <div>
                             <div className="brand-name">FinJob</div>
-                            <div className="helper">Ish toping. Ishni yakunlang.</div>
+                            <div className="helper">{t("auth.tagline")}</div>
                         </div>
                     </div>
-                    <h1 className="hero-title">FinJob imkoniyatlaridan foydalaning</h1>
+                    <h1 className="hero-title">{t("auth.login.heroTitle")}</h1>
                     <p className="hero-text">
-                        Ish topish, xizmat taklif qilish, buyurtmalarni boshqarish va mutaxassislar bilan muloqot qilish uchun akkauntingizga kiring.
+                        {t("auth.login.heroText")}
                     </p>
                     <div className="hero-points">
-                        <div className="hero-point">Ish va xizmatlarni bitta profildan boshqaring</div>
-                        <div className="hero-point">Buyurtmalar bo‘yicha taklif yuboring va qabul qiling</div>
-                        <div className="hero-point">Suhbatlar va ish holatini bir joyda kuzating</div>
+                        <div className="hero-point">{t("auth.login.point1")}</div>
+                        <div className="hero-point">{t("auth.login.point2")}</div>
+                        <div className="hero-point">{t("auth.login.point3")}</div>
                     </div>
-                    <Link to="/" className="landing-back-link">Bosh sahifaga qaytish</Link>
+                    <Link to="/" className="landing-back-link">{t("auth.backHome")}</Link>
                 </div>
             </section>
 
             <section className="auth-hero">
                 <div className="auth-card">
-                    <h2 style={{ marginTop: 0 }}>Kirish</h2>
+                    <LanguageSwitcher compact className="auth-lang" />
+                    <h2 style={{ marginTop: 0 }}>{t("auth.login.title")}</h2>
                     <p className="muted" style={{ marginTop: 0 }}>
-                        Hisobingizga kirish uchun ma’lumotlaringizni kiriting.
+                        {t("auth.login.subtitle")}
                     </p>
 
                     {notice && <div className="notice warn auth-gate-notice" role="status">{notice}</div>}
@@ -107,7 +111,7 @@ export default function Login() {
                     <form className="form" onSubmit={submit}>
                         <input
                             className="input"
-                            placeholder="Foydalanuvchi nomi yoki elektron pochta"
+                            placeholder={t("auth.login.usernamePlaceholder")}
                             value={form.username}
                             onChange={(e) => setForm({ ...form, username: e.target.value })}
                             required
@@ -115,32 +119,32 @@ export default function Login() {
                         <input
                             className="input"
                             type="password"
-                            placeholder="Parol"
+                            placeholder={t("auth.passwordPlaceholder")}
                             value={form.password}
                             onChange={(e) => setForm({ ...form, password: e.target.value })}
                             required
                         />
                         <button className="btn btn-primary" disabled={loading}>
-                            {loading ? "Kirilmoqda..." : "Kirish"}
+                            {loading ? t("auth.login.submitting") : t("auth.login.submit")}
                         </button>
                     </form>
 
                     <div style={{ textAlign: "center", marginTop: 16 }}>
-                        <div className="muted" style={{ fontSize: 13, marginBottom: 4 }}>yoki Google orqali</div>
+                        <div className="muted" style={{ fontSize: 13, marginBottom: 4 }}>{t("auth.login.orGoogle")}</div>
                         <GoogleAuthButton onSuccess={handleGoogleSuccess} disabled={loading} />
                     </div>
 
                     <p style={{ marginTop: 16 }}>
-                        <Link className="link" to="/forgot-password">Parolni unutdingizmi?</Link>
+                        <Link className="link" to="/forgot-password">{t("auth.login.forgotLink")}</Link>
                     </p>
 
                     <p style={{ marginTop: 8 }}>
-                        Hisobingiz yo‘qmi? <Link className="link" to="/register" state={location.state}>Ro‘yxatdan o‘tish</Link>
+                        {t("auth.login.noAccount")} <Link className="link" to="/register" state={location.state}>{t("auth.login.signUpLink")}</Link>
                     </p>
                     <div className="auth-legal-links">
-                        <Link to="/privacy">Maxfiylik</Link>
-                        <Link to="/terms">Shartlar</Link>
-                        <Link to="/community-rules">Hamjamiyat qoidalari</Link>
+                        <Link to="/privacy">{t("auth.legal.privacy")}</Link>
+                        <Link to="/terms">{t("auth.legal.terms")}</Link>
+                        <Link to="/community-rules">{t("auth.legal.rules")}</Link>
                     </div>
                 </div>
             </section>

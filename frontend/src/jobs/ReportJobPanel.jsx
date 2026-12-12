@@ -1,8 +1,7 @@
 import { useState } from "react"
 import { api } from "../api"
 import { REPORT_REASONS, reportTarget, reportTitle } from "./jobReport"
-
-const SENT_MESSAGE = "Shikoyatingiz qabul qilindi."
+import { t } from "../i18n/index.js"
 
 // Report form for the other participant of a job (owner <-> worker).
 // onDone(tone, text) is called after sending; onCancel closes the form.
@@ -30,12 +29,12 @@ export default function ReportJobPanel({ job, userId, token, onDone, onCancel, c
             result = null
         }
         setSending(false)
-        if (result?.msg === SENT_MESSAGE) {
+        if (result?.ok) {
             setReason("")
             setDetails("")
-            onDone?.("ok", "Shikoyatingiz yuborildi. Administrator ko‘rib chiqadi.")
+            onDone?.("ok", t("jobs.report.sent"))
         } else {
-            onDone?.("warn", result?.msg || "Shikoyat yuborishda xatolik yuz berdi.")
+            onDone?.("warn", result?.msg || t("jobs.report.failed"))
         }
     }
 
@@ -45,27 +44,27 @@ export default function ReportJobPanel({ job, userId, token, onDone, onCancel, c
             <form className="report-form" onSubmit={submit}>
                 <h3 id={titleId}>{reportTitle(target)}</h3>
                 <label className="report-field">
-                    <span>Sabab</span>
+                    <span>{t("jobs.report.reason")}</span>
                     <select className="select" value={reason} onChange={(event) => setReason(event.target.value)} required>
-                        <option value="">Sababni tanlang</option>
-                        {REPORT_REASONS.map((item) => <option key={item} value={item}>{item}</option>)}
+                        <option value="">{t("jobs.report.chooseReason")}</option>
+                        {REPORT_REASONS.map((item) => <option key={item.value} value={item.value}>{t(item.labelKey)}</option>)}
                     </select>
                 </label>
                 <label className="report-field">
-                    <span>Tafsilot (ixtiyoriy)</span>
+                    <span>{t("jobs.report.details")}</span>
                     <textarea
                         className="textarea"
                         maxLength={2000}
-                        placeholder="Nima bo‘lganini qisqacha yozing..."
+                        placeholder={t("jobs.report.detailsPlaceholder")}
                         value={details}
                         onChange={(event) => setDetails(event.target.value)}
                     />
                 </label>
                 <div className="actions">
                     <button type="submit" className="btn btn-danger" disabled={!reason || sending}>
-                        {sending ? "Yuborilmoqda..." : "Yuborish"}
+                        {sending ? t("jobs.report.sending") : t("jobs.report.send")}
                     </button>
-                    <button type="button" className="btn btn-secondary" onClick={onCancel}>Bekor qilish</button>
+                    <button type="button" className="btn btn-secondary" onClick={onCancel}>{t("jobs.cancel")}</button>
                 </div>
             </form>
         </section>
