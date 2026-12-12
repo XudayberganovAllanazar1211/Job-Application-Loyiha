@@ -1,0 +1,7 @@
+# Never upload local secrets, databases or user uploads to Railway.
+.env
+*.db
+*.db-wal
+*.db-shm
+uploads/
+__pycache__/

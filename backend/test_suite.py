@@ -3901,5 +3901,75 @@ def urlencode_body(body):
     return urlencode({k: str(v) for k, v in body.items()})
 
 
+class BrevoEmailTests(unittest.TestCase):
+    """send_auth_code_email uses Brevo's HTTPS API when BREVO_API_KEY is set."""
+
+    def setUp(self):
+        import core
+        from unittest import mock
+
+        self.core = core
+        self.patches = [
+            mock.patch.object(core, "BREVO_API_KEY", "test-brevo-key"),
+            mock.patch.object(core, "MAIL_FROM", "sender@example.com"),
+            mock.patch.object(core, "MAIL_FROM_NAME", "FinJob"),
+        ]
+        for p in self.patches:
+            p.start()
+        self.smtp = mock.patch.object(core.smtplib, "SMTP", side_effect=AssertionError("SMTP must not be used"))
+        self.smtp.start()
+
+    def tearDown(self):
+        self.smtp.stop()
+        for p in self.patches:
+            p.stop()
+
+    def _response(self, status):
+        from unittest import mock
+
+        response = mock.MagicMock()
+        response.status = status
+        response.__enter__.return_value = response
+        return response
+
+    def test_sends_code_through_brevo(self):
+        from unittest import mock
+
+        with mock.patch.object(self.core, "urlopen", return_value=self._response(201)) as fake:
+            self.assertTrue(self.core.send_auth_code_email("user@example.com", "123456", "reset"))
+        request_obj = fake.call_args.args[0]
+        self.assertEqual(request_obj.full_url, self.core.BREVO_API_URL)
+        self.assertEqual(request_obj.get_method(), "POST")
+        self.assertEqual(request_obj.get_header("Api-key"), "test-brevo-key")
+        body = json.loads(request_obj.data.decode("utf-8"))
+        self.assertEqual(body["sender"], {"name": "FinJob", "email": "sender@example.com"})
+        self.assertEqual(body["to"], [{"email": "user@example.com"}])
+        self.assertIn("Parolni tiklash", body["subject"])
+        self.assertIn("123456", body["textContent"])
+        self.assertIn("123456", body["htmlContent"])
+
+    def test_brevo_http_error_returns_false(self):
+        from unittest import mock
+        from urllib.error import HTTPError
+
+        error = HTTPError(self.core.BREVO_API_URL, 401, "Unauthorized", {}, BytesIO(b'{"code":"unauthorized"}'))
+        with mock.patch.object(self.core, "urlopen", side_effect=error):
+            self.assertFalse(self.core.send_auth_code_email("user@example.com", "123456"))
+
+    def test_brevo_network_error_returns_false(self):
+        from unittest import mock
+        from urllib.error import URLError
+
+        with mock.patch.object(self.core, "urlopen", side_effect=URLError("offline")):
+            self.assertFalse(self.core.send_auth_code_email("user@example.com", "123456"))
+
+    def test_missing_sender_returns_false_without_calling_brevo(self):
+        from unittest import mock
+
+        with mock.patch.object(self.core, "MAIL_FROM", ""), mock.patch.object(self.core, "urlopen") as fake:
+            self.assertFalse(self.core.send_auth_code_email("user@example.com", "123456"))
+        fake.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,6 @@
+# Local settings point at localhost; production values come from Vercel's environment variables.
+.env
+.env.*
+!.env.example
+node_modules
+dist
