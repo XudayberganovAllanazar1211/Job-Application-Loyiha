@@ -14,6 +14,7 @@ from flask import jsonify, request
 
 from database import db
 from core import JOB_UPLOAD_DIR, app
+from i18n import tr
 
 JOB_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
 MAX_JOB_IMAGES = 5
@@ -29,19 +30,19 @@ def _prepare_job_images(files):
     """
     files = [f for f in files if f and f.filename]
     if len(files) > MAX_JOB_IMAGES:
-        return None, f"Ko‘pi bilan {MAX_JOB_IMAGES} ta rasm yuklash mumkin"
+        return None, tr("jobs.images.too_many", count=MAX_JOB_IMAGES)
 
     prepared = []
     for upload in files:
         extension = upload.filename.rsplit(".", 1)[-1].lower() if "." in upload.filename else ""
         if extension not in JOB_IMAGE_EXTENSIONS:
-            return None, "Faqat PNG, JPG, JPEG yoki WEBP rasm yuklash mumkin"
+            return None, tr("jobs.images.bad_type")
 
         upload.seek(0, os.SEEK_END)
         size = upload.tell()
         upload.seek(0)
         if size > MAX_JOB_IMAGE_SIZE:
-            return None, "Har bir rasm hajmi 5 MB dan oshmasligi kerak"
+            return None, tr("jobs.images.too_large")
 
         try:
             Image.MAX_IMAGE_PIXELS = 20_000_000
@@ -51,7 +52,7 @@ def _prepare_job_images(files):
             with Image.open(upload.stream) as source:
                 picture = ImageOps.exif_transpose(source)
                 if picture.width * picture.height > 20_000_000:
-                    return None, "Rasm o‘lchami juda katta"
+                    return None, tr("jobs.images.too_many_pixels")
                 if picture.mode not in ("RGB", "RGBA"):
                     picture = picture.convert("RGBA" if "A" in picture.getbands() else "RGB")
                 picture.thumbnail((MAX_JOB_IMAGE_DIMENSION, MAX_JOB_IMAGE_DIMENSION))
@@ -59,7 +60,7 @@ def _prepare_job_images(files):
                 picture.save(buffer, "WEBP", quality=82, method=6)
                 prepared.append(buffer.getvalue())
         except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
-            return None, "Yuklangan fayl haqiqiy rasm emas"
+            return None, tr("jobs.images.not_image")
 
     return prepared, None
 
@@ -125,7 +126,7 @@ def _read_job_request():
         except (TypeError, ValueError):
             d = None
         if not isinstance(d, dict):
-            return None, [], (jsonify({"msg": "Ish ma'lumotlari noto‘g‘ri yuborildi"}), 400)
+            return None, [], (jsonify({"msg": tr("jobs.validation.bad_payload")}), 400)
         return d, request.files.getlist("images"), None
     return request.get_json(silent=True) or {}, [], None
 
@@ -150,15 +151,15 @@ def _parse_deadline(raw, current=None):
     try:
         parsed = datetime.date.fromisoformat(value)
     except ValueError:
-        return None, (jsonify({"msg": "Muddat sanasi noto‘g‘ri (YYYY-MM-DD)"}), 400)
+        return None, (jsonify({"msg": tr("jobs.validation.deadline_format")}), 400)
     value = parsed.isoformat()
     if value == (current or ""):
         return value, None
     today = datetime.date.today()
     if parsed < today:
-        return None, (jsonify({"msg": "Muddat bugundan oldin bo‘lishi mumkin emas"}), 400)
+        return None, (jsonify({"msg": tr("jobs.validation.deadline_past")}), 400)
     if (parsed - today).days > MAX_DEADLINE_DAYS:
-        return None, (jsonify({"msg": "Muddat ko‘pi bilan 2 yil keyin bo‘lishi mumkin"}), 400)
+        return None, (jsonify({"msg": tr("jobs.validation.deadline_too_far")}), 400)
     return value, None
 
 
@@ -181,7 +182,7 @@ def _validate_job_fields(d):
         raw_service_ids = [d.get("service_id")]
 
     if len(raw_service_ids) > 20:
-        return None, (jsonify({"msg": "Bir ishda ko‘pi bilan 20 ta xizmat tanlash mumkin"}), 400)
+        return None, (jsonify({"msg": tr("jobs.validation.too_many_services")}), 400)
 
     valid_service_ids = []
     seen_service_ids = set()
@@ -207,7 +208,7 @@ def _validate_job_fields(d):
         custom_service_values = str(d.get("custom_service", "")).split(",")
 
     if len(custom_service_values) > 20:
-        return None, (jsonify({"msg": "Bir ishda ko‘pi bilan 20 ta yangi xizmat nomi bo‘lishi mumkin"}), 400)
+        return None, (jsonify({"msg": tr("jobs.validation.too_many_custom_services")}), 400)
 
     custom_services = []
     seen_custom_services = set()
@@ -215,40 +216,40 @@ def _validate_job_fields(d):
     for item in custom_service_values:
         custom_service = str(item).strip()
         if len(custom_service) > 120:
-            return None, (jsonify({"msg": "Xizmat nomi 120 belgidan oshmasligi kerak"}), 400)
+            return None, (jsonify({"msg": tr("jobs.validation.service_name_too_long")}), 400)
         key = custom_service.casefold()
         if custom_service and key not in seen_custom_services:
             seen_custom_services.add(key)
             custom_services.append(custom_service)
 
     if not title:
-        return None, (jsonify({"msg": "Sarlavha maydonini to‘ldiring"}), 400)
+        return None, (jsonify({"msg": tr("jobs.validation.title_required")}), 400)
 
     if len(title) > 160:
-        return None, (jsonify({"msg": "Sarlavha 160 belgidan oshmasligi kerak"}), 400)
+        return None, (jsonify({"msg": tr("jobs.validation.title_too_long")}), 400)
 
     if len(description) > 5000:
-        return None, (jsonify({"msg": "Tavsif 5000 belgidan oshmasligi kerak"}), 400)
+        return None, (jsonify({"msg": tr("jobs.validation.description_too_long")}), 400)
 
     if len(location) > 300:
-        return None, (jsonify({"msg": "Manzil 300 belgidan oshmasligi kerak"}), 400)
+        return None, (jsonify({"msg": tr("jobs.validation.location_too_long")}), 400)
 
     if not valid_service_ids and not custom_services:
-        return None, (jsonify({"msg": "Kamida bitta xizmat tanlang yoki yangi xizmat nomini kiriting"}), 400)
+        return None, (jsonify({"msg": tr("jobs.validation.service_required")}), 400)
 
     if not d.get("price"):
-        return None, (jsonify({"msg": "Narx kiritilishi shart"}), 400)
+        return None, (jsonify({"msg": tr("jobs.validation.price_required")}), 400)
 
     try:
         price = float(d["price"])
     except (TypeError, ValueError):
-        return None, (jsonify({"msg": "Narx noto'g'ri kiritilgan"}), 400)
+        return None, (jsonify({"msg": tr("jobs.validation.price_invalid")}), 400)
 
     if not math.isfinite(price) or price <= 0 or price > 100000000000:
-        return None, (jsonify({"msg": "Narx 0 dan katta va 100 000 000 000 dan oshmasligi kerak"}), 400)
+        return None, (jsonify({"msg": tr("jobs.validation.price_range")}), 400)
 
     if currency != "UZS":
-        return None, (jsonify({"msg": "Hozircha FinJob to‘lovlari faqat UZS valyutasida ishlaydi"}), 400)
+        return None, (jsonify({"msg": tr("jobs.validation.currency_uzs")}), 400)
 
     return {
         "title": title,

@@ -28,6 +28,7 @@ from core import (
     auth,
     create_notification,
     enforce_block,
+    notify,
     pending_password_resets,
     pending_verifications,
     send_auth_code_email,
@@ -36,8 +37,8 @@ from core import (
 )
 from job_helpers import MAX_DEADLINE_DAYS, MAX_JOB_IMAGE_DIMENSION, MAX_JOB_IMAGES
 
-register_payment_routes(app, db, auth, admin_required, create_notification, admin_audit, enforce_block)
-register_payme_routes(app, db, auth, create_notification, enforce_block, admin_required=admin_required)
+register_payment_routes(app, db, auth, admin_required, notify, admin_audit, enforce_block)
+register_payme_routes(app, db, auth, notify, enforce_block, admin_required=admin_required)
 
 # Route modules register their routes on `app` when imported.
 import routes_moderation  # noqa: E402,F401

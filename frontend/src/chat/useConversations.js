@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react"
 import { api } from "../api"
 import { usePoller } from "./usePoller"
+import { t } from "../i18n/index.js"
 
 // Polls the conversation list while mounted (paused while the tab is hidden).
 export function useConversations(token) {
@@ -15,7 +16,7 @@ export function useConversations(token) {
             setItems(result)
             setError("")
         } else {
-            setError(result?.msg || "Suhbatlarni yuklab bo‘lmadi.")
+            setError(result?.msg || t("chat.list.loadFailed"))
         }
         setLoading(false)
     }, [token])

@@ -10,6 +10,7 @@ import {
     trackDeposit,
     validateDepositAmount,
 } from "./paymeDeposit.js"
+import { getLanguage, setLanguage } from "./i18n/index.js"
 
 const config = { min_amount: 1000, max_amount: 50000000 }
 const ID = "a".repeat(32)
@@ -49,6 +50,21 @@ test("success is only shown for backend-confirmed credited status", () => {
     assert.match(depositStatusMessage({ status: "pending", resumed: true, timedOut: true }).text, /tugallanmagan/)
     assert.equal(depositStatusMessage({ status: "error", message: "x" }).text, "x")
     assert.equal(depositStatusMessage(null), null)
+})
+
+test("messages follow the interface language", () => {
+    const before = getLanguage()
+    try {
+        setLanguage("uz")
+        assert.equal(depositStatusMessage({ status: "declined" }).text, "To‘lov rad etildi. Hamyoningiz to‘ldirilmadi.")
+        setLanguage("ru")
+        assert.equal(depositStatusMessage({ status: "declined" }).text, "Платёж отклонён. Кошелёк не пополнен.")
+        assert.match(validateDepositAmount("10", config).error, /^Сумма должна быть от 1.?000/)
+        setLanguage("en")
+        assert.equal(validateDepositAmount("abc", config).error, "Enter the amount in UZS as a whole number.")
+    } finally {
+        setLanguage(before)
+    }
 })
 
 test("resumable deposit: newest open, unexpired, not under review", () => {

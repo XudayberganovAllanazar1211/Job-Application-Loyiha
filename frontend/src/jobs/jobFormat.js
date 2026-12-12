@@ -1,31 +1,40 @@
 // Pure formatting helpers for job cards, details and the create form.
+// Texts follow the interface language; Uzbek keeps its own hand-written formatting.
+import { getLanguage, getLocale, t } from "../i18n/index.js"
 
-export const JOB_STATUS_LABELS = {
-    active: "Faol",
-    payment_pending: "To‘lov kutilmoqda",
-    accepted: "Jarayonda",
-    pending_finish: "Tasdiqlash kutilmoqda",
-    finished: "Yakunlangan"
+// Translation keys of the job statuses (the status itself stays a machine value).
+export const JOB_STATUS_KEYS = {
+    active: "jobs.status.active",
+    payment_pending: "jobs.status.payment_pending",
+    accepted: "jobs.status.accepted",
+    pending_finish: "jobs.status.pending_finish",
+    finished: "jobs.status.finished",
+    cancelled: "jobs.status.cancelled",
+    expired: "jobs.status.expired",
+    blocked: "jobs.status.blocked"
 }
 
 export function statusLabel(status) {
     const key = String(status || "").trim().toLowerCase()
-    return JOB_STATUS_LABELS[key] || key
+    return JOB_STATUS_KEYS[key] ? t(JOB_STATUS_KEYS[key]) : key
 }
 
-// "1 500 000" (space-grouped, no decimals unless needed).
+// "1 500 000" in Uzbek (space-grouped, no decimals unless needed); Intl for Russian and English.
 export function formatPrice(value) {
     const number = Number(value)
     if (value === "" || value == null || !Number.isFinite(number)) return ""
-    const [whole, fraction] = (Math.round(number * 100) / 100).toString().split(".")
+    const rounded = Math.round(number * 100) / 100
+    if (getLanguage() !== "uz") return new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 2 }).format(rounded)
+    const [whole, fraction] = rounded.toString().split(".")
     const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, " ")
     return fraction ? `${grouped},${fraction}` : grouped
 }
 
+// "1 000 so‘m" / "1 000 сум" / "1,000 UZS"; no price means the price is negotiable.
 export function formatMoney(value, currency = "UZS") {
     const amount = formatPrice(value)
-    if (!amount) return "Kelishiladi"
-    return `${amount} ${currency === "UZS" ? "so‘m" : currency}`
+    if (!amount) return t("jobs.money.negotiable")
+    return currency === "UZS" ? t("jobs.money.uzs", { amount }) : `${amount} ${currency}`
 }
 
 function parseDate(value) {
@@ -34,33 +43,37 @@ function parseDate(value) {
     return Number.isNaN(date.getTime()) ? null : date
 }
 
+// "3 kun oldin" / "3 дня назад" / "3 days ago".
 export function formatTimeAgo(value, now = Date.now()) {
     const created = parseDate(value)
-    if (!created) return "Vaqt noma’lum"
+    if (!created) return t("jobs.time.unknown")
     const seconds = Math.max(0, Math.floor((now - created.getTime()) / 1000))
-    if (seconds < 60) return "Hozirgina"
+    if (seconds < 60) return t("jobs.time.justNow")
     const minutes = Math.floor(seconds / 60)
-    if (minutes < 60) return `${minutes} daqiqa oldin`
+    if (minutes < 60) return t("jobs.time.minutesAgo", { count: minutes })
     const hours = Math.floor(minutes / 60)
-    if (hours < 24) return `${hours} soat oldin`
+    if (hours < 24) return t("jobs.time.hoursAgo", { count: hours })
     const days = Math.floor(hours / 24)
-    if (days < 7) return `${days} kun oldin`
-    if (days < 30) return `${Math.floor(days / 7)} hafta oldin`
-    if (days < 365) return `${Math.floor(days / 30)} oy oldin`
-    return `${Math.floor(days / 365)} yil oldin`
+    if (days < 7) return t("jobs.time.daysAgo", { count: days })
+    if (days < 30) return t("jobs.time.weeksAgo", { count: Math.floor(days / 7) })
+    if (days < 365) return t("jobs.time.monthsAgo", { count: Math.floor(days / 30) })
+    return t("jobs.time.yearsAgo", { count: Math.floor(days / 365) })
 }
 
 const MONTHS = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"]
 
-// "5-mart, 2026" for dates and datetimes.
+// "5-mart, 2026" in Uzbek, "5 марта 2026 г." / "March 5, 2026" otherwise; for dates and datetimes.
 export function formatDate(value) {
     const date = parseDate(value)
     if (!date) return "—"
+    if (getLanguage() !== "uz") {
+        return new Intl.DateTimeFormat(getLocale(), { day: "numeric", month: "long", year: "numeric" }).format(date)
+    }
     return `${date.getDate()}-${MONTHS[date.getMonth()]}, ${date.getFullYear()}`
 }
 
 export function personName(first, last, username) {
-    return `${first || ""} ${last || ""}`.trim() || username || "Noma’lum"
+    return `${first || ""} ${last || ""}`.trim() || username || t("jobs.person.unknown")
 }
 
 // Service names of a job as a list ("Santexnika, Elektr" -> ["Santexnika", "Elektr"]).
@@ -99,11 +112,11 @@ export function proposalHighlights(proposals) {
 export function jobFormChecklist({ services = 0, title = "", description = "", price = "", location = "", images = 0 }) {
     const priceNumber = Number(price)
     return [
-        { key: "service", label: "Soha tanlangan", done: services > 0, required: true },
-        { key: "title", label: "Sarlavha (kamida 8 belgi)", done: title.trim().length >= 8, required: true },
-        { key: "description", label: "Tavsif (kamida 30 belgi)", done: description.trim().length >= 30, required: true },
-        { key: "price", label: "Narx kiritilgan", done: Number.isFinite(priceNumber) && priceNumber > 0, required: true },
-        { key: "location", label: "Manzil (ixtiyoriy)", done: location.trim().length > 0, required: false },
-        { key: "images", label: "Kamida bitta rasm", done: images > 0, required: false }
+        { key: "service", label: t("jobs.checklist.service"), done: services > 0, required: true },
+        { key: "title", label: t("jobs.checklist.title", { count: 8 }), done: title.trim().length >= 8, required: true },
+        { key: "description", label: t("jobs.checklist.description", { count: 30 }), done: description.trim().length >= 30, required: true },
+        { key: "price", label: t("jobs.checklist.price"), done: Number.isFinite(priceNumber) && priceNumber > 0, required: true },
+        { key: "location", label: t("jobs.checklist.location"), done: location.trim().length > 0, required: false },
+        { key: "images", label: t("jobs.checklist.images"), done: images > 0, required: false }
     ]
 }

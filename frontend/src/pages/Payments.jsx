@@ -4,32 +4,43 @@ import AppLayout from "../components/AppLayout"
 import { api } from "../api"
 import { formatDate, formatMoney, formatTimeAgo } from "../jobs/jobFormat"
 import { describeTransaction } from "../dashboard/dashboardData"
+import { t } from "../i18n/index.js"
 
+// Keys only: t() runs during render, so the labels follow the chosen language.
 const STATUS = {
-    pending: { label: "To‘lov kutilmoqda", tone: "pending" },
-    paid: { label: "To‘langan", tone: "held" },
-    held: { label: "Escrowda saqlanmoqda", tone: "held" },
-    released: { label: "Bajaruvchiga o‘tkazildi", tone: "done" },
-    refunded: { label: "Qaytarilgan", tone: "refund" },
-    failed: { label: "Xatolik", tone: "error" }
+    pending: { labelKey: "payments.status.pending", tone: "pending" },
+    paid: { labelKey: "payments.status.paid", tone: "held" },
+    held: { labelKey: "payments.status.held", tone: "held" },
+    released: { labelKey: "payments.status.released", tone: "done" },
+    refunded: { labelKey: "payments.status.refunded", tone: "refund" },
+    failed: { labelKey: "payments.status.failed", tone: "error" }
 }
 
 function statusInfo(status) {
-    return STATUS[status] || { label: status || "—", tone: "pending" }
+    const known = STATUS[status]
+    return known ? { label: t(known.labelKey), tone: known.tone } : { label: status || "—", tone: "pending" }
 }
 
-const PROVIDERS = { dummy: "Test balans", click: "Click", payme: "Payme", wallet: "Hamyon" }
+// Click and Payme are brand names and stay as they are.
+const PROVIDER_KEYS = { dummy: "payments.provider.test", wallet: "payments.provider.wallet" }
+const PROVIDER_BRANDS = { click: "Click", payme: "Payme" }
 
-// Escrow progress for one job payment: paid -> held -> released.
+function providerLabel(provider) {
+    if (PROVIDER_KEYS[provider]) return t(PROVIDER_KEYS[provider])
+    return PROVIDER_BRANDS[provider] || provider
+}
+
+const PAYMENT_STEPS = ["payments.steps.paid", "payments.steps.held", "payments.steps.finished", "payments.steps.released"]
+
+// Protected payment progress for one job: paid -> held -> released.
 function PaymentSteps({ status }) {
     const reached = { pending: 0, failed: 0, paid: 2, held: 2, refunded: 2, released: 4 }[status] ?? 0
-    const steps = ["To‘lov", "Escrowda", "Ish yakunlandi", "Bajaruvchiga"]
     return (
-        <ol className="pay-steps" aria-label="To‘lov bosqichlari">
-            {steps.map((label, index) => (
-                <li key={label} className={index < reached ? "done" : index === reached ? "current" : ""}>
+        <ol className="pay-steps" aria-label={t("payments.steps.label")}>
+            {PAYMENT_STEPS.map((labelKey, index) => (
+                <li key={labelKey} className={index < reached ? "done" : index === reached ? "current" : ""}>
                     <span className="pay-step-dot" aria-hidden="true">{index < reached ? "✓" : index + 1}</span>
-                    <span>{label}</span>
+                    <span>{t(labelKey)}</span>
                 </li>
             ))}
         </ol>
@@ -71,7 +82,7 @@ export default function Payments() {
                 if (access?.ok === false && [403, 404].includes(Number(access.status))) {
                     navigate("/payments", {
                         replace: true,
-                        state: { notice: "Bu to‘lov mavjud emas yoki sizga tegishli emas." }
+                        state: { notice: t("payments.notice.notFound") }
                     })
                     return
                 }
@@ -85,7 +96,7 @@ export default function Payments() {
                     } else if (result?.msg === "already_paid") {
                         setPayment({ status: "paid" })
                     } else {
-                        setError(result?.msg || "To‘lovni yaratib bo‘lmadi.")
+                        setError(result?.msg || t("payments.error.create"))
                     }
                 } else if (access?.msg) {
                     setError(access.msg)
@@ -107,7 +118,7 @@ export default function Payments() {
             if (result?.ok === false && [403, 404].includes(Number(result.status))) {
                 navigate("/payments", {
                     replace: true,
-                    state: { notice: "Bu to‘lov mavjud emas yoki sizga tegishli emas." }
+                    state: { notice: t("payments.notice.notFound") }
                 })
                 return
             }
@@ -130,10 +141,10 @@ export default function Payments() {
         }
         if (result?.msg === "already_paid") {
             setPayment({ status: "paid" })
-            setNotice("Bu ish uchun to‘lov allaqachon amalga oshirilgan.")
+            setNotice(t("payments.notice.alreadyPaid"))
             return
         }
-        setError(result?.msg || "To‘lovni yaratib bo‘lmadi.")
+        setError(result?.msg || t("payments.error.create"))
     }
 
     const dummyPay = async () => {
@@ -145,12 +156,12 @@ export default function Payments() {
         setCreating(false)
         if (result?.status === "held" || result?.status === "paid") {
             setPayment(result)
-            setNotice("To‘lov qabul qilindi va escrowda saqlanmoqda.")
+            setNotice(t("payments.notice.testPaid"))
             await loadHistory()
             await loadWallet()
             return
         }
-        setError(result?.msg || "Test to‘lovini amalga oshirib bo‘lmadi.")
+        setError(result?.msg || t("payments.error.testPay"))
     }
 
     // Totals for the overview strip.
@@ -163,7 +174,7 @@ export default function Payments() {
 
     if (loading) {
         return (
-            <AppLayout title="To‘lovlar" subtitle="To‘lov ma’lumotlari yuklanmoqda.">
+            <AppLayout title={t("payments.title")} subtitle={t("payments.loading")}>
                 <div className="pay-skeleton">
                     <span className="skeleton" />
                     <span className="skeleton" />
@@ -189,13 +200,13 @@ export default function Payments() {
         const isTest = payment?.provider !== "click"
 
         return (
-            <AppLayout title="Ish uchun to‘lov" subtitle="Pul ish yakunlanguncha FinJob escrowida xavfsiz saqlanadi.">
+            <AppLayout title={t("payments.job.title")} subtitle={t("payments.job.subtitle")}>
                 <div className="pay-job">
                     <section className="pay-card pay-main">
                         <header className="pay-head">
                             <div>
-                                <span className="pay-kicker">Ish #{jobId}</span>
-                                <h2>{payment?.title || "To‘lovni tasdiqlash"}</h2>
+                                <span className="pay-kicker">{t("payments.job.number", { id: jobId })}</span>
+                                <h2>{payment?.title || t("payments.job.fallbackTitle")}</h2>
                             </div>
                             <span className={`pay-status tone-${info.tone}`}>{info.label}</span>
                         </header>
@@ -209,73 +220,73 @@ export default function Payments() {
                             <div className="pay-result done">
                                 <span aria-hidden="true">✓</span>
                                 <div>
-                                    <strong>To‘lov bajaruvchiga o‘tkazildi</strong>
-                                    <p>Ish ikki tomon tasdig‘i bilan yakunlangan.</p>
+                                    <strong>{t("payments.result.released.title")}</strong>
+                                    <p>{t("payments.result.released.text")}</p>
                                 </div>
                             </div>
                         ) : status === "refunded" ? (
                             <div className="pay-result refund">
                                 <span aria-hidden="true">↩</span>
                                 <div>
-                                    <strong>To‘lov qaytarilgan</strong>
-                                    <p>Administrator qarori bilan mablag‘ balansingizga qaytarildi.</p>
+                                    <strong>{t("payments.result.refunded.title")}</strong>
+                                    <p>{t("payments.result.refunded.text")}</p>
                                 </div>
                             </div>
                         ) : status === "held" || status === "paid" ? (
                             <div className="pay-result held">
                                 <span aria-hidden="true">🔒</span>
                                 <div>
-                                    <strong>{formatMoney(amount)} escrowda saqlanmoqda</strong>
-                                    <p>Ikki tomon ishni «Yakunlash» bilan tasdiqlagach, pul bajaruvchiga o‘tadi. Bajaruvchi almashtirilsa ham to‘lov saqlanadi.</p>
+                                    <strong>{t("payments.result.held.title", { amount: formatMoney(amount) })}</strong>
+                                    <p>{t("payments.result.held.text")}</p>
                                 </div>
                             </div>
                         ) : null}
 
                         <dl className="pay-breakdown">
-                            <div><dt>Ish summasi</dt><dd>{amount ? formatMoney(amount) : "—"}</dd></div>
-                            {hasCommission && <div><dt>Platforma komissiyasi ({formatPrice(percent)}%)</dt><dd>− {amount ? formatMoney(commission) : "—"}</dd></div>}
-                            {hasCommission && <div className="total"><dt>Bajaruvchiga o‘tadi</dt><dd>{amount ? formatMoney(workerGets) : "—"}</dd></div>}
+                            <div><dt>{t("payments.breakdown.amount")}</dt><dd>{amount ? formatMoney(amount) : "—"}</dd></div>
+                            {hasCommission && <div><dt>{t("payments.breakdown.fee", { percent: formatPrice(percent) })}</dt><dd>− {amount ? formatMoney(commission) : "—"}</dd></div>}
+                            {hasCommission && <div className="total"><dt>{t("payments.breakdown.workerGets")}</dt><dd>{amount ? formatMoney(workerGets) : "—"}</dd></div>}
                         </dl>
-                        <p className="pay-fineprint">Platforma komissiyasi to‘lov ustiga qo‘shilmaydi — ish yakunlanganda summadan ushlab qolinadi. Karta ma’lumotlari FinJob serverida saqlanmaydi.</p>
+                        <p className="pay-fineprint">{t("payments.breakdown.fineprint")}</p>
 
                         {canPay && (
                             <div className="pay-actions">
                                 {isTest && shortBy > 0 && (
                                     <div className="notice warn pay-short">
-                                        Balansingizda {formatMoney(shortBy)} yetishmayapti. <Link to="/profile">Hamyonni to‘ldiring</Link>.
+                                        {t("payments.job.shortBy", { amount: formatMoney(shortBy) })} <Link to="/profile">{t("payments.job.topUpNow")}</Link>.
                                     </div>
                                 )}
                                 {payment?.provider === "click" ? (
                                     <button className="btn btn-primary" disabled={creating} onClick={startPayment}>
-                                        {creating ? "To‘lov sahifasi ochilmoqda..." : `Click orqali ${formatMoney(amount)} to‘lash`}
+                                        {creating ? t("payments.job.openingCheckout") : t("payments.job.payClick", { amount: formatMoney(amount) })}
                                     </button>
                                 ) : (
                                     <button className="btn btn-primary" disabled={creating || shortBy > 0} onClick={dummyPay}>
-                                        {creating ? "To‘lanmoqda..." : `Balansdan ${formatMoney(amount)} to‘lash`}
+                                        {creating ? t("payments.job.paying") : t("payments.job.payBalance", { amount: formatMoney(amount) })}
                                     </button>
                                 )}
-                                <button className="btn btn-secondary" onClick={() => navigate(`/jobs?job=${jobId}`)}>Keyinroq</button>
+                                <button className="btn btn-secondary" onClick={() => navigate(`/jobs?job=${jobId}`)}>{t("payments.job.later")}</button>
                             </div>
                         )}
                         {!canPay && (
                             <div className="pay-actions">
-                                <button className="btn btn-secondary" onClick={() => navigate(`/jobs?job=${jobId}`)}>Ishni ochish</button>
-                                <Link className="btn btn-secondary" to="/payments">Barcha to‘lovlar</Link>
+                                <button className="btn btn-secondary" onClick={() => navigate(`/jobs?job=${jobId}`)}>{t("payments.job.openJob")}</button>
+                                <Link className="btn btn-secondary" to="/payments">{t("payments.job.allPayments")}</Link>
                             </div>
                         )}
                     </section>
 
                     <aside className="pay-card pay-side">
-                        <span className="pay-kicker">{isTest ? "Test balansingiz" : "Balansingiz"}</span>
+                        <span className="pay-kicker">{isTest ? t("payments.balance.test") : t("payments.balance.real")}</span>
                         <strong className="pay-balance">{formatMoney(balance)}</strong>
-                        <Link to="/profile" className="pay-link">Hamyonni to‘ldirish →</Link>
+                        <Link to="/profile" className="pay-link">{t("payments.topUp")} →</Link>
                         <div className="pay-how">
-                            <h3>Escrow qanday ishlaydi?</h3>
+                            <h3>{t("payments.how.title")}</h3>
                             <ol>
-                                <li>Siz to‘lovni amalga oshirasiz — pul FinJob’da saqlanadi.</li>
-                                <li>Bajaruvchi ishni bajaradi, siz natijani tekshirasiz.</li>
-                                <li>Ikkala tomon «Yakunlash»ni bosgach, pul bajaruvchiga o‘tadi.</li>
-                                <li>Muammo bo‘lsa — shikoyat yuboring, administrator ko‘rib chiqadi.</li>
+                                <li>{t("payments.how.step1")}</li>
+                                <li>{t("payments.how.step2")}</li>
+                                <li>{t("payments.how.step3")}</li>
+                                <li>{t("payments.how.step4")}</li>
                             </ol>
                         </div>
                     </aside>
@@ -287,29 +298,29 @@ export default function Payments() {
     // ---------- overview ----------
     const transactions = wallet.transactions || []
     return (
-        <AppLayout title="To‘lovlar" subtitle="Hamyoningiz, escrow to‘lovlari va barcha harakatlar bir joyda.">
+        <AppLayout title={t("payments.title")} subtitle={t("payments.subtitle")}>
             {notice && <div className="notice warn" style={{ marginBottom: 16 }}>{notice}</div>}
 
             <section className="pay-hero">
                 <div>
-                    <span className="pay-hero-kicker">Hamyon balansi</span>
+                    <span className="pay-hero-kicker">{t("payments.overview.balance")}</span>
                     <strong className="pay-hero-balance">{formatMoney(wallet.balance || 0)}</strong>
-                    <Link to="/profile" className="pay-hero-btn">＋ Hamyonni to‘ldirish</Link>
+                    <Link to="/profile" className="pay-hero-btn">＋ {t("payments.topUp")}</Link>
                 </div>
                 <div className="pay-hero-stats">
-                    <div><span>Escrowda</span><strong>{formatMoney(totals.held)}</strong></div>
-                    <div><span>Ishlarga to‘langan</span><strong>{formatMoney(totals.spent)}</strong></div>
-                    <div><span>Ish haqi olingan</span><strong>{formatMoney(totals.received)}</strong></div>
+                    <div><span>{t("payments.overview.held")}</span><strong>{formatMoney(totals.held)}</strong></div>
+                    <div><span>{t("payments.overview.spent")}</span><strong>{formatMoney(totals.spent)}</strong></div>
+                    <div><span>{t("payments.overview.received")}</span><strong>{formatMoney(totals.received)}</strong></div>
                 </div>
             </section>
 
             <section className="pay-card">
-                <div className="db-tabs pay-tabs" role="tablist" aria-label="To‘lovlar bo‘limi">
+                <div className="db-tabs pay-tabs" role="tablist" aria-label={t("payments.tabs.label")}>
                     <button type="button" role="tab" aria-selected={tab === "payments"} className={tab === "payments" ? "active" : ""} onClick={() => setTab("payments")}>
-                        Ish to‘lovlari <span>{payments.length}</span>
+                        {t("payments.tabs.payments")} <span>{payments.length}</span>
                     </button>
                     <button type="button" role="tab" aria-selected={tab === "wallet"} className={tab === "wallet" ? "active" : ""} onClick={() => setTab("wallet")}>
-                        Hamyon tarixi <span>{transactions.length}</span>
+                        {t("payments.tabs.wallet")} <span>{transactions.length}</span>
                     </button>
                 </div>
 
@@ -325,9 +336,9 @@ export default function Payments() {
                                                 {info.tone === "done" ? "✓" : info.tone === "refund" ? "↩" : info.tone === "held" ? "🔒" : "•"}
                                             </span>
                                             <span className="pay-row-main">
-                                                <strong>{item.title || `Ish #${item.job_id}`}</strong>
+                                                <strong>{item.title || t("payments.job.number", { id: item.job_id })}</strong>
                                                 <small>
-                                                    {PROVIDERS[item.provider] || item.provider}
+                                                    {providerLabel(item.provider)}
                                                     {item.payee_username ? ` · @${item.payee_username}` : ""}
                                                     {" · "}{formatDate(item.paid_at || item.created_at)}
                                                 </small>
@@ -344,7 +355,7 @@ export default function Payments() {
                     ) : (
                         <div className="db-mini-empty pay-empty">
                             <span aria-hidden="true">🧾</span>
-                            <p>Hozircha ish to‘lovlari yo‘q. Ish qabul qilingach, to‘lov shu yerda ko‘rinadi.</p>
+                            <p>{t("payments.empty.payments")}</p>
                         </div>
                     )
                 ) : transactions.length ? (
@@ -360,7 +371,7 @@ export default function Payments() {
                                     </span>
                                     <span className="pay-tx-end">
                                         <span className={`db-tx-amount ${txInfo.incoming ? "in" : "out"}`}>{txInfo.incoming ? "+" : "−"}{formatMoney(Math.abs(txInfo.amount))}</span>
-                                        {tx.balance_after != null && <small>qoldiq: {formatMoney(tx.balance_after)}</small>}
+                                        {tx.balance_after != null && <small>{t("payments.wallet.balanceAfter", { amount: formatMoney(tx.balance_after) })}</small>}
                                     </span>
                                 </li>
                             )
@@ -369,8 +380,8 @@ export default function Payments() {
                 ) : (
                     <div className="db-mini-empty pay-empty">
                         <span aria-hidden="true">👛</span>
-                        <p>Hamyonda hali harakat yo‘q.</p>
-                        <Link to="/profile" className="db-link">Hamyonni to‘ldirish →</Link>
+                        <p>{t("payments.empty.wallet")}</p>
+                        <Link to="/profile" className="db-link">{t("payments.topUp")} →</Link>
                     </div>
                 )}
             </section>

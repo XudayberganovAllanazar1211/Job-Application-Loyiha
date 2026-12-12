@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from "react"
 import AppLayout from "../components/AppLayout"
 import { api } from "../api"
+import { getLanguage, getLocale, t } from "../i18n/index.js"
+import { formatMoney } from "../jobs/jobFormat"
 import {
     DEPOSIT_ID_RE,
     depositStatusMessage,
@@ -86,7 +88,7 @@ export default function Profile() {
     const [serviceSearch, setServiceSearch] = useState("")
     const [showServicePicker, setShowServicePicker] = useState(false)
     const [isEditing, setIsEditing] = useState(false)
-    const [notice, setNotice] = useState("")
+    const [notice, setNoticeState] = useState({ text: "", ok: false })
     const [loading, setLoading] = useState(false)
     const [initialLoad, setInitialLoad] = useState(true)
     const [avatarUrl, setAvatarUrl] = useState("")
@@ -121,6 +123,8 @@ export default function Profile() {
     const cropImageRef = useRef(null)
     const cropAreaRef = useRef(null)
     const cropDragRef = useRef({ x: 0, y: 0, startX: 0, startY: 0 })
+    // ok = true shows the green success style; server errors and checks are warnings.
+    const setNotice = (text, ok = false) => setNoticeState({ text, ok })
 
     const serviceTree = buildServiceTree(services)
     const filteredServices = services.filter((service) => service.name.toLowerCase().includes(serviceSearch.trim().toLowerCase()))
@@ -238,17 +242,17 @@ export default function Profile() {
     }, [])
 
     const formatWalletDate = (dateString) => {
-        if (!dateString) return "Vaqt noma'lum"
+        if (!dateString) return t("profile.wallet.unknownTime")
         const date = new Date(String(dateString).replace(" ", "T"))
-        if (Number.isNaN(date.getTime())) return "Vaqt noma'lum"
-        return date.toLocaleString("uz-UZ", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
+        if (Number.isNaN(date.getTime())) return t("profile.wallet.unknownTime")
+        return date.toLocaleString(getLocale(), { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
     }
 
     const submitWithdrawal = async (event) => {
         event.preventDefault()
         const amount = Number(withdrawAmount)
-        if (!Number.isFinite(amount) || amount <= 0) { setNotice("Yechib olish summasini to‘g‘ri kiriting"); return }
-        if (amount > Number(form.balance || 0)) { setNotice("Balansda yetarli mablag‘ yo‘q"); return }
+        if (!Number.isFinite(amount) || amount <= 0) { setNotice(t("profile.wallet.invalidAmount")); return }
+        if (amount > Number(form.balance || 0)) { setNotice(t("profile.wallet.notEnough")); return }
         setWithdrawLoading(true)
         const token = localStorage.getItem("token") || ""
         const result = await api("/wallet/withdraw", { method: "POST", body: { amount }, token })
@@ -256,11 +260,11 @@ export default function Profile() {
             setForm((current) => ({ ...current, balance: Number(result.balance) || 0 }))
             setWithdrawAmount("")
             setWithdrawOpen(false)
-            setNotice(`Yechib olish muvaffaqiyatli bajarildi. Qo‘shimcha withdrawal komissiyasi: 0 UZS.`)
+            setNotice(t("profile.wallet.withdrawn"), true)
             const wallet = await api("/wallet", { token })
             if (wallet && typeof wallet === "object") setWalletTransactions(Array.isArray(wallet.transactions) ? wallet.transactions : [])
         } else {
-            setNotice(result?.msg || "Yechib olishda xatolik yuz berdi")
+            setNotice(result?.msg || t("profile.wallet.withdrawFailed"))
         }
         setWithdrawLoading(false)
     }
@@ -277,7 +281,7 @@ export default function Profile() {
             return
         }
         if (result?.status === 503) setDepositConfig((current) => ({ ...(current || {}), enabled: false }))
-        setDepositError(result?.ok ? "Payme to‘lov sahifasini ochib bo‘lmadi. Keyinroq urinib ko‘ring" : (result?.msg || "To‘ldirishni boshlab bo‘lmadi. Keyinroq urinib ko‘ring"))
+        setDepositError(result?.ok ? t("profile.wallet.paymeOpenFailed") : (result?.msg || t("profile.wallet.topUpFailed")))
         setDepositLoading(false)
     }
     const depositMessage = depositStatusMessage(depositTracking)
@@ -329,11 +333,11 @@ export default function Profile() {
             setSavedSkills([...skills])
             setServiceSearch("")
             setShowServicePicker(false)
-            setNotice("Profil muvaffaqiyatli yangilandi")
+            setNotice(t("profile.saved"), true)
             setIsEditing(false)
             setTimeout(() => setNotice(""), 3000)
         } else {
-            setNotice(result?.msg || "Profilni yangilashda xatolik yuz berdi")
+            setNotice(result?.msg || t("profile.saveFailed"))
         }
     }
 
@@ -361,12 +365,12 @@ export default function Profile() {
 
         const allowedTypes = ["image/png", "image/jpeg", "image/webp"]
         if (!allowedTypes.includes(file.type)) {
-            setNotice("Faqat PNG, JPG, JPEG yoki WEBP rasm yuklash mumkin")
+            setNotice(t("profile.avatar.wrongType"))
             return
         }
 
         if (file.size > 5 * 1024 * 1024) {
-            setNotice("Rasm hajmi 5 MB dan oshmasligi kerak")
+            setNotice(t("profile.avatar.tooBig"))
             return
         }
 
@@ -465,7 +469,7 @@ export default function Profile() {
             const naturalWidth = image.naturalWidth
             const naturalHeight = image.naturalHeight
             if (!areaSize || !naturalWidth || !naturalHeight) {
-                setNotice("Rasmni tayyorlashda xatolik yuz berdi")
+                setNotice(t("profile.avatar.prepareFailed"))
                 return
             }
 
@@ -487,7 +491,7 @@ export default function Profile() {
             )
 
             if (sourceSize <= 0) {
-                setNotice("Rasmni kesishda xatolik yuz berdi")
+                setNotice(t("profile.avatar.cropFailed"))
                 return
             }
 
@@ -497,7 +501,7 @@ export default function Profile() {
             const context = canvas.getContext("2d")
 
             if (!context) {
-                setNotice("Rasmni tayyorlashda xatolik yuz berdi")
+                setNotice(t("profile.avatar.prepareFailed"))
                 return
             }
 
@@ -517,7 +521,7 @@ export default function Profile() {
 
             const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92))
             if (!blob) {
-                setNotice("Rasmni tayyorlashda xatolik yuz berdi")
+                setNotice(t("profile.avatar.prepareFailed"))
                 return
             }
 
@@ -527,13 +531,13 @@ export default function Profile() {
             const token = localStorage.getItem("token") || ""
             const response = await fetch((import.meta.env.VITE_API_URL || "http://localhost:5000") + "/profile/avatar", {
                 method: "POST",
-                headers: token ? { Authorization: `Bearer ${token}` } : {},
+                headers: { "X-Lang": getLanguage(), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
                 body: data
             })
 
             const result = await response.json().catch(() => ({}))
             if (!response.ok) {
-                setNotice(result?.msg || "Rasmni yuklashda xatolik yuz berdi")
+                setNotice(result?.msg || t("profile.avatar.uploadFailed"))
                 return
             }
 
@@ -549,10 +553,10 @@ export default function Profile() {
             }
 
             closeCropModal()
-            setNotice("Profil rasmi muvaffaqiyatli yangilandi")
+            setNotice(t("profile.avatar.saved"), true)
             setTimeout(() => setNotice(""), 3000)
         } catch {
-            setNotice("Rasmni yuklashda xatolik yuz berdi")
+            setNotice(t("profile.avatar.uploadFailed"))
         } finally {
             setAvatarLoading(false)
         }
@@ -570,21 +574,26 @@ export default function Profile() {
         setSkills(skills.filter((_, index) => index !== indexToRemove))
     }
 
-    const getMembershipDuration = (dateString) => {
-        if (!dateString) return "Yangi a'zo"
+    // "3 oy" for the stat card; with ago = true "3 oy oldin" for the "joined" row.
+    const getMembershipDuration = (dateString, ago = false) => {
+        if (!dateString) return ago ? t("profile.membership.recently") : t("profile.membership.new")
 
         const createdDate = new Date(dateString)
-        if (Number.isNaN(createdDate.getTime())) return "Yangi a'zo"
+        if (Number.isNaN(createdDate.getTime())) return ago ? t("profile.membership.recently") : t("profile.membership.new")
 
         const diffDays = Math.max(1, Math.ceil(Math.abs(new Date() - createdDate) / (1000 * 60 * 60 * 24)))
 
-        if (diffDays < 30) return `${diffDays} kun`
+        if (diffDays < 30) return ago ? t("profile.membership.daysAgo", { count: diffDays }) : t("profile.membership.days", { count: diffDays })
         const diffMonths = Math.floor(diffDays / 30)
-        if (diffMonths < 12) return `${diffMonths} oy`
-        return `${(diffDays / 365).toFixed(1)} yil`
+        if (diffMonths < 12) return ago ? t("profile.membership.monthsAgo", { count: diffMonths }) : t("profile.membership.months", { count: diffMonths })
+        const diffYears = Number((diffDays / 365).toFixed(1))
+        const years = getLanguage() === "uz"
+            ? diffYears.toFixed(1)
+            : diffYears.toLocaleString(getLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+        return ago ? t("profile.membership.yearsAgo", { count: diffYears, years }) : t("profile.membership.years", { count: diffYears, years })
     }
 
-    const fullName = `${form.first_name} ${form.last_name}`.trim() || form.username || "Foydalanuvchi"
+    const fullName = `${form.first_name} ${form.last_name}`.trim() || form.username || t("profile.userFallback")
     const initials = fullName
         .split(" ")
         .filter(Boolean)
@@ -595,26 +604,26 @@ export default function Profile() {
     return (
         <>
         <AppLayout
-            title="Profil"
-            subtitle="Shaxsiy ma'lumotlaringiz, ko'nikmalaringiz va FinJob faoliyatingiz"
+            title={t("profile.title")}
+            subtitle={t("profile.subtitle")}
         >
             {initialLoad ? (
-                <div className="empty-state">Profil yuklanmoqda...</div>
+                <div className="empty-state">{t("profile.loading")}</div>
             ) : (
                 <div className="profile-page">
-                    {notice && (
-                        <div className={notice.includes("muvaffaqiyatli") ? "notice ok" : "notice warn"}>
-                            {notice}
+                    {notice.text && (
+                        <div className={notice.ok ? "notice ok" : "notice warn"}>
+                            {notice.text}
                         </div>
                     )}
 
                     <section className="profile-hero card">
                         <div className="profile-identity">
-                            <label className="profile-avatar-wrap" title="Profil rasmini o'zgartirish">
+                            <label className="profile-avatar-wrap" title={t("profile.avatar.change")}>
                                 <div className="profile-avatar">
-                                    {avatarUrl ? <img src={(import.meta.env.VITE_API_URL || "http://localhost:5000") + avatarUrl} alt="Profil rasmi" /> : initials}
+                                    {avatarUrl ? <img src={(import.meta.env.VITE_API_URL || "http://localhost:5000") + avatarUrl} alt={t("profile.avatar.alt")} /> : initials}
                                     {isEditing && (
-                                        <span className="profile-avatar-edit" aria-label="Profil rasmini yuklash">
+                                        <span className="profile-avatar-edit" aria-label={t("profile.avatar.upload")}>
                                             {avatarLoading ? "..." : "✎"}
                                         </span>
                                     )}
@@ -626,17 +635,17 @@ export default function Profile() {
                             <div className="profile-identity-text">
                                 <div className="profile-name-row">
                                     <h2>{fullName}</h2>
-                                    <span className="profile-role">{form.role === "admin" ? "Administrator" : "Foydalanuvchi"}</span>
+                                    <span className="profile-role">{form.role === "admin" ? t("profile.role.admin") : t("profile.role.user")}</span>
                                 </div>
-                                <p>@{form.username || "foydalanuvchi"}</p>
-                                <span>{form.email || "Elektron pochta kiritilmagan"}</span>
+                                <p>@{form.username || t("profile.usernameFallback")}</p>
+                                <span>{form.email || t("profile.noEmail")}</span>
                             </div>
                         </div>
 
                         <div className="profile-hero-actions">
                             {!isEditing && (
                                 <button className="btn btn-primary" onClick={startEditing}>
-                                    Profilni tahrirlash
+                                    {t("profile.edit")}
                                 </button>
                             )}
                         </div>
@@ -646,28 +655,28 @@ export default function Profile() {
                         <div className="profile-stat card">
                             <span className="profile-stat-icon">01</span>
                             <div>
-                                <div className="stat-label">Yaratilgan ishlar</div>
+                                <div className="stat-label">{t("profile.stats.posted")}</div>
                                 <div className="stat-value">{form.created_jobs_count}</div>
                             </div>
                         </div>
                         <div className="profile-stat card">
                             <span className="profile-stat-icon">02</span>
                             <div>
-                                <div className="stat-label">Bajarilgan ishlar</div>
+                                <div className="stat-label">{t("profile.stats.completed")}</div>
                                 <div className="stat-value">{form.completed_jobs_count}</div>
                             </div>
                         </div>
                         <div className="profile-stat card">
                             <span className="profile-stat-icon">03</span>
                             <div>
-                                <div className="stat-label">O'rtacha reyting</div>
+                                <div className="stat-label">{t("profile.stats.rating")}</div>
                                 <div className="stat-value">{Number(form.avg_rating).toFixed(1)} <small>★</small></div>
                             </div>
                         </div>
                         <div className="profile-stat card">
                             <span className="profile-stat-icon">04</span>
                             <div>
-                                <div className="stat-label">FinJob'da</div>
+                                <div className="stat-label">{t("profile.stats.onFinJob")}</div>
                                 <div className="stat-value profile-stat-small">{getMembershipDuration(form.created_at)}</div>
                             </div>
                         </div>
@@ -676,14 +685,14 @@ export default function Profile() {
                     <section className="profile-wallet-card">
                         <div className="profile-wallet-top">
                             <div>
-                                <span className="profile-wallet-eyebrow">HAMYON</span>
-                                <h3>FinJob balansingiz</h3>
-                                <p>To‘lovlardan tushgan mablag‘ va wallet faoliyatingiz.</p>
+                                <span className="profile-wallet-eyebrow">{t("profile.wallet.eyebrow")}</span>
+                                <h3>{t("profile.wallet.title")}</h3>
+                                <p>{t("profile.wallet.text")}</p>
                             </div>
                             <div className="profile-wallet-balance">
-                                <span>Joriy balans</span>
-                                <strong>{Number(form.balance).toLocaleString("uz-UZ")}</strong>
-                                <small>UZS</small>
+                                <span>{t("profile.wallet.balance")}</span>
+                                <strong>{Number(form.balance).toLocaleString(getLocale())}</strong>
+                                <small>{t("profile.wallet.currency")}</small>
                             </div>
                         </div>
                         {depositMessage && (
@@ -692,9 +701,9 @@ export default function Profile() {
                                 {depositTracking.deposit_id && !depositTracking.polling && (isOpenDeposit(depositTracking) || depositTracking.status === "error") && (
                                     <div className="profile-deposit-actions">
                                         {isOpenDeposit(depositTracking) && isSafeCheckoutUrl(depositTracking.checkout_url) && (
-                                            <button type="button" className="btn btn-secondary" onClick={() => window.location.assign(depositTracking.checkout_url)}>To‘lovni davom ettirish</button>
+                                            <button type="button" className="btn btn-secondary" onClick={() => window.location.assign(depositTracking.checkout_url)}>{t("profile.wallet.continuePayment")}</button>
                                         )}
-                                        <button type="button" className="btn btn-secondary" onClick={() => followDeposit(depositTracking.deposit_id)}>Holatni yangilash</button>
+                                        <button type="button" className="btn btn-secondary" onClick={() => followDeposit(depositTracking.deposit_id)}>{t("profile.wallet.refreshStatus")}</button>
                                     </div>
                                 )}
                             </div>
@@ -702,65 +711,65 @@ export default function Profile() {
                         <div className="profile-wallet-controls">
                             {depositConfig?.enabled && (
                                 <button type="button" className="profile-wallet-deposit-btn" onClick={() => { setDepositOpen((current) => !current); setDepositError("") }}>
-                                    {depositOpen ? "Yopish" : "Walletni to‘ldirish"}
+                                    {depositOpen ? t("profile.close") : t("profile.wallet.topUp")}
                                 </button>
                             )}
                             {depositConfig && !depositConfig.enabled && (
-                                <span className="profile-deposit-disabled">Payme orqali to‘ldirish hozircha mavjud emas.</span>
+                                <span className="profile-deposit-disabled">{t("profile.wallet.topUpUnavailable")}</span>
                             )}
                             <button type="button" className="profile-wallet-withdraw-btn" onClick={() => setWithdrawOpen((current) => !current)} disabled={walletLoading || Number(form.balance) <= 0}>
-                                {withdrawOpen ? "Yopish" : "Yechib olish"}
+                                {withdrawOpen ? t("profile.close") : t("profile.wallet.withdraw")}
                             </button>
-                            <span>Hozircha test wallet ishlatilmoqda. Yechib olishda qo‘shimcha komissiya olinmaydi.</span>
+                            <span>{t("profile.wallet.testNote")}</span>
                         </div>
                         {depositOpen && depositConfig?.enabled && (
                             <form className="profile-withdraw-box profile-deposit-box" onSubmit={submitDeposit}>
                                 <div className="profile-withdraw-field">
-                                    <label htmlFor="deposit-amount">To‘ldirish summasi (UZS)</label>
+                                    <label htmlFor="deposit-amount">{t("profile.wallet.topUpAmount")}</label>
                                     <div className="profile-withdraw-row">
-                                        <input id="deposit-amount" className="input" type="text" inputMode="numeric" autoComplete="off" placeholder="Masalan: 100000" value={depositAmount} onChange={(e) => setDepositAmount(e.target.value.replace(/[^\d]/g, ""))} />
+                                        <input id="deposit-amount" className="input" type="text" inputMode="numeric" autoComplete="off" placeholder={t("profile.wallet.amountPlaceholder")} value={depositAmount} onChange={(e) => setDepositAmount(e.target.value.replace(/[^\d]/g, ""))} />
                                     </div>
                                     <div className="profile-deposit-chips">
                                         {[50000, 100000, 500000, 1000000].map((value) => (
-                                            <button type="button" key={value} className="btn btn-secondary" onClick={() => setDepositAmount(String(value))}>{value.toLocaleString("uz-UZ")}</button>
+                                            <button type="button" key={value} className="btn btn-secondary" onClick={() => setDepositAmount(String(value))}>{value.toLocaleString(getLocale())}</button>
                                         ))}
                                     </div>
                                     <div className="profile-deposit-method">
                                         <label><input type="radio" name="deposit-method" value="payme" checked readOnly /> Payme</label>
-                                        <small>Siz Payme rasmiy to‘lov sahifasiga o‘tasiz. Karta ma’lumotlari FinJob’da saqlanmaydi.</small>
+                                        <small>{t("profile.wallet.paymeNote")}</small>
                                     </div>
-                                    {depositConfig?.test_mode && <small className="profile-deposit-test">Test rejimi: bu sinov to‘lovi.</small>}
+                                    {depositConfig?.test_mode && <small className="profile-deposit-test">{t("profile.wallet.testMode")}</small>}
                                     {depositError && <small className="profile-deposit-error" role="alert">{depositError}</small>}
                                 </div>
                                 <button type="submit" className="btn btn-success" disabled={depositLoading || !depositAmount}>
-                                    {depositLoading ? "Payme ochilmoqda..." : "Walletni to‘ldirish"}
+                                    {depositLoading ? t("profile.wallet.openingPayme") : t("profile.wallet.topUp")}
                                 </button>
                             </form>
                         )}
                         {withdrawOpen && (
                             <form className="profile-withdraw-box" onSubmit={submitWithdrawal}>
                                 <div className="profile-withdraw-field">
-                                    <label>Yechib olinadigan summa</label>
+                                    <label>{t("profile.wallet.withdrawAmount")}</label>
                                     <div className="profile-withdraw-row">
-                                        <input className="input" type="number" min="1" max={Number(form.balance || 0)} step="0.01" placeholder="Masalan: 100000" value={withdrawAmount} onChange={(e) => setWithdrawAmount(e.target.value)} />
-                                        <button type="button" className="btn btn-secondary" onClick={() => setWithdrawAmount(String(Number(form.balance || 0)))}>Hammasini olish</button>
+                                        <input className="input" type="number" min="1" max={Number(form.balance || 0)} step="0.01" placeholder={t("profile.wallet.amountPlaceholder")} value={withdrawAmount} onChange={(e) => setWithdrawAmount(e.target.value)} />
+                                        <button type="button" className="btn btn-secondary" onClick={() => setWithdrawAmount(String(Number(form.balance || 0)))}>{t("profile.wallet.withdrawAll")}</button>
                                     </div>
                                 </div>
                                 <button type="submit" className="btn btn-success" disabled={withdrawLoading || !withdrawAmount}>
-                                    {withdrawLoading ? "Yechilmoqda..." : "Tasdiqlash"}
+                                    {withdrawLoading ? t("profile.wallet.withdrawing") : t("profile.wallet.confirm")}
                                 </button>
                             </form>
                         )}
                         <div className="profile-wallet-history">
                             <div className="profile-wallet-history-head">
                                 <div>
-                                    <span className="profile-wallet-eyebrow">TARIX</span>
-                                    <h4>So‘nggi tranzaksiyalar</h4>
+                                    <span className="profile-wallet-eyebrow">{t("profile.wallet.historyEyebrow")}</span>
+                                    <h4>{t("profile.wallet.historyTitle")}</h4>
                                 </div>
-                                <span>{walletTransactions.length} ta</span>
+                                <span>{t("profile.wallet.historyCount", { count: walletTransactions.length })}</span>
                             </div>
                             {walletLoading ? (
-                                <div className="profile-wallet-empty">Tranzaksiyalar yuklanmoqda...</div>
+                                <div className="profile-wallet-empty">{t("profile.wallet.historyLoading")}</div>
                             ) : walletTransactions.length ? (
                                 <div className="profile-wallet-transactions">
                                     {walletTransactions.slice(0, 8).map((transaction, index) => {
@@ -774,14 +783,14 @@ export default function Profile() {
                                                     <span>{formatWalletDate(transaction.created_at)}</span>
                                                 </div>
                                                 <div className={income ? "profile-wallet-transaction-amount income" : "profile-wallet-transaction-amount outcome"}>
-                                                    {income ? "+" : "−"}{Math.abs(amount).toLocaleString("uz-UZ")} UZS
+                                                    {income ? "+" : "−"}{formatMoney(Math.abs(amount))}
                                                 </div>
                                             </div>
                                         )
                                     })}
                                 </div>
                             ) : (
-                                <div className="profile-wallet-empty">Hali tranzaksiyalar mavjud emas.</div>
+                                <div className="profile-wallet-empty">{t("profile.wallet.historyEmpty")}</div>
                             )}
                         </div>
                     </section>
@@ -789,16 +798,16 @@ export default function Profile() {
                         <section className="card">
                             <div className="profile-section-head">
                                 <div>
-                                    <span className="profile-eyebrow">HISOB</span>
-                                    <h3 className="section-title">Shaxsiy ma'lumotlar</h3>
+                                    <span className="profile-eyebrow">{t("profile.info.eyebrow")}</span>
+                                    <h3 className="section-title">{t("profile.info.title")}</h3>
                                 </div>
-                                {!isEditing && <span className="profile-status">Ko'rish rejimi</span>}
+                                {!isEditing && <span className="profile-status">{t("profile.viewOnly")}</span>}
                             </div>
 
                             <form className="form" onSubmit={submit}>
                                 <div className="form-row">
                                     <div>
-                                        <label className="helper profile-label">Ism</label>
+                                        <label className="helper profile-label">{t("profile.info.firstName")}</label>
                                         <input
                                             className="input"
                                             value={form.first_name}
@@ -808,7 +817,7 @@ export default function Profile() {
                                         />
                                     </div>
                                     <div>
-                                        <label className="helper profile-label">Familiya</label>
+                                        <label className="helper profile-label">{t("profile.info.lastName")}</label>
                                         <input
                                             className="input"
                                             value={form.last_name}
@@ -821,7 +830,7 @@ export default function Profile() {
 
                                 <div className="form-row">
                                     <div>
-                                        <label className="helper profile-label">Tug'ilgan sana</label>
+                                        <label className="helper profile-label">{t("profile.info.birthday")}</label>
                                         <input
                                             className="input"
                                             type="date"
@@ -832,7 +841,7 @@ export default function Profile() {
                                         />
                                     </div>
                                     <div>
-                                        <label className="helper profile-label">Foydalanuvchi nomi</label>
+                                        <label className="helper profile-label">{t("profile.info.username")}</label>
                                         <input
                                             className="input"
                                             value={form.username}
@@ -844,7 +853,7 @@ export default function Profile() {
                                 </div>
 
                                 <div>
-                                    <label className="helper profile-label">Elektron pochta manzili</label>
+                                    <label className="helper profile-label">{t("profile.info.email")}</label>
                                     <input
                                         className="input"
                                         type="email"
@@ -856,23 +865,23 @@ export default function Profile() {
                                 </div>
 
                                 <div>
-                                    <label className="helper profile-label">O'zingiz haqingizda</label>
+                                    <label className="helper profile-label">{t("profile.info.about")}</label>
                                     <textarea
                                         className="textarea"
                                         value={form.bio}
                                         onChange={(e) => setForm({ ...form, bio: e.target.value })}
                                         disabled={!isEditing}
-                                        placeholder="O‘zingiz, tajribangiz yoki xizmatlaringiz haqida qisqacha yozing..."
+                                        placeholder={t("profile.info.aboutPlaceholder")}
                                     />
                                 </div>
 
                                 {isEditing && (
                                     <div className="profile-form-actions">
                                         <button type="submit" className="btn btn-primary" disabled={loading}>
-                                            {loading ? "Saqlanmoqda..." : "O‘zgarishlarni saqlash"}
+                                            {loading ? t("profile.saving") : t("profile.saveChanges")}
                                         </button>
                                         <button type="button" className="btn btn-secondary" onClick={cancelEditing}>
-                                            Bekor qilish
+                                            {t("profile.cancel")}
                                         </button>
                                     </div>
                                 )}
@@ -883,8 +892,8 @@ export default function Profile() {
                             <section className="card">
                                 <div className="profile-section-head">
                                     <div>
-                                        <span className="profile-eyebrow">KO‘NIKMALAR</span>
-                                        <h3 className="section-title">Ko'nikmalar</h3>
+                                        <span className="profile-eyebrow">{t("profile.skills.eyebrow")}</span>
+                                        <h3 className="section-title">{t("profile.skills.title")}</h3>
                                     </div>
                                     <span className="profile-count">{skills.length}</span>
                                 </div>
@@ -895,7 +904,7 @@ export default function Profile() {
                                             <span key={index} className="profile-skill">
                                                 {skill}
                                                 {isEditing && (
-                                                    <button type="button" onClick={() => removeSkill(index)} aria-label={`Olib tashlash: ${skill}`}>
+                                                    <button type="button" onClick={() => removeSkill(index)} aria-label={t("profile.skills.remove", { skill })}>
                                                         ×
                                                     </button>
                                                 )}
@@ -904,8 +913,8 @@ export default function Profile() {
                                     </div>
                                 ) : (
                                     <div className="profile-empty">
-                                        <strong>Hali ko'nikmalar qo'shilmagan</strong>
-                                        <span>Tahrirlash rejimida o‘zingizga mos ko‘nikmalarni qo‘shing.</span>
+                                        <strong>{t("profile.skills.empty")}</strong>
+                                        <span>{t("profile.skills.emptyHint")}</span>
                                     </div>
                                 )}
 
@@ -919,7 +928,7 @@ export default function Profile() {
                                                 setServiceSearch("")
                                             }}
                                         >
-                                            {showServicePicker ? "Yopish" : "Qo‘shish"}
+                                            {showServicePicker ? t("profile.close") : t("profile.skills.add")}
                                         </button>
 
                                         {showServicePicker && (
@@ -929,7 +938,7 @@ export default function Profile() {
                                                         autoFocus
                                                         className="input"
                                                         type="search"
-                                                        placeholder="Xizmat qidiring..."
+                                                        placeholder={t("profile.skills.search")}
                                                         value={serviceSearch}
                                                         onChange={(e) => setServiceSearch(e.target.value)}
                                                     />
@@ -947,7 +956,7 @@ export default function Profile() {
                                                                 {service.name}
                                                             </button>
                                                         )) : (
-                                                            <div className="empty-state">Bunday xizmat topilmadi</div>
+                                                            <div className="empty-state">{t("profile.skills.notFound")}</div>
                                                         )
                                                     ) : (
                                                         serviceTree.map((node) => (
@@ -967,7 +976,7 @@ export default function Profile() {
                                         <input
                                             className="input"
                                             type="text"
-                                            placeholder="Boshqa ko‘nikma..."
+                                            placeholder={t("profile.skills.other")}
                                             value={newSkill}
                                             onChange={(e) => setNewSkill(e.target.value)}
                                             onKeyDown={(e) => {
@@ -982,18 +991,18 @@ export default function Profile() {
                             </section>
 
                             <section className="card profile-info-card">
-                                <span className="profile-eyebrow">HISOB HOLATI</span>
+                                <span className="profile-eyebrow">{t("profile.account.eyebrow")}</span>
                                 <div className="profile-info-row">
-                                    <span>Holat</span>
-                                    <strong><i className="profile-online-dot" /> Faol</strong>
+                                    <span>{t("profile.account.status")}</span>
+                                    <strong><i className="profile-online-dot" /> {t("profile.account.active")}</strong>
                                 </div>
                                 <div className="profile-info-row">
-                                    <span>Ro‘yxatdan o‘tgan</span>
-                                    <strong>{getMembershipDuration(form.created_at)} oldin</strong>
+                                    <span>{t("profile.account.joined")}</span>
+                                    <strong>{getMembershipDuration(form.created_at, true)}</strong>
                                 </div>
                                 <div className="profile-info-row">
-                                    <span>Hisob turi</span>
-                                    <strong>{form.role === "admin" ? "Administrator" : "Standart"}</strong>
+                                    <span>{t("profile.account.type")}</span>
+                                    <strong>{form.role === "admin" ? t("profile.account.admin") : t("profile.account.standard")}</strong>
                                 </div>
                             </section>
                         </div>
@@ -1002,9 +1011,9 @@ export default function Profile() {
                 <section className="card" style={{ marginTop: 18 }}>
                     <div className="profile-section-head">
                         <div>
-                            <span className="profile-eyebrow">PORTFOLIO</span>
-                            <h3 className="section-title">Ish namunalari</h3>
-                            <p className="muted">Bajargan loyihalaringizni qisqacha ko‘rsating.</p>
+                            <span className="profile-eyebrow">{t("profile.portfolio.eyebrow")}</span>
+                            <h3 className="section-title">{t("profile.portfolio.title")}</h3>
+                            <p className="muted">{t("profile.portfolio.hint")}</p>
                         </div>
                         <span className="profile-count">{portfolio.length}/3</span>
                     </div>
@@ -1027,12 +1036,12 @@ export default function Profile() {
                                             <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 8 }}>
                                                 {item.url && (
                                                     <a href={item.url} target="_blank" rel="noreferrer">
-                                                        Loyihani ko‘rish →
+                                                        {t("profile.portfolio.viewProject")} →
                                                     </a>
                                                 )}
                                                 {item.file_url && (
                                                     <a href={(import.meta.env.VITE_API_URL || "http://localhost:5000") + item.file_url} target="_blank" rel="noreferrer">
-                                                        {item.file_name || "Portfolio faylini ochish"} →
+                                                        {item.file_name || t("profile.portfolio.openFile")} →
                                                     </a>
                                                 )}
                                             </div>
@@ -1044,13 +1053,13 @@ export default function Profile() {
                                                 const result = await api(`/portfolio/${item.id}`, { method: "DELETE", token: localStorage.getItem("token") || "" })
                                                 if (result?.ok) {
                                                     setPortfolio((items) => items.filter((current) => current.id !== item.id))
-                                                    setNotice("Portfolio o‘chirildi.")
+                                                    setNotice(t("profile.portfolio.deleted"), true)
                                                 } else {
-                                                    setNotice(result?.msg || "Portfolio o‘chirilmadi.")
+                                                    setNotice(result?.msg || t("profile.portfolio.deleteFailed"))
                                                 }
                                             }}
                                         >
-                                            O‘chirish
+                                            {t("profile.portfolio.delete")}
                                         </button>
                                     </div>
                                 </article>
@@ -1058,14 +1067,14 @@ export default function Profile() {
                         </div>
                     ) : (
                         <div className="profile-empty" style={{ marginBottom: 14 }}>
-                            <strong>Hali portfolio yo‘q</strong>
-                            <span>Kamida 1–2 ta yaxshi ish namunasi qo‘shish profilingizni kuchaytiradi.</span>
+                            <strong>{t("profile.portfolio.empty")}</strong>
+                            <span>{t("profile.portfolio.emptyHint")}</span>
                         </div>
                     )}
 
                     {portfolio.length >= 3 && (
                         <div className="notice" style={{ marginTop: 12 }}>
-                            Portfolio limiti to‘ldi: <strong>{portfolio.length}/3</strong>. Yangi portfolio qo‘shish uchun avval mavjud portfolioingizdan birini o‘chiring.
+                            {t("profile.portfolio.limit")}
                         </div>
                     )}
 
@@ -1075,15 +1084,15 @@ export default function Profile() {
                         onSubmit={async (event) => {
                             event.preventDefault()
                             if (portfolio.length >= 3) {
-                                setNotice("Siz maksimal 3 ta portfolio qo‘sha olasiz. Yangi portfolio qo‘shish uchun avval bittasini o‘chiring.")
+                                setNotice(t("profile.portfolio.limit"))
                                 return
                             }
                             if (!portfolioFile && !portfolioForm.title.trim()) {
-                                setNotice("Portfolio nomini kiriting yoki fayl tanlang.")
+                                setNotice(t("profile.portfolio.needTitle"))
                                 return
                             }
                             if (portfolioFile && portfolioFile.size > 10 * 1024 * 1024) {
-                                setNotice("Portfolio fayli 10 MB dan oshmasligi kerak.")
+                                setNotice(t("profile.portfolio.fileTooBig"))
                                 return
                             }
 
@@ -1118,28 +1127,28 @@ export default function Profile() {
                                 setPortfolioForm({ title: "", description: "", url: "" })
                                 setPortfolioFile(null)
                                 if (portfolioFileRef.current) portfolioFileRef.current.value = ""
-                                setNotice("Portfolio qo‘shildi.")
+                                setNotice(t("profile.portfolio.added"), true)
                             } else {
-                                setNotice(result?.msg || "Portfolio qo‘shilmadi.")
+                                setNotice(result?.msg || t("profile.portfolio.addFailed"))
                             }
                         }}
                     >
                         <div className="form-row">
                             <label>
-                                <span className="helper profile-label">Loyiha nomi</span>
-                                <input className="input" maxLength={120} value={portfolioForm.title} onChange={(e) => setPortfolioForm({ ...portfolioForm, title: e.target.value })} placeholder="Masalan: FinJob marketplace" />
+                                <span className="helper profile-label">{t("profile.portfolio.name")}</span>
+                                <input className="input" maxLength={120} value={portfolioForm.title} onChange={(e) => setPortfolioForm({ ...portfolioForm, title: e.target.value })} placeholder={t("profile.portfolio.namePlaceholder")} />
                             </label>
                             <label>
-                                <span className="helper profile-label">Havola</span>
+                                <span className="helper profile-label">{t("profile.portfolio.link")}</span>
                                 <input className="input" type="url" value={portfolioForm.url} onChange={(e) => setPortfolioForm({ ...portfolioForm, url: e.target.value })} placeholder="https://..." />
                             </label>
                         </div>
                         <label>
-                            <span className="helper profile-label">Qisqa tavsif</span>
-                            <textarea className="textarea" maxLength={2000} value={portfolioForm.description} onChange={(e) => setPortfolioForm({ ...portfolioForm, description: e.target.value })} placeholder="Loyihada nima qildingiz?" />
+                            <span className="helper profile-label">{t("profile.portfolio.description")}</span>
+                            <textarea className="textarea" maxLength={2000} value={portfolioForm.description} onChange={(e) => setPortfolioForm({ ...portfolioForm, description: e.target.value })} placeholder={t("profile.portfolio.descriptionPlaceholder")} />
                         </label>
                         <label>
-                            <span className="helper profile-label">Portfolio fayli</span>
+                            <span className="helper profile-label">{t("profile.portfolio.file")}</span>
                             <input
                                 ref={portfolioFileRef}
                                 className="input"
@@ -1154,17 +1163,17 @@ export default function Profile() {
                                     if (file.size > 10 * 1024 * 1024) {
                                         event.target.value = ""
                                         setPortfolioFile(null)
-                                        setNotice("Portfolio fayli 10 MB dan oshmasligi kerak.")
+                                        setNotice(t("profile.portfolio.fileTooBig"))
                                         return
                                     }
                                     setPortfolioFile(file)
                                     setNotice("")
                                 }}
                             />
-                            <span className="helper">PDF, DOC, DOCX, PNG, JPG yoki WEBP. Maksimal hajm: 10 MB.</span>
+                            <span className="helper">{t("profile.portfolio.fileHint")}</span>
                         </label>
                         <button className="btn btn-primary" type="submit" disabled={portfolioLoading}>
-                            {portfolioLoading ? "Saqlanmoqda..." : "Portfolio qo‘shish"}
+                            {portfolioLoading ? t("profile.saving") : t("profile.portfolio.add")}
                         </button>
                     </form>
                 </section>
@@ -1172,13 +1181,13 @@ export default function Profile() {
             )}
         </AppLayout>
         {cropImageUrl && (
-                <div className="avatar-crop-backdrop" role="dialog" aria-modal="true" aria-label="Profil rasmini kesish">
+                <div className="avatar-crop-backdrop" role="dialog" aria-modal="true" aria-label={t("profile.crop.dialog")}>
                     <div className="avatar-crop-modal">
                         <div className="avatar-crop-head">
                             <div>
-                                <span className="profile-eyebrow">PROFIL RASMI</span>
-                                <h3 className="section-title">Rasmni joylashtiring</h3>
-                                <p>Sichqoncha bilan rasmni suring va kerakli joyni dumaloq oynaga moslang.</p>
+                                <span className="profile-eyebrow">{t("profile.crop.eyebrow")}</span>
+                                <h3 className="section-title">{t("profile.crop.title")}</h3>
+                                <p>{t("profile.crop.hint")}</p>
                             </div>
                             <button type="button" className="avatar-crop-close" onClick={closeCropModal} disabled={avatarLoading}>×</button>
                         </div>
@@ -1194,7 +1203,7 @@ export default function Profile() {
                             <img
                                 ref={cropImageRef}
                                 src={cropImageUrl}
-                                alt="Profil rasmi tanlovi"
+                                alt={t("profile.crop.previewAlt")}
                                 draggable="false"
                                 style={{width: `${cropImageSize.width}px`, height: `${cropImageSize.height}px`, transform: `translate(calc(-50% + ${cropOffset.x}px), calc(-50% + ${cropOffset.y}px)) scale(${cropZoom})`}}
                                 onLoad={(event) => {
@@ -1214,7 +1223,7 @@ export default function Profile() {
 
                         <div className="avatar-crop-controls">
                             <div className="avatar-crop-zoom-row">
-                                <span className="avatar-crop-zoom-label">Zoom</span>
+                                <span className="avatar-crop-zoom-label">{t("profile.crop.zoom")}</span>
                                 <input
                                     type="range"
                                     min="1"
@@ -1227,16 +1236,16 @@ export default function Profile() {
                                 <strong>{Math.round(cropZoom * 100)}%</strong>
                             </div>
                             <button type="button" className="btn btn-secondary avatar-crop-reset" onClick={resetCrop} disabled={avatarLoading}>
-                                Markazga qaytarish
+                                {t("profile.crop.reset")}
                             </button>
                         </div>
 
                         <div className="avatar-crop-actions">
                             <button type="button" className="btn btn-secondary" onClick={closeCropModal} disabled={avatarLoading}>
-                                Bekor qilish
+                                {t("profile.cancel")}
                             </button>
                             <button type="button" className="btn btn-primary" onClick={saveCroppedAvatar} disabled={avatarLoading}>
-                                {avatarLoading ? "Saqlanmoqda..." : "Rasmni saqlash"}
+                                {avatarLoading ? t("profile.saving") : t("profile.crop.save")}
                             </button>
                         </div>
                     </div>

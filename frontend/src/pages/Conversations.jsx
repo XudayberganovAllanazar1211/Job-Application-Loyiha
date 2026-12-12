@@ -3,20 +3,22 @@ import { useLocation } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import ConversationList from "../chat/ConversationList"
 import { useConversations } from "../chat/useConversations"
+import { t } from "../i18n/index.js"
 
 export default function Conversations() {
     const location = useLocation()
     const token = localStorage.getItem("token") || ""
     const me = JSON.parse(localStorage.getItem("user") || "null")
     const { items, loading, error } = useConversations(token)
-    const [notice, setNotice] = useState(location.state?.notice || "")
+    // The chat page passes a translation key, so the notice follows the current language.
+    const [notice, setNotice] = useState(location.state?.noticeKey ? t(location.state.noticeKey) : location.state?.notice || "")
 
     return (
-        <AppLayout title="Suhbatlar" subtitle="Barcha ishlar bo‘yicha yozishmalar." fullBleed>
+        <AppLayout title={t("chat.list.title")} subtitle={t("chat.list.subtitle")} fullBleed>
             {notice && (
                 <div className="notice warn msgr-notice">
                     {notice}
-                    <button type="button" className="msgr-notice-close" onClick={() => setNotice("")} aria-label="Yopish">×</button>
+                    <button type="button" className="msgr-notice-close" onClick={() => setNotice("")} aria-label={t("chat.common.close")}>×</button>
                 </div>
             )}
             <div className="messenger messenger-list-only">
@@ -24,8 +26,8 @@ export default function Conversations() {
                 <section className="msgr-thread msgr-placeholder" aria-hidden="true">
                     <div className="msgr-placeholder-inner">
                         <span className="msgr-placeholder-icon">💬</span>
-                        <h3>Suhbatni tanlang</h3>
-                        <p>Chap tomondagi ro‘yxatdan suhbatni oching. Xabarlar har bir ish bo‘yicha alohida saqlanadi.</p>
+                        <h3>{t("chat.placeholder.title")}</h3>
+                        <p>{t("chat.placeholder.text")}</p>
                     </div>
                 </section>
             </div>

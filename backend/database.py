@@ -127,6 +127,13 @@ class DB:
                 created_at TEXT NOT NULL
             )
         """)
+        # Translatable notifications keep their message key and parameters, so they can be
+        # shown in each reader's language; title/message hold the Uzbek text as a fallback.
+        notification_columns = [row[1] for row in cursor.execute("PRAGMA table_info(notifications)").fetchall()]
+        if "i18n_key" not in notification_columns:
+            cursor.execute("ALTER TABLE notifications ADD COLUMN i18n_key TEXT DEFAULT ''")
+        if "i18n_params" not in notification_columns:
+            cursor.execute("ALTER TABLE notifications ADD COLUMN i18n_params TEXT DEFAULT ''")
 
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS reports(

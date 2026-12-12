@@ -4,28 +4,33 @@ import { api } from "../api"
 import Icon from "./Icon"
 import { useNow } from "../useNow"
 import BrandLogo from "./BrandLogo"
+import LanguageSwitcher from "./LanguageSwitcher"
+import { getLocale, t } from "../i18n/index.js"
+import { toggleNewYear, useNewYear } from "../newYear"
 
+// Labels are translation keys; t() runs during render so they follow the chosen language.
 const navItems = [
-    ["/", "Bosh sahifa", "home"],
-    ["/jobs", "Ishlar", "briefcase"],
-    ["/create", "Ish yaratish", "plus"],
-    ["/payments", "To‘lovlar", "wallet"],
-    ["/leaderboard", "Reyting", "trophy"]
+    ["/", "layout.nav.home", "home"],
+    ["/jobs", "layout.nav.jobs", "briefcase"],
+    ["/create", "layout.nav.postShort", "plus"],
+    ["/payments", "layout.nav.payments", "wallet"],
+    ["/leaderboard", "layout.nav.leaderboard", "trophy"]
 ]
 
-// Desktop masthead links. "Ish yaratish" is a separate call-to-action button.
+// Desktop masthead links. "Post a job" is a separate call-to-action button.
 const mastheadItems = [
-    ["/", "Bosh sahifa"],
-    ["/jobs", "Ishlar"],
-    ["/conversations", "Suhbatlar"],
-    ["/payments", "To‘lovlar"],
-    ["/leaderboard", "Reyting"]
+    ["/", "layout.nav.home"],
+    ["/jobs", "layout.nav.jobs"],
+    ["/conversations", "layout.nav.chats"],
+    ["/payments", "layout.nav.payments"],
+    ["/leaderboard", "layout.nav.leaderboard"]
 ]
 
 export default function AppLayout({ title, subtitle, children, fullBleed = false, hideHeader = false }) {
     const navigate = useNavigate()
     const location = useLocation()
     const [theme, setTheme] = useState(() => localStorage.getItem("finjob-theme") || "light")
+    const newYear = useNewYear()
     const [notifications, setNotifications] = useState([])
     const [unreadNotifications, setUnreadNotifications] = useState(0)
     const [unreadMessages, setUnreadMessages] = useState(0)
@@ -38,7 +43,7 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
     const [user, setUser] = useState(() => JSON.parse(localStorage.getItem("user") || "null"))
     const isAdmin = user?.role === "admin"
     const mobileNavItems = [navItems[0], navItems[2], navItems[1], navItems[3]]
-    const fullName = [user?.first_name, user?.last_name].filter(Boolean).join(" ") || user?.username || "Mehmon"
+    const fullName = [user?.first_name, user?.last_name].filter(Boolean).join(" ") || user?.username || t("layout.account.guest")
     const initials = fullName.split(" ").map((part) => part[0]).join("").slice(0, 2).toUpperCase()
     const avatarSrc = user?.avatar_url
         ? (user.avatar_url.startsWith("http://") || user.avatar_url.startsWith("https://")
@@ -87,18 +92,18 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
 
     const now = useNow(60000)
     const formatNotificationTime = (dateString) => {
-        if (!dateString) return "Vaqt noma'lum"
+        if (!dateString) return t("layout.time.unknown")
         const value = new Date(String(dateString).replace(" ", "T"))
-        if (Number.isNaN(value.getTime())) return "Vaqt noma'lum"
+        if (Number.isNaN(value.getTime())) return t("layout.time.unknown")
         const seconds = Math.max(0, Math.floor((now - value.getTime()) / 1000))
-        if (seconds < 60) return "Hozirgina"
+        if (seconds < 60) return t("layout.time.justNow")
         const minutes = Math.floor(seconds / 60)
-        if (minutes < 60) return `${minutes} daqiqa oldin`
+        if (minutes < 60) return t("layout.time.minutesAgo", { count: minutes })
         const hours = Math.floor(minutes / 60)
-        if (hours < 24) return `${hours} soat oldin`
+        if (hours < 24) return t("layout.time.hoursAgo", { count: hours })
         const days = Math.floor(hours / 24)
-        if (days < 7) return `${days} kun oldin`
-        return value.toLocaleDateString("uz-UZ", { day: "2-digit", month: "short" })
+        if (days < 7) return t("layout.time.daysAgo", { count: days })
+        return value.toLocaleDateString(getLocale(), { day: "2-digit", month: "short" })
     }
 
     useEffect(() => {
@@ -166,7 +171,7 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
     }, [showNotifications])
 
     // Opening the panel no longer marks everything as read; each notification is
-    // marked when it is opened, or all at once with "Hammasini o‘qildi".
+    // marked when it is opened, or all at once with the "mark all as read" button.
     const openNotifications = () => {
         setShowNotifications((value) => !value)
     }
@@ -213,27 +218,27 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
 
     const notificationsMenu = (
         <div className="notification-wrap" ref={notificationRef}>
-            <button className="masthead-icon-btn notification-button" type="button" onClick={openNotifications} aria-label="Bildirishnomalar" aria-expanded={showNotifications}>
+            <button className="masthead-icon-btn notification-button" type="button" onClick={openNotifications} aria-label={t("layout.notifications.title")} aria-expanded={showNotifications}>
                 <span className="notification-icon" aria-hidden="true"><Icon name="bell" size={18} /></span>
                 {unreadNotifications > 0 && <b>{unreadNotifications > 99 ? "99+" : unreadNotifications}</b>}
             </button>
             {showNotifications && (
                 <div className="notification-panel">
                     <div className="notification-head">
-                        <div><strong>Bildirishnomalar</strong><span>{unreadNotifications > 0 ? `${unreadNotifications} ta yangi` : "Hammasi ko‘rilgan"}</span></div>
+                        <div><strong>{t("layout.notifications.title")}</strong><span>{unreadNotifications > 0 ? t("layout.notifications.unread", { count: unreadNotifications }) : t("layout.notifications.allRead")}</span></div>
                         <div className="notification-head-actions">
                             {unreadNotifications > 0 && (
-                                <button type="button" className="notification-mark-all" onClick={markAllNotificationsRead}>Hammasini o‘qildi</button>
+                                <button type="button" className="notification-mark-all" onClick={markAllNotificationsRead}>{t("layout.notifications.markAllRead")}</button>
                             )}
-                            <button type="button" aria-label="Yopish" onClick={() => setShowNotifications(false)}>×</button>
+                            <button type="button" aria-label={t("layout.close")} onClick={() => setShowNotifications(false)}>×</button>
                         </div>
                     </div>
                     <div className="notification-list">
                         {notifications.length ? notifications.slice(0, 20).map((item) => (
                             <button key={item.id} type="button" className={item.is_read ? "notification-item" : "notification-item unread"} onClick={() => openNotification(item)}>
-                                <strong>{!item.is_read && <span className="notification-dot" aria-label="O‘qilmagan" />}{item.title}</strong><span>{item.message}</span><small>{formatNotificationTime(item.created_at)}</small>
+                                <strong>{!item.is_read && <span className="notification-dot" aria-label={t("layout.notifications.unreadDot")} />}{item.title}</strong><span>{item.message}</span><small>{formatNotificationTime(item.created_at)}</small>
                             </button>
-                        )) : <div className="notification-empty">Hozircha yangi bildirishnoma yo‘q.</div>}
+                        )) : <div className="notification-empty">{t("layout.notifications.empty")}</div>}
                     </div>
                 </div>
             )}
@@ -244,15 +249,15 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
         <div className="app-frame">
             <header className="masthead">
                 <div className="masthead-inner">
-                    <NavLink to="/" className="masthead-brand" aria-label="FinJob bosh sahifa">
+                    <NavLink to="/" className="masthead-brand" aria-label={t("layout.brandHome")}>
                         <span className="brand-badge"><BrandLogo size={34} /></span>
                         <span className="masthead-brand-name">FinJob</span>
                     </NavLink>
 
-                    <nav className="masthead-nav" aria-label="Asosiy navigatsiya">
-                        {mastheadItems.map(([to, label]) => (
+                    <nav className="masthead-nav" aria-label={t("layout.nav.mainLabel")}>
+                        {mastheadItems.map(([to, labelKey]) => (
                             <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `masthead-link ${isActive || (to === "/conversations" && location.pathname.startsWith("/chat")) ? "active" : ""}`}>
-                                {label}
+                                {t(labelKey)}
                                 {to === "/conversations" && unreadMessages > 0 && (
                                     <span className="masthead-badge">{unreadMessages > 99 ? "99+" : unreadMessages}</span>
                                 )}
@@ -262,7 +267,7 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
 
                     <div className="masthead-actions">
                         <button type="button" className="btn btn-primary masthead-cta" onClick={() => navigate("/create")}>
-                            <Icon name="plus" size={16} /> <span>Ish yaratish</span>
+                            <Icon name="plus" size={16} /> <span>{t("layout.nav.post")}</span>
                         </button>
                         {notificationsMenu}
                         <div className="account-wrap" ref={accountRef}>
@@ -272,7 +277,7 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
                                 onClick={() => setShowAccountMenu((value) => !value)}
                                 aria-haspopup="menu"
                                 aria-expanded={showAccountMenu}
-                                aria-label="Hisob menyusi"
+                                aria-label={t("layout.account.menu")}
                             >
                                 <span className="topbar-avatar">{avatarSrc ? <img src={avatarSrc} alt="" /> : initials}</span>
                             </button>
@@ -282,25 +287,32 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
                                         <span className="sidebar-user-avatar">{avatarSrc ? <img src={avatarSrc} alt="" /> : initials}</span>
                                         <div>
                                             <strong>{fullName}</strong>
-                                            <span>{user?.email || (isAdmin ? "Administrator" : "FinJob foydalanuvchisi")}</span>
+                                            <span>{user?.email || (isAdmin ? t("layout.account.roleAdmin") : t("layout.account.roleUser"))}</span>
                                         </div>
                                     </div>
                                     <div className="account-menu-group">
-                                        <NavLink to="/profile" role="menuitem" className="account-menu-item"><Icon name="user" size={16} /> Profil</NavLink>
-                                        <NavLink to="/appeals" role="menuitem" className="account-menu-item"><Icon name="flag" size={16} /> Appeals</NavLink>
-                                        {isAdmin && <NavLink to="/admin" role="menuitem" className="account-menu-item"><Icon name="shield" size={16} /> Administrator</NavLink>}
+                                        <NavLink to="/profile" role="menuitem" className="account-menu-item"><Icon name="user" size={16} /> {t("layout.nav.profile")}</NavLink>
+                                        <NavLink to="/appeals" role="menuitem" className="account-menu-item"><Icon name="flag" size={16} /> {t("layout.nav.appeals")}</NavLink>
+                                        {isAdmin && <NavLink to="/admin" role="menuitem" className="account-menu-item"><Icon name="shield" size={16} /> {t("layout.nav.admin")}</NavLink>}
                                         <button type="button" role="menuitem" className="account-menu-item" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
                                             <span className="theme-toggle-indicator" aria-hidden="true"></span>
-                                            {theme === "dark" ? "Yorug‘ rejim" : "Qorong‘i rejim"}
+                                            {theme === "dark" ? t("layout.theme.light") : t("layout.theme.dark")}
                                         </button>
+                                        <button type="button" role="menuitemcheckbox" aria-checked={newYear} className="account-menu-item" onClick={toggleNewYear}>
+                                            <span aria-hidden="true">🎄</span>
+                                            {newYear ? t("common.newYear.turnOff") : t("common.newYear.turnOn")}
+                                        </button>
+                                        <div className="account-menu-item account-menu-lang">
+                                            <LanguageSwitcher />
+                                        </div>
                                     </div>
                                     <div className="account-menu-legal">
-                                        <NavLink to="/faq">FAQ</NavLink>
-                                        <NavLink to="/privacy">Maxfiylik</NavLink>
-                                        <NavLink to="/terms">Shartlar</NavLink>
-                                        <NavLink to="/community-rules">Qoidalar</NavLink>
+                                        <NavLink to="/faq">{t("layout.legal.faq")}</NavLink>
+                                        <NavLink to="/privacy">{t("layout.legal.privacy")}</NavLink>
+                                        <NavLink to="/terms">{t("layout.legal.terms")}</NavLink>
+                                        <NavLink to="/community-rules">{t("layout.legal.rules")}</NavLink>
                                     </div>
-                                    <button type="button" role="menuitem" className="account-menu-item account-menu-logout" onClick={logout}>Chiqish</button>
+                                    <button type="button" role="menuitem" className="account-menu-item account-menu-logout" onClick={logout}>{t("layout.account.signOut")}</button>
                                 </div>
                             )}
                         </div>
@@ -308,11 +320,11 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
                 </div>
             </header>
 
-            <nav className="mobile-nav" aria-label="Mobil navigatsiya">
-                {mobileNavItems.map(([to, label, icon]) => (
+            <nav className="mobile-nav" aria-label={t("layout.nav.mobileLabel")}>
+                {mobileNavItems.map(([to, labelKey, icon]) => (
                     <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `mobile-nav-item ${isActive ? "active" : ""}`}>
                         <span className="mobile-nav-icon"><Icon name={icon} size={20} /></span>
-                        <span className="mobile-nav-label">{label}</span>
+                        <span className="mobile-nav-label">{t(labelKey)}</span>
                     </NavLink>
                 ))}
                 <button
@@ -323,34 +335,38 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
                     onClick={() => setShowMobileMenu((value) => !value)}
                 >
                     <span className="mobile-nav-icon"><Icon name="menu" size={20} /></span>
-                    <span className="mobile-nav-label">Menyu</span>
+                    <span className="mobile-nav-label">{t("layout.mobile.menu")}</span>
                 </button>
             </nav>
             {showMobileMenu && (
                 <div className="mobile-menu-backdrop" onClick={() => setShowMobileMenu(false)}>
-                    <div id="finjob-mobile-menu" className="mobile-menu-sheet" role="dialog" aria-modal="true" aria-label="Qo‘shimcha menyu" onClick={(event) => event.stopPropagation()}>
+                    <div id="finjob-mobile-menu" className="mobile-menu-sheet" role="dialog" aria-modal="true" aria-label={t("layout.mobile.sheetLabel")} onClick={(event) => event.stopPropagation()}>
                         <div className="mobile-menu-head">
                             <div>
                                 <span className="profile-eyebrow">FINJOB</span>
-                                <h2>Qo‘shimcha bo‘limlar</h2>
+                                <h2>{t("layout.mobile.title")}</h2>
                             </div>
-                            <button type="button" className="mobile-menu-close" onClick={() => setShowMobileMenu(false)} aria-label="Menyuni yopish">×</button>
+                            <button type="button" className="mobile-menu-close" onClick={() => setShowMobileMenu(false)} aria-label={t("layout.mobile.close")}>×</button>
                         </div>
                         <div className="mobile-menu-grid">
-                            <NavLink to="/conversations" className="mobile-menu-link"><Icon name="chat" /> <span>Suhbatlar{unreadMessages > 0 ? ` (${unreadMessages})` : ""}</span></NavLink>
-                            <NavLink to="/leaderboard" className="mobile-menu-link"><Icon name="trophy" /> <span>Reyting jadvali</span></NavLink>
-                            <NavLink to="/profile" className="mobile-menu-link"><Icon name="user" /> <span>Profil</span></NavLink>
-                            <NavLink to="/appeals" className="mobile-menu-link"><Icon name="flag" /> <span>Appeals</span></NavLink>
-                            {isAdmin && <NavLink to="/admin" className="mobile-menu-link"><Icon name="shield" /> <span>Administrator</span></NavLink>}
-                            <NavLink to="/faq" className="mobile-menu-link"><Icon name="book" /> <span>FAQ</span></NavLink>
-                            <NavLink to="/privacy" className="mobile-menu-link"><Icon name="lock" /> <span>Maxfiylik</span></NavLink>
-                            <NavLink to="/terms" className="mobile-menu-link"><Icon name="file" /> <span>Shartlar</span></NavLink>
-                            <NavLink to="/community-rules" className="mobile-menu-link"><Icon name="book" /> <span>Qoidalar</span></NavLink>
+                            <NavLink to="/conversations" className="mobile-menu-link"><Icon name="chat" /> <span>{t("layout.nav.chats")}{unreadMessages > 0 ? ` (${unreadMessages})` : ""}</span></NavLink>
+                            <NavLink to="/leaderboard" className="mobile-menu-link"><Icon name="trophy" /> <span>{t("layout.nav.leaderboard")}</span></NavLink>
+                            <NavLink to="/profile" className="mobile-menu-link"><Icon name="user" /> <span>{t("layout.nav.profile")}</span></NavLink>
+                            <NavLink to="/appeals" className="mobile-menu-link"><Icon name="flag" /> <span>{t("layout.nav.appeals")}</span></NavLink>
+                            {isAdmin && <NavLink to="/admin" className="mobile-menu-link"><Icon name="shield" /> <span>{t("layout.nav.admin")}</span></NavLink>}
+                            <NavLink to="/faq" className="mobile-menu-link"><Icon name="book" /> <span>{t("layout.legal.faq")}</span></NavLink>
+                            <NavLink to="/privacy" className="mobile-menu-link"><Icon name="lock" /> <span>{t("layout.legal.privacy")}</span></NavLink>
+                            <NavLink to="/terms" className="mobile-menu-link"><Icon name="file" /> <span>{t("layout.legal.terms")}</span></NavLink>
+                            <NavLink to="/community-rules" className="mobile-menu-link"><Icon name="book" /> <span>{t("layout.legal.rules")}</span></NavLink>
                         </div>
                         <button type="button" className="btn btn-secondary mobile-menu-theme" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-                            {theme === "dark" ? "Yorug‘ rejim" : "Qorong‘i rejim"}
+                            {theme === "dark" ? t("layout.theme.light") : t("layout.theme.dark")}
                         </button>
-                        <button type="button" className="btn btn-danger mobile-menu-logout" onClick={logout}>Chiqish</button>
+                        <button type="button" className="btn btn-secondary mobile-menu-theme" aria-pressed={newYear} onClick={toggleNewYear}>
+                            <span aria-hidden="true">🎄</span> {newYear ? t("common.newYear.turnOff") : t("common.newYear.turnOn")}
+                        </button>
+                        <LanguageSwitcher className="mobile-menu-lang" />
+                        <button type="button" className="btn btn-danger mobile-menu-logout" onClick={logout}>{t("layout.account.signOut")}</button>
                     </div>
                 </div>
             )}
@@ -368,11 +384,11 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
                 </div>
                 {!fullBleed && <footer className="app-footer">
                     <span className="app-footer-brand">FinJob</span>
-                    <nav className="app-footer-links" aria-label="Huquqiy havolalar">
-                        <NavLink to="/faq">FAQ</NavLink>
-                        <NavLink to="/privacy">Maxfiylik</NavLink>
-                        <NavLink to="/terms">Shartlar</NavLink>
-                        <NavLink to="/community-rules">Qoidalar</NavLink>
+                    <nav className="app-footer-links" aria-label={t("layout.legal.label")}>
+                        <NavLink to="/faq">{t("layout.legal.faq")}</NavLink>
+                        <NavLink to="/privacy">{t("layout.legal.privacy")}</NavLink>
+                        <NavLink to="/terms">{t("layout.legal.terms")}</NavLink>
+                        <NavLink to="/community-rules">{t("layout.legal.rules")}</NavLink>
                     </nav>
                     <span className="app-footer-copy">© {new Date().getFullYear()} FinJob</span>
                 </footer>}

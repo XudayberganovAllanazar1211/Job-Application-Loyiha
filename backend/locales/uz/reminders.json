@@ -1,0 +1,16 @@
+{
+  "reminders.notify.due_today.title": "Muddat bugun tugaydi",
+  "reminders.notify.due_today.message": "«{title}» ishining muddati bugun ({deadline}) tugaydi. Hali taklif yo‘q. Kerak bo‘lsa, muddatni uzaytiring.",
+  "reminders.notify.due_today_offers.title": "Muddat bugun tugaydi",
+  "reminders.notify.due_today_offers.message": "«{title}» ishining muddati bugun ({deadline}) tugaydi. {count} ta taklif javob kutmoqda — muddat tugashidan oldin bajaruvchini tanlang.",
+  "reminders.notify.due_tomorrow.title": "Muddat ertaga tugaydi",
+  "reminders.notify.due_tomorrow.message": "«{title}» ishining muddati ertaga ({deadline}) tugaydi. Hali taklif yo‘q. Kerak bo‘lsa, muddatni uzaytiring.",
+  "reminders.notify.due_tomorrow_offers.title": "Muddat ertaga tugaydi",
+  "reminders.notify.due_tomorrow_offers.message": "«{title}» ishining muddati ertaga ({deadline}) tugaydi. {count} ta taklif javob kutmoqda — muddat tugashidan oldin bajaruvchini tanlang.",
+  "reminders.notify.expired_owner.title": "Ish muddati tugadi",
+  "reminders.notify.expired_owner.message": "«{title}» ishining muddati ({deadline}) tugadi. E’lon endi boshqalarga ko‘rinmaydi. Davom ettirish uchun muddatni uzaytiring.",
+  "reminders.notify.expired_owner_offers.title": "Ish muddati tugadi",
+  "reminders.notify.expired_owner_offers.message": "«{title}» ishining muddati ({deadline}) tugadi. E’lon endi boshqalarga ko‘rinmaydi, {count} ta taklif hali ko‘rib chiqilmagan. Davom ettirish uchun muddatni uzaytiring.",
+  "reminders.notify.expired_bidder.title": "Ish muddati tugadi",
+  "reminders.notify.expired_bidder.message": "Siz taklif yuborgan «{title}» ishining muddati tugadi. Ish egasi muddatni uzaytirsa, taklifingiz yana ko‘rib chiqilishi mumkin."
+}

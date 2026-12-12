@@ -4167,3 +4167,40 @@ html[data-theme="dark"] .pay-result.refund{background:#2a2722}
 html[data-theme="dark"] .brand-badge,html[data-theme="dark"] .landing-brand-mark,html[data-theme="dark"] .landing-preview-brand i,.auth-hero-card .brand-badge{background:#fffdf8;border-color:transparent}
 .brand-logo{display:block;width:100%;height:100%;object-fit:contain}
 .masthead-brand .brand-badge{width:38px;height:38px;padding:1px}
+
+/* ---------- Language switcher ---------- */
+.lang-switch{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:13px}
+.lang-switch select{min-height:34px;padding:4px 26px 4px 10px;border-radius:999px;border:1px solid var(--hairline);background:var(--paper-raised);color:var(--ink);font:inherit;font-weight:700;cursor:pointer}
+.lang-switch.compact select{min-height:32px;padding:3px 22px 3px 9px;font-size:12px}
+.lang-switch-icon{font-size:15px;line-height:1}
+.account-menu-lang{cursor:default}
+.account-menu-lang .lang-switch{width:100%}
+.account-menu-lang .lang-switch select{flex:1}
+.mobile-menu-lang{width:100%;justify-content:center}
+.mobile-menu-lang select{flex:1}
+.auth-card{position:relative}
+.auth-lang{position:absolute;top:14px;right:14px}
+@media(max-width:720px){.landing-lang .lang-switch-icon{display:none}}
+
+/* ---------- New Year mode: snow and Santa hats ---------- */
+.snowfall{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483000}
+.landing-newyear-toggle[aria-pressed="true"]{background:color-mix(in srgb,#d62f2f 14%,transparent);border-color:#d62f2f}
+html[data-newyear="on"] .msgr-avatar,
+html[data-newyear="on"] .jd-avatar,
+html[data-newyear="on"] .sidebar-user-avatar,
+html[data-newyear="on"] .account-trigger,
+html[data-newyear="on"] .profile-avatar-wrap{position:relative;overflow:visible}
+html[data-newyear="on"] .profile-avatar-wrap .profile-avatar,
+html[data-newyear="on"] .profile-avatar-wrap .profile-avatar-edit{border-radius:50%;overflow:hidden}
+html[data-newyear="on"] .msgr-avatar::after,
+html[data-newyear="on"] .jd-avatar::after,
+html[data-newyear="on"] .sidebar-user-avatar::after,
+html[data-newyear="on"] .account-trigger::after,
+html[data-newyear="on"] .profile-avatar-wrap::after{
+    content:"";position:absolute;left:-8%;top:-44%;width:92%;height:80%;
+    background:url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2064%2056%27%3E%3Cpath%20d=%27M9%2041C10%2025%2021%209%2038%207C48%206%2055%2011%2057%2019L50%2022C46%2017%2042%2018%2041%2024C40%2031%2044%2036%2050%2041Z%27%20fill=%27%23d62f2f%27/%3E%3Cpath%20d=%27M38%207C48%206%2055%2011%2057%2019L50%2022C47%2016%2043%2015%2040%2017C44%2012%2041%209%2038%207Z%27%20fill=%27%23a91f22%27/%3E%3Crect%20x=%274%27%20y=%2737%27%20width=%2751%27%20height=%2713%27%20rx=%276.5%27%20fill=%27%23fffdf8%27%20stroke=%27%23e3ddd2%27%20stroke-width=%271.2%27/%3E%3Ccircle%20cx=%2756%27%20cy=%2720%27%20r=%276.5%27%20fill=%27%23fffdf8%27%20stroke=%27%23e3ddd2%27%20stroke-width=%271.2%27/%3E%3C/svg%3E") center/contain no-repeat;
+    transform:rotate(-16deg);transform-origin:50% 90%;pointer-events:none;z-index:2;
+    filter:drop-shadow(0 1px 1px rgba(0,0,0,.18));
+}
+/* The header avatar sits close to the top edge; keep its hat on screen */
+html[data-newyear="on"] .account-trigger::after{top:-30%}

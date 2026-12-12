@@ -3,6 +3,8 @@ import L from "leaflet"
 import "leaflet/dist/leaflet.css"
 import { api } from "../api"
 import { getUsableLocationFallback, resolveLocationCoordinates } from "./locationResolver"
+import { locationKindLabel } from "./locationUtils"
+import { t } from "../i18n/index.js"
 
 const DEFAULT_CENTER = [41.2995, 69.2401]
 
@@ -52,7 +54,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
         L.tileLayer(tileUrl, {
             minZoom: 3,
             maxZoom: 19,
-            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            attribution: t("create.map.tileAttribution", { link: '<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' })
         }).addTo(map)
         L.control.zoom({ position: "bottomright" }).addTo(map)
 
@@ -64,7 +66,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
             setPosition({ latitude, longitude })
             // Do not reverse-geocode while the user is still moving the map.
             // The nearest readable place is resolved only when the form submits.
-            setAddress("Pin ostidagi nuqta")
+            setAddress(t("create.map.pinPoint"))
             setAddressError("")
         }
 
@@ -141,7 +143,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
 
     const locateMe = () => {
         if (!navigator.geolocation) {
-            setAddressError("Brauzeringiz joylashuvni aniqlashni qo‘llab-quvvatlamaydi.")
+            setAddressError(t("create.geo.unsupported"))
             return
         }
         setLocating(true)
@@ -154,10 +156,10 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
             (error) => {
                 setLocating(false)
                 setAddressError({
-                    1: "Joylashuv ruxsati berilmadi. Brauzer sozlamalaridan ruxsat bering.",
-                    2: "Qurilma joylashuvni aniqlay olmadi.",
-                    3: "Joylashuvni aniqlash vaqti tugadi."
-                }[error.code] || "Joylashuvni aniqlashda xatolik yuz berdi.")
+                    1: t("create.geo.denied"),
+                    2: t("create.geo.unavailable"),
+                    3: t("create.geo.timeout")
+                }[error.code] || t("create.geo.failed"))
             },
             { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }
         )
@@ -205,8 +207,8 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
 
         setResolving(false)
         if (!location) {
-            setAddress("Joy nomi aniqlanmadi")
-            setAddressError("Avtomatik aniqlash ishlamadi. Shahar, tuman yoki bino nomini kiriting.")
+            setAddress(t("create.map.noPlaceName"))
+            setAddressError(t("create.map.autoFailed"))
             setNeedsManualLocation(true)
             return
         }
@@ -227,11 +229,11 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
             <section className="fj-map-dialog" role="dialog" aria-modal="true" aria-labelledby="fj-map-title">
                 <header className="fj-map-header">
                     <div className="fj-map-heading">
-                        <span className="fj-map-kicker">FINJOB • MANZIL TANLASH</span>
-                        <h2 id="fj-map-title">Xaritadan joy tanlang</h2>
-                        <p>Xaritani suring — pin markazdagi aniq nuqtani ko‘rsatadi.</p>
+                        <span className="fj-map-kicker">FINJOB • {t("create.map.kicker")}</span>
+                        <h2 id="fj-map-title">{t("create.map.title")}</h2>
+                        <p>{t("create.map.hint")}</p>
                     </div>
-                    <button type="button" className="fj-map-close" onClick={onClose} aria-label="Xaritani yopish">×</button>
+                    <button type="button" className="fj-map-close" onClick={onClose} aria-label={t("create.map.close")}>×</button>
                 </header>
 
                 <div className="fj-map-search-row">
@@ -242,12 +244,12 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
                             maxLength={100}
                             value={searchQuery}
                             onChange={(event) => setSearchQuery(event.target.value)}
-                            placeholder="Manzil, ko‘cha, bino yoki joy nomini qidiring"
-                            aria-label="Xaritadan manzil qidirish"
+                            placeholder={t("create.map.searchPlaceholder")}
+                            aria-label={t("create.map.searchLabel")}
                             autoComplete="off"
                         />
                         {searchQuery && (
-                            <button type="button" className="fj-map-search-clear" onClick={() => setSearchQuery("")} aria-label="Qidiruvni tozalash">×</button>
+                            <button type="button" className="fj-map-search-clear" onClick={() => setSearchQuery("")} aria-label={t("create.map.clearSearch")}>×</button>
                         )}
                         {visibleResults.length > 0 && (
                             <div className="fj-map-search-results">
@@ -258,15 +260,15 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
                                             <strong>{item.primary || item.label}</strong>
                                             {item.context && <small>{item.context}</small>}
                                         </span>
-                                        {item.kind && <em>{item.kind}</em>}
+                                        {item.kind && <em>{locationKindLabel(item.kind)}</em>}
                                     </button>
                                 ))}
-                                <div className="fj-map-search-attribution">Qidiruv: OpenStreetMap</div>
+                                <div className="fj-map-search-attribution">{t("create.map.searchSource")}</div>
                             </div>
                         )}
                     </div>
                     <button type="button" className="fj-map-locate" onClick={locateMe} disabled={locating}>
-                        <span aria-hidden="true">◎</span>{locating ? "Aniqlanmoqda…" : "Mening joylashuvim"}
+                        <span aria-hidden="true">◎</span>{locating ? t("create.map.locating") : t("create.map.myLocation")}
                     </button>
                 </div>
 
@@ -276,17 +278,17 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
                         <span className="fj-map-pin-shadow" />
                         <span className="fj-map-pin-head"><span /></span>
                     </div>
-                    <div className="fj-map-move-tip">Aniq joyni pin ostiga olib keling</div>
-                    {searchStatus === "loading" && <div className="fj-map-search-loading">Xaritadan qidirilmoqda…</div>}
-                    {searchStatus === "error" && <div className="fj-map-search-loading error">Qidiruv vaqtincha ishlamayapti</div>}
+                    <div className="fj-map-move-tip">{t("create.map.moveTip")}</div>
+                    {searchStatus === "loading" && <div className="fj-map-search-loading">{t("create.map.searching")}</div>}
+                    {searchStatus === "error" && <div className="fj-map-search-loading error">{t("create.map.searchDown")}</div>}
                 </div>
 
                 <footer className="fj-map-footer">
                     <div className="fj-map-address">
                         <span className="fj-map-address-icon" aria-hidden="true">⌖</span>
                         <div>
-                            <strong>{address || "Nuqta tanlanmagan"}</strong>
-                            <small>{addressError || "Tanlangan nuqtaga eng yaqin joy nomi shu yerda ko‘rinadi."}</small>
+                            <strong>{address || t("create.map.noPoint")}</strong>
+                            <small>{addressError || t("create.map.addressHint")}</small>
                             {needsManualLocation && (
                                 <input
                                     className="fj-map-manual-location"
@@ -294,17 +296,17 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
                                     maxLength={160}
                                     value={manualLocation}
                                     onChange={(event) => setManualLocation(event.target.value)}
-                                    placeholder="Masalan: Yunusobod, Toshkent"
-                                    aria-label="Shahar, tuman yoki bino nomi"
+                                    placeholder={t("create.map.manualPlaceholder")}
+                                    aria-label={t("create.map.manualLabel")}
                                     autoComplete="address-level2"
                                 />
                             )}
                         </div>
                     </div>
                     <div className="fj-map-footer-actions">
-                        <button type="button" className="fj-map-cancel" onClick={onClose}>Bekor qilish</button>
+                        <button type="button" className="fj-map-cancel" onClick={onClose}>{t("create.map.cancel")}</button>
                         <button type="button" className="fj-map-confirm" onClick={confirmSelection} disabled={!position || resolving || (needsManualLocation && !getUsableLocationFallback(manualLocation))}>
-                            {resolving ? "Joy nomi aniqlanmoqda…" : "Shu joyni tanlash"} <span aria-hidden="true">→</span>
+                            {resolving ? t("create.map.resolving") : t("create.map.confirm")} <span aria-hidden="true">→</span>
                         </button>
                     </div>
                 </footer>

@@ -4,7 +4,7 @@ import AppLayout from "../components/AppLayout"
 import { api } from "../api"
 import { JobImageGallery } from "../components/JobImages"
 import JobCard from "../jobs/JobCard"
-import { formatDate, formatMoney, formatTimeAgo, jobServices, personName, proposalHighlights, similarJobs, statusLabel } from "../jobs/jobFormat"
+import { formatDate, formatMoney, formatPrice, formatTimeAgo, jobServices, personName, proposalHighlights, similarJobs, statusLabel } from "../jobs/jobFormat"
 import { revealOnNarrowScreen } from "../mobile"
 import EditedChip from "../components/EditedChip"
 import DeadlineChip from "../components/DeadlineChip"
@@ -15,32 +15,36 @@ import { matchesLocationQuery } from "../components/locationUtils"
 import { distanceKm } from "../jobs/location"
 import ReportJobPanel from "../jobs/ReportJobPanel"
 import { canReportJob } from "../jobs/jobReport"
+import { t } from "../i18n/index.js"
 
 
 const FILTER_STORAGE_KEY = "finjob-job-filters"
 
+// Labels are translation keys, translated during render (the language can change).
 const PRICE_PRESETS = [
-    { label: "100 000 gacha", min: "", max: "100000" },
-    { label: "100 000 – 500 000", min: "100000", max: "500000" },
-    { label: "500 000 – 1 mln", min: "500000", max: "1000000" },
-    { label: "1 mln dan ortiq", min: "1000000", max: "" }
+    { labelKey: "jobs.filter.price.upTo100k", min: "", max: "100000" },
+    { labelKey: "jobs.filter.price.from100kTo500k", min: "100000", max: "500000" },
+    { labelKey: "jobs.filter.price.from500kTo1m", min: "500000", max: "1000000" },
+    { labelKey: "jobs.filter.price.over1m", min: "1000000", max: "" }
 ]
 
 const SORT_OPTIONS = [
-    { value: "match", label: "Menga mosligi" },
-    { value: "newest", label: "Eng yangilari" },
-    { value: "oldest", label: "Eng eskilari" },
-    { value: "price_desc", label: "Narx: qimmatdan arzonga" },
-    { value: "price_asc", label: "Narx: arzondan qimmatga" },
-    { value: "deadline", label: "Muddati yaqinlari" },
-    { value: "distance", label: "Masofa: eng yaqini" },
-    { value: "competition", label: "Kam taklif berilganlar" }
+    { value: "match", labelKey: "jobs.sort.match" },
+    { value: "newest", labelKey: "jobs.sort.newest" },
+    { value: "oldest", labelKey: "jobs.sort.oldest" },
+    { value: "price_desc", labelKey: "jobs.sort.priceDesc" },
+    { value: "price_asc", labelKey: "jobs.sort.priceAsc" },
+    { value: "deadline", labelKey: "jobs.sort.deadline" },
+    { value: "distance", labelKey: "jobs.sort.distance" },
+    { value: "competition", labelKey: "jobs.sort.competition" }
 ]
 
-const TIME_LABELS = { today: "Bugun qo‘shilgan", three_days: "Oxirgi 3 kun", week: "Oxirgi hafta", month: "Oxirgi oy" }
-const DEADLINE_LABELS = { three_days: "3 kunda tugaydi", week: "7 kunda tugaydi", none: "Muddatsiz" }
-const OWNER_LABELS = { others: "Boshqalarning e’lonlari", mine: "Mening e’lonlarim", working: "Men bajarayotganlar" }
-const PROPOSAL_LABELS = { none: "Taklifsiz", few: "5 tadan kam taklif" }
+const TIME_LABELS = { today: "jobs.filter.time.todayChip", three_days: "jobs.filter.time.threeDays", week: "jobs.filter.time.week", month: "jobs.filter.time.month" }
+const DEADLINE_LABELS = { three_days: "jobs.filter.deadline.threeDays", week: "jobs.filter.deadline.week", none: "jobs.filter.deadline.none" }
+const OWNER_LABELS = { others: "jobs.filter.owner.others", mine: "jobs.filter.owner.mine", working: "jobs.filter.owner.working" }
+const PROPOSAL_LABELS = { none: "jobs.filter.proposals.noneChip", few: "jobs.filter.proposals.fewChip" }
+const PROPOSAL_STATUS_LABELS = { accepted: "jobs.proposals.status.accepted", rejected: "jobs.proposals.status.rejected", withdrawn: "jobs.proposals.status.withdrawn" }
+const NEARBY_ERRORS = { 1: "jobs.nearby.error.denied", 2: "jobs.nearby.error.unavailable", 3: "jobs.nearby.error.timeout" }
 
 function loadSavedFilters() {
     try {
@@ -57,8 +61,14 @@ function createdTime(job) {
 }
 
 function formatAmount(value) {
-    // Space-grouped like the price presets ("1 000 000"), whatever the browser locale does.
-    return String(Math.round(Number(value))).replace(/\B(?=(\d{3})+(?!\d))/g, " ")
+    // Whole amount grouped for the interface language ("1 000 000" / "1,000,000").
+    return formatPrice(Math.round(Number(value)))
+}
+
+// Puts a bold value where {name} stands in a translated text.
+function withBold(text, name, value) {
+    const [before, after = ""] = text.split(`{${name}}`)
+    return <>{before}<strong>{value}</strong>{after}</>
 }
 
 
@@ -73,7 +83,7 @@ function PersonRow({ role, name, username, isYou, onOpen }) {
         <button type="button" className="jd-person" disabled={!username} onClick={() => username && onOpen(username)}>
             <span className="jd-avatar" aria-hidden="true">{initials(name)}</span>
             <span className="jd-person-text">
-                <small>{role}{isYou ? " · siz" : ""}</small>
+                <small>{isYou ? t("jobs.detail.roleYou", { role }) : role}</small>
                 <strong>{name}</strong>
             </span>
             {username && <span className="jd-person-go" aria-hidden="true">›</span>}
@@ -187,7 +197,7 @@ export default function Jobs() {
             }
         } catch {
             setNoticeType("warn")
-            setNotice("Ma'lumotlarni yuklashda xatolik yuz berdi.")
+            setNotice(t("jobs.notice.loadFailed"))
         } finally {
             setLoading(false)
             setRefreshKey((key) => key + 1)
@@ -234,7 +244,7 @@ export default function Jobs() {
 
     const enableNearbyFilter = () => {
         if (!navigator.geolocation) {
-            setNearbyError("Brauzeringiz joylashuvni aniqlashni qo‘llab-quvvatlamaydi.")
+            setNearbyError(t("jobs.nearby.error.unsupported"))
             return
         }
         setNearbyLoading(true)
@@ -249,11 +259,7 @@ export default function Jobs() {
             },
             (error) => {
                 setNearbyLoading(false)
-                setNearbyError({
-                    1: "Joylashuvga ruxsat berilmadi. Brauzer sozlamalaridan ruxsat bering.",
-                    2: "Qurilma joylashuvni aniqlay olmadi.",
-                    3: "Joylashuvni aniqlash vaqti tugadi. Qayta urinib ko‘ring."
-                }[error.code] || "Joylashuvni aniqlashda xatolik yuz berdi.")
+                setNearbyError(t(NEARBY_ERRORS[error.code] || "jobs.nearby.error.generic"))
             },
             { enableHighAccuracy: false, timeout: 12000, maximumAge: 30000 }
         )
@@ -478,7 +484,7 @@ export default function Jobs() {
                 revealOnNarrowScreen(".jobs-detail-panel", 860)
             } else {
                 setNoticeType("warn")
-                setNotice("Bu ish endi mavjud emas yoki uni ko‘rishga ruxsatingiz yo‘q.")
+                setNotice(t("jobs.notice.jobUnavailable"))
             }
             setSearchParams((params) => {
                 params.delete("job")
@@ -536,16 +542,16 @@ export default function Jobs() {
             key: "price",
             label: minPrice !== "" && maxPrice !== ""
                 ? `${formatAmount(minPrice)} – ${formatAmount(maxPrice)}`
-                : minPrice !== "" ? `${formatAmount(minPrice)} dan` : `${formatAmount(maxPrice)} gacha`,
+                : minPrice !== "" ? t("jobs.filter.price.from", { min: formatAmount(minPrice) }) : t("jobs.filter.price.upTo", { max: formatAmount(maxPrice) }),
             clear: () => setPriceRange("", "")
         },
         locationFilter.trim() && { key: "location", label: `📍 ${locationFilter.trim()}`, clear: () => setLocationFilter("") },
-        timeFilter !== "all" && { key: "time", label: TIME_LABELS[timeFilter], clear: () => setTimeFilter("all") },
-        deadlineFilter !== "all" && { key: "deadline", label: DEADLINE_LABELS[deadlineFilter], clear: () => setDeadlineFilter("all") },
-        ownerFilter !== "all" && { key: "owner", label: OWNER_LABELS[ownerFilter], clear: () => setOwnerFilter("all") },
-        proposalFilter !== "all" && { key: "proposals", label: PROPOSAL_LABELS[proposalFilter], clear: () => setProposalFilter("all") },
-        photosOnly && { key: "photos", label: "Rasmli", clear: () => setPhotosOnly(false) },
-        savedOnly && { key: "saved", label: "★ Saqlanganlar", clear: () => setSavedOnly(false) }
+        timeFilter !== "all" && { key: "time", label: t(TIME_LABELS[timeFilter]), clear: () => setTimeFilter("all") },
+        deadlineFilter !== "all" && { key: "deadline", label: t(DEADLINE_LABELS[deadlineFilter]), clear: () => setDeadlineFilter("all") },
+        ownerFilter !== "all" && { key: "owner", label: t(OWNER_LABELS[ownerFilter]), clear: () => setOwnerFilter("all") },
+        proposalFilter !== "all" && { key: "proposals", label: t(PROPOSAL_LABELS[proposalFilter]), clear: () => setProposalFilter("all") },
+        photosOnly && { key: "photos", label: t("jobs.filter.photosChip"), clear: () => setPhotosOnly(false) },
+        savedOnly && { key: "saved", label: t("jobs.filter.savedChip"), clear: () => setSavedOnly(false) }
     ].filter(Boolean)
 
     const activeFilterCount = activeFilters.length
@@ -554,12 +560,12 @@ export default function Jobs() {
 
     // Always-visible one-click toggles for the most common filters.
     const quickFilters = [
-        { key: "saved", label: "★ Saqlanganlar", active: savedOnly, toggle: () => setSavedOnly(!savedOnly) },
-        { key: "today", label: "Bugun qo‘shilgan", active: timeFilter === "today", toggle: () => setTimeFilter(timeFilter === "today" ? "all" : "today") },
-        { key: "urgent", label: "3 kunda tugaydi", active: deadlineFilter === "three_days", toggle: () => setDeadlineFilter(deadlineFilter === "three_days" ? "all" : "three_days") },
-        { key: "noproposals", label: "Taklifsiz", active: proposalFilter === "none", toggle: () => setProposalFilter(proposalFilter === "none" ? "all" : "none") },
-        { key: "photos", label: "Rasmli", active: photosOnly, toggle: () => setPhotosOnly(!photosOnly) },
-        { key: "mine", label: "Mening e’lonlarim", active: ownerFilter === "mine", toggle: () => setOwnerFilter(ownerFilter === "mine" ? "all" : "mine") }
+        { key: "saved", label: t("jobs.filter.savedChip"), active: savedOnly, toggle: () => setSavedOnly(!savedOnly) },
+        { key: "today", label: t("jobs.filter.time.todayChip"), active: timeFilter === "today", toggle: () => setTimeFilter(timeFilter === "today" ? "all" : "today") },
+        { key: "urgent", label: t("jobs.filter.deadline.threeDays"), active: deadlineFilter === "three_days", toggle: () => setDeadlineFilter(deadlineFilter === "three_days" ? "all" : "three_days") },
+        { key: "noproposals", label: t("jobs.filter.proposals.noneChip"), active: proposalFilter === "none", toggle: () => setProposalFilter(proposalFilter === "none" ? "all" : "none") },
+        { key: "photos", label: t("jobs.filter.photosChip"), active: photosOnly, toggle: () => setPhotosOnly(!photosOnly) },
+        { key: "mine", label: t("jobs.filter.owner.mine"), active: ownerFilter === "mine", toggle: () => setOwnerFilter(ownerFilter === "mine" ? "all" : "mine") }
     ]
     
     const toggleFavoriteJob = async (jobId) => {
@@ -573,7 +579,7 @@ export default function Jobs() {
         })
         if (!result?.ok) {
             setNoticeType("warn")
-            setNotice(result?.msg || "Saqlanganlar yangilanmadi.")
+            setNotice(result?.msg || t("jobs.notice.favoriteFailed"))
             return
         }
         setFavoriteJobIds((current) => isFavorite ? current.filter((item) => item !== id) : [...current, id])
@@ -594,10 +600,10 @@ export default function Jobs() {
             setNoticeType((waiting || completed) ? "ok" : "warn")
             setNotice(
                 completed
-                    ? "Ish yakunlandi. To‘lov bajaruvchiga o‘tkazildi."
+                    ? t("jobs.notice.finished")
                     : waiting
-                        ? "Siz ishni yakunladingiz. Ikkinchi tomonning ham «Yakunlash» tugmasini bosishini kuting."
-                        : (result?.msg || "Xato")
+                        ? t("jobs.notice.finishWaiting")
+                        : (result?.msg || t("jobs.notice.finishFailed"))
             )
             await load()
         } finally {
@@ -619,10 +625,10 @@ export default function Jobs() {
             setNoticeType((waiting || finished) ? "ok" : "warn")
             setNotice(
                 finished
-                    ? "Ish yakunlandi. To‘lov bajaruvchiga o‘tkazildi."
+                    ? t("jobs.notice.finished")
                     : waiting
-                        ? "Siz ishni yakunladingiz. Ikkinchi tomonning ham «Yakunlash» tugmasini bosishini kuting."
-                        : "Ishni yakunlashda xatolik yuz berdi."
+                        ? t("jobs.notice.finishWaiting")
+                        : t("jobs.notice.finishFailed")
             )
             await load()
         } finally {
@@ -631,10 +637,8 @@ export default function Jobs() {
     }
 
     const cancelWorker = async (job) => {
-        const workerName = ((job.worker_first || "") + " " + (job.worker_last || "")).trim() || job.worker_username || "bajaruvchi"
-        const confirmed = window.confirm(
-            '"' + job.title + '" ishidan "' + workerName + '"ni olib tashlamoqchimisiz? Ish yana barcha foydalanuvchilar uchun ochiladi.'
-        )
+        const workerName = personName(job.worker_first, job.worker_last, job.worker_username)
+        const confirmed = window.confirm(t("jobs.notice.replaceWorkerConfirm", { title: job.title, worker: workerName }))
         if (!confirmed) return
 
         const result = await api("/cancel_worker", {
@@ -646,8 +650,8 @@ export default function Jobs() {
         setNoticeType(cancelled ? "ok" : "warn")
         setNotice(
             cancelled
-                ? "Bajaruvchi bekor qilindi. Ish yana barcha uchun ochiq."
-                : (result?.msg || "Xatolik yuz berdi")
+                ? t("jobs.notice.workerRemoved")
+                : (result?.msg || t("jobs.notice.genericError"))
         )
         load()
     }
@@ -684,12 +688,12 @@ export default function Jobs() {
         const price = Number(proposalPrice)
         if (!Number.isFinite(price) || price <= 0) {
             setNoticeType("warn")
-            setNotice("Taklif narxini to‘g‘ri kiriting.")
+            setNotice(t("jobs.notice.priceInvalid"))
             return
         }
         if (!proposalDeadline.trim()) {
             setNoticeType("warn")
-            setNotice("Taklif muddatini kiriting.")
+            setNotice(t("jobs.notice.deadlineRequired"))
             return
         }
 
@@ -720,7 +724,7 @@ export default function Jobs() {
 
             if (result?.ok) {
                 setNoticeType("ok")
-                setNotice(existingProposal ? "Taklif yangilandi." : "Taklif muvaffaqiyatli yuborildi.")
+                setNotice(existingProposal ? t("jobs.notice.proposalUpdated") : t("jobs.notice.proposalSent"))
                 const jobId = proposalModalJob.id
                 setProposalModalJob(null)
                 setProposalModalExisting(null)
@@ -729,7 +733,7 @@ export default function Jobs() {
                 await load()
             } else {
                 setNoticeType("warn")
-                setNotice(result?.msg || "Taklif yuborilmadi.")
+                setNotice(result?.msg || t("jobs.notice.proposalNotSent"))
             }
         } finally {
             setProposalSubmitting(false)
@@ -748,13 +752,13 @@ export default function Jobs() {
 
         if (result?.ok) {
             setNoticeType("ok")
-            setNotice(result?.msg || "Taklif yangilandi.")
+            setNotice(result?.msg || t("jobs.notice.proposalChanged"))
             const refreshed = await api(`/jobs/${proposal.job_id}/proposals`, { token })
             setProposalsFor(proposal.job_id, refreshed)
             await load()
         } else {
             setNoticeType("warn")
-            setNotice(result?.msg || "Taklifni yangilab bo‘lmadi.")
+            setNotice(result?.msg || t("jobs.notice.proposalChangeFailed"))
         }
     }
 
@@ -769,13 +773,13 @@ export default function Jobs() {
 
         if (result?.ok) {
             setNoticeType("ok")
-            setNotice(result?.msg || "Taklif bekor qilindi.")
+            setNotice(result?.msg || t("jobs.notice.proposalWithdrawn"))
             const refreshed = await api(`/jobs/${proposal.job_id}/proposals`, { token })
             setProposalsFor(proposal.job_id, refreshed)
             await load()
         } else {
             setNoticeType("warn")
-            setNotice(result?.msg || "Taklifni bekor qilib bo‘lmadi.")
+            setNotice(result?.msg || t("jobs.notice.withdrawFailed"))
         }
     }
 
@@ -806,25 +810,25 @@ export default function Jobs() {
         try {
             await navigator.clipboard.writeText(url)
             setNoticeType("ok")
-            setNotice("Havola nusxalandi. Uni istalgan joyga joylashtirishingiz mumkin.")
+            setNotice(t("jobs.notice.linkCopied"))
         } catch {
             setNoticeType("warn")
-            setNotice(`Havolani qo‘lda nusxalang: ${url}`)
+            setNotice(t("jobs.notice.copyManually", { url }))
         }
     }
 
     return (
         <AppLayout
-            title="Ishlar"
-            subtitle="Tizimdagi ishlarni qidiring, tanlang va to‘liq ma’lumotlarini ko‘ring."
+            title={t("jobs.page.title")}
+            subtitle={t("jobs.page.subtitle")}
         >
             <div className="card jobs-controls-card" style={{ marginBottom: 18 }}>
                 <div className="section-toolbar jobs-toolbar-wrap" style={{ marginBottom: 0 }}>
                     <div className="actions jobs-toolbar">
-                        <input className="input jobs-search-input" type="search" placeholder="Ish, tavsif yoki manzil bo‘yicha qidirish..." aria-label="Ishlarni qidirish" value={search} onChange={(e) => setSearch(e.target.value)} />
+                        <input className="input jobs-search-input" type="search" placeholder={t("jobs.search.placeholder")} aria-label={t("jobs.search.label")} value={search} onChange={(e) => setSearch(e.target.value)} />
                         <div className="jobs-service-search" ref={serviceSearchRef}>
                             <div className="jobs-service-input-wrap">
-                                <input className="input" placeholder="Soha bo‘yicha qidirish..." value={serviceSearch} onFocus={() => setShowServiceMenu(true)} onChange={(e) => { setServiceSearch(e.target.value); setShowServiceMenu(true) }} />
+                                <input className="input" placeholder={t("jobs.services.placeholder")} value={serviceSearch} onFocus={() => setShowServiceMenu(true)} onChange={(e) => { setServiceSearch(e.target.value); setShowServiceMenu(true) }} />
                                 {selectedServices.length > 0 && <span className="jobs-service-count">{selectedServices.length}</span>}
                             </div>
                             {showServiceMenu && (
@@ -834,7 +838,7 @@ export default function Jobs() {
                                             {selectedServices.map((service) => (
                                                 <button type="button" className="jobs-selected-chip" key={service} onClick={() => removeServiceFilter(service)}>{service} ×</button>
                                             ))}
-                                            <button type="button" className="jobs-clear-services" onClick={clearServiceFilters}>Tozalash</button>
+                                            <button type="button" className="jobs-clear-services" onClick={clearServiceFilters}>{t("jobs.filter.clear")}</button>
                                         </div>
                                     )}
                                     <div className="jobs-service-results">
@@ -843,46 +847,46 @@ export default function Jobs() {
                                                 <span>{service}</span><span>+</span>
                                             </button>
                                         ))}
-                                        {!matchingServices.length && <div className="jobs-service-empty">Mos soha topilmadi.</div>}
+                                        {!matchingServices.length && <div className="jobs-service-empty">{t("jobs.services.empty")}</div>}
                                     </div>
                                 </div>
                             )}
                         </div>
                         <div className="jobs-filter-wrap" ref={filterRef}>
                             <button className="btn btn-secondary jobs-filter-button" type="button" onClick={() => setShowFilters((value) => !value)}>
-                                <span>Filtrlash</span>{activeFilterCount > 0 && <b>{activeFilterCount}</b>}
+                                <span>{t("jobs.filter.button")}</span>{activeFilterCount > 0 && <b>{activeFilterCount}</b>}
                             </button>
                             {showFilters && (
                                 <div className="jobs-filter-panel">
-                                    <div className="jobs-filter-title">Ishlarni filtrlash</div>
+                                    <div className="jobs-filter-title">{t("jobs.filter.title")}</div>
                                     <div className="jobs-filter-section">
-                                        <span className="jobs-filter-label">Narx oralig‘i</span>
+                                        <span className="jobs-filter-label">{t("jobs.filter.priceRange")}</span>
                                         <div className="jobs-price-presets">
                                             {PRICE_PRESETS.map((preset) => {
                                                 const active = minPrice === preset.min && maxPrice === preset.max
                                                 return (
                                                     <button
                                                         type="button"
-                                                        key={preset.label}
+                                                        key={preset.labelKey}
                                                         className={`jobs-preset ${active ? "active" : ""}`}
                                                         aria-pressed={active}
                                                         onClick={() => active ? setPriceRange("", "") : setPriceRange(preset.min, preset.max)}
                                                     >
-                                                        {preset.label}
+                                                        {t(preset.labelKey)}
                                                     </button>
                                                 )
                                             })}
                                         </div>
                                     </div>
                                     <div className="jobs-filter-grid">
-                                        <label><span>Minimal narx</span><input className="input" type="number" min="0" placeholder="0" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} /></label>
-                                        <label><span>Maksimal narx</span><input className="input" type="number" min="0" placeholder="Cheklovsiz" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} /></label>
+                                        <label><span>{t("jobs.filter.minPrice")}</span><input className="input" type="number" min="0" placeholder="0" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} /></label>
+                                        <label><span>{t("jobs.filter.maxPrice")}</span><input className="input" type="number" min="0" placeholder={t("jobs.filter.noLimit")} value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} /></label>
                                         <div style={{ gridColumn: "1 / -1" }}>
-                                            <label htmlFor="jobs-location-filter">Joylashuv</label>
+                                            <label htmlFor="jobs-location-filter">{t("jobs.filter.location")}</label>
                                             <LocationInput
                                                 id="jobs-location-filter"
                                                 className="input"
-                                                placeholder="Shahar, tuman yoki viloyat"
+                                                placeholder={t("jobs.filter.locationPlaceholder")}
                                                 value={locationFilter}
                                                 suggestions={availableLocations}
                                                 onChange={setLocationFilter}
@@ -891,93 +895,93 @@ export default function Jobs() {
                                         <div className="fj-nearby-filter" style={{ gridColumn: "1 / -1" }}>
                                             <div className="fj-nearby-filter-head">
                                                 <div>
-                                                    <strong>Yaqin atrofdagi ishlar</strong>
-                                                    <small>Joylashuvga ruxsat berib, masofaga qarab saralang</small>
+                                                    <strong>{t("jobs.nearby.title")}</strong>
+                                                    <small>{t("jobs.nearby.hint")}</small>
                                                 </div>
                                                 {nearbyPosition ? (
                                                     <button type="button" className="fj-nearby-clear" onClick={() => {
                                                         setNearbyPosition(null)
                                                         if (sortBy === "distance") setSortBy("match")
                                                         setNearbyError("")
-                                                    }}>O‘chirish</button>
+                                                    }}>{t("jobs.nearby.turnOff")}</button>
                                                 ) : (
                                                     <button type="button" className="fj-nearby-enable" onClick={enableNearbyFilter} disabled={nearbyLoading}>
-                                                        {nearbyLoading ? "Aniqlanmoqda…" : "Joylashuvimdan foydalanish"}
+                                                        {nearbyLoading ? t("jobs.nearby.locating") : t("jobs.nearby.useMyLocation")}
                                                     </button>
                                                 )}
                                             </div>
                                             {nearbyPosition && (
                                                 <label className="fj-nearby-radius">
-                                                    <span>Masofa</span>
+                                                    <span>{t("jobs.nearby.distance")}</span>
                                                     <select className="input" value={nearbyRadius} onChange={(event) => setNearbyRadius(event.target.value)}>
-                                                        <option value="5">5 km ichida</option>
-                                                        <option value="10">10 km ichida</option>
-                                                        <option value="25">25 km ichida</option>
-                                                        <option value="50">50 km ichida</option>
-                                                        <option value="100">100 km ichida</option>
+                                                        <option value="5">{t("jobs.nearby.radius", { km: 5 })}</option>
+                                                        <option value="10">{t("jobs.nearby.radius", { km: 10 })}</option>
+                                                        <option value="25">{t("jobs.nearby.radius", { km: 25 })}</option>
+                                                        <option value="50">{t("jobs.nearby.radius", { km: 50 })}</option>
+                                                        <option value="100">{t("jobs.nearby.radius", { km: 100 })}</option>
                                                     </select>
                                                 </label>
                                             )}
-                                            <small className="fj-nearby-note">Masofa faqat xarita yoki GPS koordinatalari saqlangan e’lonlarda hisoblanadi. Joylashuvingiz serverga yuborilmaydi.</small>
+                                            <small className="fj-nearby-note">{t("jobs.nearby.note")}</small>
                                             {nearbyError && <small className="fj-nearby-error" role="alert">{nearbyError}</small>}
                                         </div>
                                         <label>
-                                            <span>E’lon egasi</span>
+                                            <span>{t("jobs.filter.owner.label")}</span>
                                             <select className="input" value={ownerFilter} onChange={(e) => setOwnerFilter(e.target.value)}>
-                                                <option value="all">Barchasi</option>
-                                                <option value="others">Boshqalarning e’lonlari</option>
-                                                <option value="mine">Mening e’lonlarim</option>
-                                                <option value="working">Men bajarayotganlar</option>
+                                                <option value="all">{t("jobs.filter.all")}</option>
+                                                <option value="others">{t("jobs.filter.owner.others")}</option>
+                                                <option value="mine">{t("jobs.filter.owner.mine")}</option>
+                                                <option value="working">{t("jobs.filter.owner.working")}</option>
                                             </select>
                                         </label>
                                         <label>
-                                            <span>Takliflar soni</span>
+                                            <span>{t("jobs.filter.proposals.label")}</span>
                                             <select className="input" value={proposalFilter} onChange={(e) => setProposalFilter(e.target.value)}>
-                                                <option value="all">Farqi yo‘q</option>
-                                                <option value="none">Hali taklif yo‘q</option>
-                                                <option value="few">5 tadan kam</option>
+                                                <option value="all">{t("jobs.filter.proposals.any")}</option>
+                                                <option value="none">{t("jobs.filter.proposals.none")}</option>
+                                                <option value="few">{t("jobs.filter.proposals.few")}</option>
                                             </select>
                                         </label>
                                         <label>
-                                            <span>Vaqt</span>
+                                            <span>{t("jobs.filter.time.label")}</span>
                                             <select className="input" value={timeFilter} onChange={(e) => setTimeFilter(e.target.value)}>
-                                                <option value="all">Barchasi</option>
-                                                <option value="today">Bugun</option>
-                                                <option value="three_days">Oxirgi 3 kun</option>
-                                                <option value="week">Oxirgi hafta</option>
-                                                <option value="month">Oxirgi oy</option>
+                                                <option value="all">{t("jobs.filter.all")}</option>
+                                                <option value="today">{t("jobs.filter.time.today")}</option>
+                                                <option value="three_days">{t("jobs.filter.time.threeDays")}</option>
+                                                <option value="week">{t("jobs.filter.time.week")}</option>
+                                                <option value="month">{t("jobs.filter.time.month")}</option>
                                             </select>
                                         </label>
                                         <label>
-                                            <span>Muddat</span>
+                                            <span>{t("jobs.filter.deadline.label")}</span>
                                             <select className="input" value={deadlineFilter} onChange={(e) => setDeadlineFilter(e.target.value)}>
-                                                <option value="all">Barchasi</option>
-                                                <option value="three_days">3 kun ichida tugaydi</option>
-                                                <option value="week">7 kun ichida tugaydi</option>
-                                                <option value="none">Muddatsiz</option>
+                                                <option value="all">{t("jobs.filter.all")}</option>
+                                                <option value="three_days">{t("jobs.filter.deadline.threeDays")}</option>
+                                                <option value="week">{t("jobs.filter.deadline.week")}</option>
+                                                <option value="none">{t("jobs.filter.deadline.none")}</option>
                                             </select>
                                         </label>
                                         <label className="jobs-filter-check">
                                             <input type="checkbox" checked={photosOnly} onChange={(e) => setPhotosOnly(e.target.checked)} />
-                                            <span>Faqat rasmli e’lonlar</span>
+                                            <span>{t("jobs.filter.photosOnly")}</span>
                                         </label>
                                         <label className="jobs-filter-check">
                                             <input type="checkbox" checked={savedOnly} onChange={(e) => setSavedOnly(e.target.checked)} />
-                                            <span>Faqat ★ saqlanganlar</span>
+                                            <span>{t("jobs.filter.savedOnly")}</span>
                                         </label>
                                     </div>
                                     <div className="jobs-filter-actions">
-                                        <button className="btn btn-secondary" type="button" onClick={clearAllFilters}>Tozalash</button>
-                                        <button className="btn btn-primary" type="button" onClick={() => setShowFilters(false)}>{filtered.length} ta ishni ko‘rsatish</button>
+                                        <button className="btn btn-secondary" type="button" onClick={clearAllFilters}>{t("jobs.filter.clear")}</button>
+                                        <button className="btn btn-primary" type="button" onClick={() => setShowFilters(false)}>{t("jobs.filter.showResults", { count: filtered.length })}</button>
                                     </div>
                                 </div>
                             )}
                         </div>
-                        <button className="btn btn-secondary" onClick={load} disabled={loading}>{loading ? "Yangilanmoqda..." : "Yangilash"}</button>
-                        <button className="btn btn-primary" onClick={() => navigate("/create")}>Ish yaratish</button>
+                        <button className="btn btn-secondary" onClick={load} disabled={loading}>{loading ? t("jobs.toolbar.refreshing") : t("jobs.toolbar.refresh")}</button>
+                        <button className="btn btn-primary" onClick={() => navigate("/create")}>{t("jobs.postJob")}</button>
                     </div>
                 </div>
-                <div className="jobs-quick-filters" role="group" aria-label="Tezkor filtrlar">
+                <div className="jobs-quick-filters" role="group" aria-label={t("jobs.filter.quickLabel")}>
                     {quickFilters.map((item) => (
                         <button
                             type="button"
@@ -991,17 +995,17 @@ export default function Jobs() {
                     ))}
                 </div>
                 <div className="jobs-filter-note">
-                    <span><strong>{filtered.length}</strong> / {jobs.length} ta ish</span>
+                    <span>{withBold(t("jobs.filter.count", { count: jobs.length }), "shown", filtered.length)}</span>
                     {activeFilters.map((item) => (
-                        <button type="button" key={item.key} className="jobs-active-chip" onClick={item.clear} aria-label={`${item.label} filtrini olib tashlash`}>
+                        <button type="button" key={item.key} className="jobs-active-chip" onClick={item.clear} aria-label={t("jobs.filter.removeChip", { label: item.label })}>
                             {item.label} <span aria-hidden="true">×</span>
                         </button>
                     ))}
-                    {hasSearchOrFilters && <button type="button" className="jobs-clear-inline" onClick={() => { clearAllFilters(); setSearch("") }}>Hammasini tozalash</button>}
+                    {hasSearchOrFilters && <button type="button" className="jobs-clear-inline" onClick={() => { clearAllFilters(); setSearch("") }}>{t("jobs.filter.clearAll")}</button>}
                     <label className="jobs-sort">
-                        <span>Saralash:</span>
+                        <span>{t("jobs.sort.label")}</span>
                         <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
-                            {SORT_OPTIONS.filter((option) => option.value !== "distance" || Boolean(nearbyPosition)).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                            {SORT_OPTIONS.filter((option) => option.value !== "distance" || Boolean(nearbyPosition)).map((option) => <option key={option.value} value={option.value}>{t(option.labelKey)}</option>)}
                         </select>
                     </label>
                 </div>
@@ -1031,10 +1035,10 @@ export default function Jobs() {
                                 <section className="jobs-for-you">
                                     <div className="jobs-section-head">
                                         <div>
-                                            <span className="jobs-kicker">Siz uchun</span>
-                                            <h2>Profilingizga mos ishlar</h2>
+                                            <span className="jobs-kicker">{t("jobs.forYou.kicker")}</span>
+                                            <h2>{t("jobs.forYou.title")}</h2>
                                         </div>
-                                        <span className="jobs-count-pill">{recommendationData.recommended.length} ta</span>
+                                        <span className="jobs-count-pill">{t("jobs.forYou.count", { count: recommendationData.recommended.length })}</span>
                                     </div>
                                     <div className="jc-strip">
                                         {recommendationData.recommended.map(({ job, matchedSkills }) => (
@@ -1060,17 +1064,17 @@ export default function Jobs() {
                             <section className="jobs-results">
                                 <div className="jobs-section-head">
                                     <div>
-                                        <h2>Barcha ishlar</h2>
-                                        <p>{filtered.length} ta e’lon{hasSearchOrFilters ? " filtrlaringizga mos" : ""}</p>
+                                        <h2>{t("jobs.results.title")}</h2>
+                                        <p>{t(hasSearchOrFilters ? "jobs.results.countFiltered" : "jobs.results.count", { count: filtered.length })}</p>
                                     </div>
-                                    <div className="jobs-view-toggle" role="group" aria-label="Ko‘rinish">
-                                        <button type="button" className={viewMode === "grid" ? "active" : ""} aria-pressed={viewMode === "grid"} onClick={() => setViewMode("grid")} title="Katak ko‘rinish">
+                                    <div className="jobs-view-toggle" role="group" aria-label={t("jobs.view.label")}>
+                                        <button type="button" className={viewMode === "grid" ? "active" : ""} aria-pressed={viewMode === "grid"} onClick={() => setViewMode("grid")} title={t("jobs.view.gridTitle")}>
                                             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1 1h6v6H1zM9 1h6v6H9zM1 9h6v6H1zM9 9h6v6H9z" fill="currentColor" /></svg>
-                                            <span>Katak</span>
+                                            <span>{t("jobs.view.grid")}</span>
                                         </button>
-                                        <button type="button" className={viewMode === "list" ? "active" : ""} aria-pressed={viewMode === "list"} onClick={() => setViewMode("list")} title="Ro‘yxat ko‘rinish">
+                                        <button type="button" className={viewMode === "list" ? "active" : ""} aria-pressed={viewMode === "list"} onClick={() => setViewMode("list")} title={t("jobs.view.listTitle")}>
                                             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1 2h14v3H1zM1 6.5h14v3H1zM1 11h14v3H1z" fill="currentColor" /></svg>
-                                            <span>Ro‘yxat</span>
+                                            <span>{t("jobs.view.list")}</span>
                                         </button>
                                     </div>
                                 </div>
@@ -1095,30 +1099,30 @@ export default function Jobs() {
                                 {!pagedRanked.length && (
                                     <div className="jobs-empty">
                                         <span className="jobs-empty-icon" aria-hidden="true">🔎</span>
-                                        <strong>{hasSearchOrFilters ? "Mezonlaringiz bo‘yicha ish topilmadi" : "Hozircha faol ishlar yo‘q"}</strong>
-                                        <span>{hasSearchOrFilters ? "Qidiruv yoki filtrlarni o‘zgartirib ko‘ring." : "Birinchi bo‘lib e’lon joylang — mutaxassislar takliflarini yuborishadi."}</span>
+                                        <strong>{hasSearchOrFilters ? t("jobs.empty.filteredTitle") : t("jobs.empty.title")}</strong>
+                                        <span>{hasSearchOrFilters ? t("jobs.empty.filteredText") : t("jobs.empty.text")}</span>
                                         {hasSearchOrFilters
-                                            ? <button className="btn btn-secondary" type="button" onClick={() => { clearAllFilters(); setSearch("") }}>Filtrlarni tozalash</button>
-                                            : <button className="btn btn-primary" type="button" onClick={() => navigate("/create")}>Ish e’lon qilish</button>}
+                                            ? <button className="btn btn-secondary" type="button" onClick={() => { clearAllFilters(); setSearch("") }}>{t("jobs.empty.clearFilters")}</button>
+                                            : <button className="btn btn-primary" type="button" onClick={() => navigate("/create")}>{t("jobs.postJob")}</button>}
                                     </div>
                                 )}
                                 {filtered.length > 0 && (
                                     <div className="jobs-pagination">
                                         <div className="jobs-page-size">
-                                            <span>Bir sahifada</span>
+                                            <span>{t("jobs.pagination.perPage")}</span>
                                             <select className="input" value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>
-                                                <option value="6">6 ta</option>
-                                                <option value="12">12 ta</option>
-                                                <option value="24">24 ta</option>
-                                                <option value="48">48 ta</option>
+                                                <option value="6">{t("jobs.pagination.option", { count: 6 })}</option>
+                                                <option value="12">{t("jobs.pagination.option", { count: 12 })}</option>
+                                                <option value="24">{t("jobs.pagination.option", { count: 24 })}</option>
+                                                <option value="48">{t("jobs.pagination.option", { count: 48 })}</option>
                                             </select>
                                         </div>
-                                        <div className="jobs-page-summary">{page} / {totalPages} sahifa</div>
+                                        <div className="jobs-page-summary">{t("jobs.pagination.summary", { page, total: totalPages })}</div>
                                         <div className="jobs-page-controls">
-                                            <button className="btn btn-secondary" disabled={page === 1} onClick={() => setCurrentPage(Math.max(1, page - 1))} aria-label="Oldingi sahifa">‹</button>
-                                            <input className="input jobs-page-number" type="number" min="1" max={totalPages} value={page} aria-label="Sahifa raqami" onChange={(e) => { const next = Number(e.target.value); if (Number.isFinite(next)) setCurrentPage(Math.min(totalPages, Math.max(1, next))) }} />
+                                            <button className="btn btn-secondary" disabled={page === 1} onClick={() => setCurrentPage(Math.max(1, page - 1))} aria-label={t("jobs.pagination.prev")}>‹</button>
+                                            <input className="input jobs-page-number" type="number" min="1" max={totalPages} value={page} aria-label={t("jobs.pagination.number")} onChange={(e) => { const next = Number(e.target.value); if (Number.isFinite(next)) setCurrentPage(Math.min(totalPages, Math.max(1, next))) }} />
                                             <span className="jobs-page-total">/ {totalPages}</span>
-                                            <button className="btn btn-secondary" disabled={page === totalPages} onClick={() => setCurrentPage(Math.min(totalPages, page + 1))} aria-label="Keyingi sahifa">›</button>
+                                            <button className="btn btn-secondary" disabled={page === totalPages} onClick={() => setCurrentPage(Math.min(totalPages, page + 1))} aria-label={t("jobs.pagination.next")}>›</button>
                                         </div>
                                     </div>
                                 )}
@@ -1127,12 +1131,12 @@ export default function Jobs() {
                     )}
                 </section>
 
-                <aside className="card jobs-detail-panel jd" aria-label="Ish tafsilotlari">
+                <aside className="card jobs-detail-panel jd" aria-label={t("jobs.detail.label")}>
                     {!activeJobDetails ? (
                         <div className="jd-empty">
                             <span className="jobs-empty-icon" aria-hidden="true">📋</span>
-                            <strong>Ishni tanlang</strong>
-                            <span>Ro‘yxatdan ish ustiga bosing — tafsilotlar, takliflar va amallar shu yerda chiqadi.</span>
+                            <strong>{t("jobs.detail.emptyTitle")}</strong>
+                            <span>{t("jobs.detail.emptyText")}</span>
                         </div>
                     ) : (
                         <>
@@ -1153,7 +1157,7 @@ export default function Jobs() {
                                     <div className="jd-meta">
                                         {activeJobDetails.location && <span>📍 {activeJobDetails.location}</span>}
                                         <span title={activeJobDetails.created_at || ""}>🕒 {formatTimeAgo(activeJobDetails.created_at)}</span>
-                                        {detailStatus === "active" && <span>💬 {Number(activeJobDetails.proposal_count ?? proposals.filter((item) => item.status === "pending").length) || 0} ta taklif</span>}
+                                        {detailStatus === "active" && <span>💬 {t("jobs.proposalCount", { count: Number(activeJobDetails.proposal_count ?? proposals.filter((item) => item.status === "pending").length) || 0 })}</span>}
                                     </div>
                                     <div className="jd-tools">
                                         <button
@@ -1162,10 +1166,10 @@ export default function Jobs() {
                                             onClick={() => toggleFavoriteJob(activeJobDetails.id)}
                                             aria-pressed={favoriteJobIds.includes(Number(activeJobDetails.id))}
                                         >
-                                            {favoriteJobIds.includes(Number(activeJobDetails.id)) ? "★ Saqlangan" : "☆ Saqlash"}
+                                            {favoriteJobIds.includes(Number(activeJobDetails.id)) ? t("jobs.detail.saved") : t("jobs.detail.save")}
                                         </button>
                                         <button type="button" className="jd-tool" onClick={() => shareJob(activeJobDetails)}>
-                                            {typeof navigator !== "undefined" && navigator.share ? "↗ Ulashish" : "🔗 Havolani nusxalash"}
+                                            {typeof navigator !== "undefined" && navigator.share ? t("jobs.detail.share") : t("jobs.detail.copyLink")}
                                         </button>
                                     </div>
                                 </header>
@@ -1179,15 +1183,15 @@ export default function Jobs() {
                                 )}
 
                                 <section className="jd-section">
-                                    <h3>Tavsif</h3>
-                                    <p className="jd-desc">{activeJobDetails.description || "Tavsif kiritilmagan."}</p>
+                                    <h3>{t("jobs.detail.description")}</h3>
+                                    <p className="jd-desc">{activeJobDetails.description || t("jobs.noDescription")}</p>
                                 </section>
 
                                 <section className="jd-section">
-                                    <h3>Ishtirokchilar</h3>
+                                    <h3>{t("jobs.detail.people")}</h3>
                                     <div className="jd-people">
                                         <PersonRow
-                                            role="Buyurtmachi"
+                                            role={t("jobs.detail.client")}
                                             name={personName(activeJobDetails.creator_first, activeJobDetails.creator_last, activeJobDetails.creator_username)}
                                             username={activeJobDetails.creator_username}
                                             isYou={detailIsMyJob}
@@ -1195,7 +1199,7 @@ export default function Jobs() {
                                         />
                                         {activeJobDetails.worker_id ? (
                                             <PersonRow
-                                                role="Bajaruvchi"
+                                                role={t("jobs.detail.worker")}
                                                 name={personName(activeJobDetails.worker_first, activeJobDetails.worker_last, activeJobDetails.worker_username)}
                                                 username={activeJobDetails.worker_username}
                                                 isYou={detailIsWorker}
@@ -1204,35 +1208,35 @@ export default function Jobs() {
                                         ) : (
                                             <div className="jd-person pending">
                                                 <span className="jd-avatar" aria-hidden="true">?</span>
-                                                <span className="jd-person-text"><small>Bajaruvchi</small><strong>Hali tanlanmagan</strong></span>
+                                                <span className="jd-person-text"><small>{t("jobs.detail.worker")}</small><strong>{t("jobs.detail.notChosen")}</strong></span>
                                             </div>
                                         )}
                                     </div>
                                     {detailStatus === "accepted" && (
                                         <div className="jd-progress">
-                                            <span className={activeJobDetails.owner_finished ? "done" : ""}>{activeJobDetails.owner_finished ? "✓" : "○"} Buyurtmachi yakunladi</span>
-                                            <span className={activeJobDetails.worker_finished ? "done" : ""}>{activeJobDetails.worker_finished ? "✓" : "○"} Bajaruvchi yakunladi</span>
+                                            <span className={activeJobDetails.owner_finished ? "done" : ""}>{activeJobDetails.owner_finished ? "✓" : "○"} {t("jobs.detail.clientFinished")}</span>
+                                            <span className={activeJobDetails.worker_finished ? "done" : ""}>{activeJobDetails.worker_finished ? "✓" : "○"} {t("jobs.detail.workerFinished")}</span>
                                         </div>
                                     )}
                                 </section>
 
                                 <section className="jd-section">
-                                    <h3>Ma’lumotlar</h3>
+                                    <h3>{t("jobs.detail.info")}</h3>
                                     <dl className="jd-facts">
-                                        <div><dt>E’lon qilingan</dt><dd>{formatDate(activeJobDetails.created_at)}</dd></div>
-                                        <div><dt>Muddat</dt><dd>{activeJobDetails.deadline ? formatDate(activeJobDetails.deadline) : "Belgilanmagan"}</dd></div>
-                                        {activeJobDetails.edited_at && <div><dt>Tahrirlangan</dt><dd>{formatDate(activeJobDetails.edited_at)}</dd></div>}
-                                        <div><dt>E’lon raqami</dt><dd>#{activeJobDetails.id}</dd></div>
+                                        <div><dt>{t("jobs.detail.posted")}</dt><dd>{formatDate(activeJobDetails.created_at)}</dd></div>
+                                        <div><dt>{t("jobs.detail.deadline")}</dt><dd>{activeJobDetails.deadline ? formatDate(activeJobDetails.deadline) : t("jobs.detail.noDeadline")}</dd></div>
+                                        {activeJobDetails.edited_at && <div><dt>{t("jobs.edited.chip")}</dt><dd>{formatDate(activeJobDetails.edited_at)}</dd></div>}
+                                        <div><dt>{t("jobs.detail.number")}</dt><dd>#{activeJobDetails.id}</dd></div>
                                     </dl>
                                 </section>
 
                                 {detailStatus === "active" && (detailIsMyJob || myProposal) && (
                                     <section className="jd-section">
-                                        <h3>Takliflar {proposals.length > 0 && <span className="jobs-count-pill">{proposals.length}</span>}</h3>
+                                        <h3>{t("jobs.proposals.title")} {proposals.length > 0 && <span className="jobs-count-pill">{proposals.length}</span>}</h3>
                                         {proposalLoading ? (
-                                            <div className="jd-muted">Takliflar yuklanmoqda...</div>
+                                            <div className="jd-muted">{t("jobs.proposals.loading")}</div>
                                         ) : !proposals.length ? (
-                                            <div className="jd-muted">Hali taklif yo‘q. Mutaxassislar o‘z narxi va muddatini yuborishi bilan shu yerda ko‘rinadi.</div>
+                                            <div className="jd-muted">{t("jobs.proposals.empty")}</div>
                                         ) : (
                                             <div className="jd-proposals">
                                                 {proposals.map((proposal) => (
@@ -1246,24 +1250,24 @@ export default function Jobs() {
                                                             <strong className="jd-proposal-price">{formatMoney(proposal.price)}</strong>
                                                         </div>
                                                         <div className="jd-proposal-tags">
-                                                            {proposalBadges.cheapestId === proposal.id && <span className="jd-flag cheap">Eng arzon</span>}
-                                                            {proposalBadges.topRatedId === proposal.id && <span className="jd-flag rated">Eng yuqori reyting</span>}
+                                                            {proposalBadges.cheapestId === proposal.id && <span className="jd-flag cheap">{t("jobs.proposals.cheapest")}</span>}
+                                                            {proposalBadges.topRatedId === proposal.id && <span className="jd-flag rated">{t("jobs.proposals.topRated")}</span>}
                                                             <span>⏳ {proposal.deadline ? formatDate(proposal.deadline) : "—"}</span>
-                                                            {proposal.status !== "pending" && <span>{({ accepted: "Qabul qilindi", rejected: "Rad etildi", withdrawn: "Bekor qilindi" })[proposal.status] || proposal.status}</span>}
+                                                            {proposal.status !== "pending" && <span>{PROPOSAL_STATUS_LABELS[proposal.status] ? t(PROPOSAL_STATUS_LABELS[proposal.status]) : proposal.status}</span>}
                                                         </div>
                                                         {proposal.message && <p className="jd-proposal-msg">{proposal.message}</p>}
                                                         {detailIsMyJob && proposal.status === "pending" && (
                                                             <div className="jd-proposal-actions">
                                                                 <button className="btn btn-primary" disabled={proposalActionId === proposal.id} onClick={() => updateProposal(proposal, "accept")}>
-                                                                    {proposalActionId === proposal.id ? "Saqlanmoqda..." : "Qabul qilish"}
+                                                                    {proposalActionId === proposal.id ? t("jobs.saving") : t("jobs.proposals.accept")}
                                                                 </button>
-                                                                <button className="btn btn-secondary" disabled={proposalActionId === proposal.id} onClick={() => updateProposal(proposal, "reject")}>Rad etish</button>
-                                                                <button className="btn btn-secondary" onClick={() => proposal.username && navigate(`/profiles/${proposal.username}`)}>Profil</button>
+                                                                <button className="btn btn-secondary" disabled={proposalActionId === proposal.id} onClick={() => updateProposal(proposal, "reject")}>{t("jobs.proposals.reject")}</button>
+                                                                <button className="btn btn-secondary" onClick={() => proposal.username && navigate(`/profiles/${proposal.username}`)}>{t("jobs.proposals.profile")}</button>
                                                             </div>
                                                         )}
                                                         {!detailIsMyJob && String(proposal.worker_id) === userId && proposal.status === "pending" && (
                                                             <div className="jd-proposal-actions">
-                                                                <button className="btn btn-secondary" disabled={proposalActionId === proposal.id} onClick={() => withdrawProposal(proposal)}>Taklifni bekor qilish</button>
+                                                                <button className="btn btn-secondary" disabled={proposalActionId === proposal.id} onClick={() => withdrawProposal(proposal)}>{t("jobs.proposals.withdraw")}</button>
                                                             </div>
                                                         )}
                                                     </div>
@@ -1287,7 +1291,7 @@ export default function Jobs() {
 
                                 {similar.length > 0 && (
                                     <section className="jd-section">
-                                        <h3>O‘xshash ishlar</h3>
+                                        <h3>{t("jobs.similar.title")}</h3>
                                         <div className="jd-similar">
                                             {similar.map((job) => (
                                                 <button type="button" key={job.id} className="jd-similar-item" onClick={() => selectJob(job)}>
@@ -1301,16 +1305,16 @@ export default function Jobs() {
                             </div>
 
                             <div className="jd-actions">
-                                {detailCanPropose && <button className="btn btn-primary" onClick={() => openProposalModal(activeJobDetails)}>{myProposal?.status === "pending" ? "Taklifni tahrirlash" : "Taklif yuborish"}</button>}
-                                {detailIsMyJob && detailStatus === "payment_pending" && <button className="btn btn-primary" onClick={() => navigate(`/payments/job/${activeJobDetails.id}`)}>To‘lovni amalga oshirish</button>}
-                                {detailCanFinish && detailIsParticipant && <button className="btn btn-success" disabled={actionJobId === activeJobDetails.id} onClick={() => detailIsWorker ? finishJobWorker(activeJobDetails.id) : finishJobSeeker(activeJobDetails)}>{actionJobId === activeJobDetails.id ? "Yakunlanmoqda..." : "Yakunlash"}</button>}
-                                {detailIsParticipant && <button className="btn btn-secondary" onClick={() => navigate(`/chat/${activeJobDetails.id}`, { state: { job: activeJobDetails } })}>💬 Suhbat</button>}
-                                {detailIsParticipant && detailStatus === "finished" && <button className="btn btn-secondary" onClick={() => navigate(`/rating/${activeJobDetails.id}`, { state: { job: activeJobDetails } })}>★ Baho berish</button>}
-                                {detailIsMyJob && detailStatus === "active" && <button className="btn btn-secondary" onClick={() => navigate(`/jobs/${activeJobDetails.id}/edit`)}>✎ Tahrirlash</button>}
-                                {detailIsMyJob && detailCanFinish && <button className="btn btn-warn" onClick={() => cancelWorker(activeJobDetails)}>Ishchini almashtirish</button>}
-                                {detailCanReport && <button className="btn btn-secondary" onClick={() => setReportJobId(reportJobId === activeJobDetails.id ? null : activeJobDetails.id)}>⚑ Shikoyat</button>}
-                                {detailIsWorker && detailStatus === "payment_pending" && <span className="jd-note">Ish egasining to‘lovi kutilmoqda</span>}
-                                {detailIsParticipant && detailStatus === "accepted" && Boolean(activeJobDetails.owner_finished || activeJobDetails.worker_finished) && <span className="jd-note">Ikkinchi tomonning yakunlashi kutilmoqda</span>}
+                                {detailCanPropose && <button className="btn btn-primary" onClick={() => openProposalModal(activeJobDetails)}>{myProposal?.status === "pending" ? t("jobs.actions.editProposal") : t("jobs.actions.sendProposal")}</button>}
+                                {detailIsMyJob && detailStatus === "payment_pending" && <button className="btn btn-primary" onClick={() => navigate(`/payments/job/${activeJobDetails.id}`)}>{t("jobs.actions.pay")}</button>}
+                                {detailCanFinish && detailIsParticipant && <button className="btn btn-success" disabled={actionJobId === activeJobDetails.id} onClick={() => detailIsWorker ? finishJobWorker(activeJobDetails.id) : finishJobSeeker(activeJobDetails)}>{actionJobId === activeJobDetails.id ? t("jobs.actions.finishing") : t("jobs.actions.finish")}</button>}
+                                {detailIsParticipant && <button className="btn btn-secondary" onClick={() => navigate(`/chat/${activeJobDetails.id}`, { state: { job: activeJobDetails } })}>{t("jobs.actions.chat")}</button>}
+                                {detailIsParticipant && detailStatus === "finished" && <button className="btn btn-secondary" onClick={() => navigate(`/rating/${activeJobDetails.id}`, { state: { job: activeJobDetails } })}>{t("jobs.actions.rate")}</button>}
+                                {detailIsMyJob && detailStatus === "active" && <button className="btn btn-secondary" onClick={() => navigate(`/jobs/${activeJobDetails.id}/edit`)}>{t("jobs.actions.edit")}</button>}
+                                {detailIsMyJob && detailCanFinish && <button className="btn btn-warn" onClick={() => cancelWorker(activeJobDetails)}>{t("jobs.actions.replaceWorker")}</button>}
+                                {detailCanReport && <button className="btn btn-secondary" onClick={() => setReportJobId(reportJobId === activeJobDetails.id ? null : activeJobDetails.id)}>{t("jobs.actions.report")}</button>}
+                                {detailIsWorker && detailStatus === "payment_pending" && <span className="jd-note">{t("jobs.actions.waitingPayment")}</span>}
+                                {detailIsParticipant && detailStatus === "accepted" && Boolean(activeJobDetails.owner_finished || activeJobDetails.worker_finished) && <span className="jd-note">{t("jobs.actions.waitingOtherSide")}</span>}
                             </div>
                         </>
                     )}
@@ -1335,30 +1339,30 @@ export default function Jobs() {
                     <div className="card" style={{ width: "min(560px, 100%)", margin: 0, maxHeight: "90vh", overflow: "auto" }}>
                         <div className="section-toolbar">
                             <div className="page-head">
-                                <span className="profile-eyebrow">{proposalModalExisting ? "TAKLIFNI TAHRIRLASH" : "TAKLIF YUBORISH"}</span>
+                                <span className="profile-eyebrow">{proposalModalExisting ? t("jobs.proposalForm.editEyebrow") : t("jobs.proposalForm.sendEyebrow")}</span>
                                 <h2>{proposalModalJob.title}</h2>
-                                <p className="muted">{proposalModalExisting ? "Taklifingizdagi narx, muddat yoki izohni yangilang." : "Narxingiz, bajarish muddatingiz va qisqa izohni kiriting."}</p>
+                                <p className="muted">{proposalModalExisting ? t("jobs.proposalForm.editHint") : t("jobs.proposalForm.sendHint")}</p>
                             </div>
-                            <button className="btn btn-secondary" type="button" onClick={() => setProposalModalJob(null)}>×</button>
+                            <button className="btn btn-secondary" type="button" aria-label={t("jobs.proposalForm.close")} onClick={() => setProposalModalJob(null)}>×</button>
                         </div>
                         <form onSubmit={submitProposal} className="form">
                             <label className="field">
-                                <span>Taklif narxi (UZS)</span>
+                                <span>{t("jobs.proposalForm.price")}</span>
                                 <input className="input" type="number" min="1" step="1" value={proposalPrice} onChange={(event) => setProposalPrice(event.target.value)} required />
-                                <small className="muted">E’lon byudjeti: {Number(proposalModalJob.price || 0).toLocaleString("uz-UZ")} UZS</small>
+                                <small className="muted">{t("jobs.proposalForm.budget", { amount: formatMoney(proposalModalJob.price || 0) })}</small>
                             </label>
                             <label className="field">
-                                <span>Bajarish muddati</span>
+                                <span>{t("jobs.proposalForm.deadline")}</span>
                                 <input className="input" type="date" value={proposalDeadline} onChange={(event) => setProposalDeadline(event.target.value)} required />
                             </label>
                             <label className="field">
-                                <span>Taklif izohi</span>
-                                <textarea className="textarea" maxLength={3000} rows={5} placeholder="Nima qilishingiz va qanday topshirishingizni qisqacha yozing..." value={proposalMessage} onChange={(event) => setProposalMessage(event.target.value)} />
+                                <span>{t("jobs.proposalForm.message")}</span>
+                                <textarea className="textarea" maxLength={3000} rows={5} placeholder={t("jobs.proposalForm.messagePlaceholder")} value={proposalMessage} onChange={(event) => setProposalMessage(event.target.value)} />
                             </label>
                             <div className="actions">
-                                <button className="btn btn-secondary" type="button" onClick={() => setProposalModalJob(null)}>Bekor qilish</button>
+                                <button className="btn btn-secondary" type="button" onClick={() => setProposalModalJob(null)}>{t("jobs.cancel")}</button>
                                 <button className="btn btn-primary" type="submit" disabled={proposalSubmitting}>
-                                    {proposalSubmitting ? "Saqlanmoqda..." : proposalModalExisting ? "Taklifni yangilash" : "Taklifni yuborish"}
+                                    {proposalSubmitting ? t("jobs.saving") : proposalModalExisting ? t("jobs.proposalForm.update") : t("jobs.proposalForm.submit")}
                                 </button>
                             </div>
                         </form>

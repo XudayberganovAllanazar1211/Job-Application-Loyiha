@@ -1,3 +1,5 @@
+import { getLanguage, t } from "./i18n/index.js"
+
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000"
 
 export async function api(path, { method = "GET", body = null, token = "", signal } = {}) {
@@ -7,7 +9,9 @@ export async function api(path, { method = "GET", body = null, token = "", signa
             method,
             headers: {
                 ...(!isFormData && body ? { "Content-Type": "application/json" } : {}),
-                ...(token ? { Authorization: `Bearer ${token}` } : {})
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                // The server answers messages and notifications in this language.
+                "X-Lang": getLanguage()
             },
             body: body ? (isFormData ? body : JSON.stringify(body)) : null,
             signal
@@ -19,7 +23,7 @@ export async function api(path, { method = "GET", body = null, token = "", signa
         try {
             data = text ? JSON.parse(text) : {}
         } catch {
-            data = { msg: text || "Serverdan noto'g'ri javob keldi." }
+            data = { msg: text || t("common.api.badResponse") }
         }
 
         if (response.status === 401 && token) {
@@ -36,7 +40,7 @@ export async function api(path, { method = "GET", body = null, token = "", signa
                 ...data,
                 ok: false,
                 status: response.status,
-                msg: data?.msg || `Server xatosi (${response.status})`
+                msg: data?.msg || t("common.api.serverError", { status: response.status })
             }
         }
 
@@ -51,8 +55,8 @@ export async function api(path, { method = "GET", body = null, token = "", signa
         return { status: response.status, ...data, ok: true, httpStatus: response.status }
     } catch (error) {
         if (error?.name === "AbortError") {
-            return { ok: false, msg: "So'rov bekor qilindi." }
+            return { ok: false, msg: t("common.api.cancelled") }
         }
-        return { ok: false, msg: "Server bilan bog'lanib bo'lmadi. Backend ishlayotganini tekshiring." }
+        return { ok: false, msg: t("common.api.offline") }
     }
 }

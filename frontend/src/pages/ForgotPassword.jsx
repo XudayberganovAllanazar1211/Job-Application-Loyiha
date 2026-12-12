@@ -2,6 +2,8 @@ import { useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import { api } from "../api"
 import BrandLogo from "../components/BrandLogo"
+import LanguageSwitcher from "../components/LanguageSwitcher"
+import { t } from "../i18n/index.js"
 
 export default function ForgotPassword() {
     const [step, setStep] = useState(1)
@@ -9,16 +11,19 @@ export default function ForgotPassword() {
     const [code, setCode] = useState("")
     const [password, setPassword] = useState("")
     const [confirmPassword, setConfirmPassword] = useState("")
-    const [notice, setNotice] = useState("")
+    // ok: true shows the notice as a success, otherwise as a warning.
+    const [notice, setNotice] = useState({ text: "", ok: false })
     const [loading, setLoading] = useState(false)
     const navigate = useNavigate()
 
+    const showNotice = (text, ok = false) => setNotice({ text, ok })
+
     const requestCode = async (e) => {
         e.preventDefault()
-        setNotice("")
+        showNotice("")
 
         if (!email.trim()) {
-            setNotice("Elektron pochta manzilini kiriting.")
+            showNotice(t("auth.reset.error.emailRequired"))
             return
         }
 
@@ -30,31 +35,31 @@ export default function ForgotPassword() {
         setLoading(false)
 
         if (result?.msg) {
-            setNotice(result.msg)
-            if (result.msg.includes("yuborildi")) {
+            showNotice(result.msg, Boolean(result.ok))
+            if (result.ok) {
                 setStep(2)
             }
         } else {
-            setNotice("So‘rovni yuborishda xatolik yuz berdi.")
+            showNotice(t("auth.reset.error.requestFailed"))
         }
     }
 
     const resetPassword = async (e) => {
         e.preventDefault()
-        setNotice("")
+        showNotice("")
 
         if (!/^\d{6}$/.test(code)) {
-            setNotice("6 xonali kodni to‘liq kiriting.")
+            showNotice(t("auth.error.codeIncomplete"))
             return
         }
 
         if (password.length < 8) {
-            setNotice("Yangi parol kamida 8 belgidan iborat bo‘lishi kerak.")
+            showNotice(t("auth.reset.error.tooShort"))
             return
         }
 
         if (password !== confirmPassword) {
-            setNotice("Yangi parollar mos kelmadi.")
+            showNotice(t("auth.error.passwordMismatch"))
             return
         }
 
@@ -70,12 +75,12 @@ export default function ForgotPassword() {
         setLoading(false)
 
         if (result?.msg === "ok") {
-            setNotice("Parolingiz muvaffaqiyatli yangilandi. Endi yangi parol bilan kiring.")
+            showNotice(t("auth.reset.success"), true)
             setTimeout(() => navigate("/login"), 1200)
             return
         }
 
-        setNotice(result?.msg || "Parolni tiklashda xatolik yuz berdi.")
+        showNotice(result?.msg || t("auth.reset.error.failed"))
     }
 
     return (
@@ -86,31 +91,32 @@ export default function ForgotPassword() {
                         <div className="brand-badge"><BrandLogo size={46} /></div>
                         <div>
                             <div className="brand-name">FinJob</div>
-                            <div className="helper">Ish toping. Ishni yakunlang.</div>
+                            <div className="helper">{t("auth.tagline")}</div>
                         </div>
                     </div>
-                    <h1 className="hero-title">Hisobingizni qayta tiklang</h1>
+                    <h1 className="hero-title">{t("auth.reset.heroTitle")}</h1>
                     <p className="hero-text">
-                        Email orqali yuborilgan bir martalik kod yordamida parolingizni xavfsiz yangilang.
+                        {t("auth.reset.heroText")}
                     </p>
                     <div className="hero-points">
-                        <div className="hero-point">6 xonali bir martalik kod</div>
-                        <div className="hero-point">Kod 10 daqiqa amal qiladi</div>
-                        <div className="hero-point">Parol o‘zgarganda eski sessiyalar yopiladi</div>
+                        <div className="hero-point">{t("auth.reset.point1")}</div>
+                        <div className="hero-point">{t("auth.reset.point2")}</div>
+                        <div className="hero-point">{t("auth.reset.point3")}</div>
                     </div>
                 </div>
             </section>
 
             <section className="auth-hero">
                 <div className="auth-card">
-                    <h2 style={{ marginTop: 0 }}>Parolni unutdingizmi?</h2>
+                    <LanguageSwitcher compact className="auth-lang" />
+                    <h2 style={{ marginTop: 0 }}>{t("auth.reset.title")}</h2>
                     <p className="muted" style={{ marginTop: 0 }}>
-                        {step === 1 ? "Account emailingizni kiriting." : "Emailingizga kelgan kod va yangi parolni kiriting."}
+                        {step === 1 ? t("auth.reset.subtitleEmail") : t("auth.reset.subtitleCode")}
                     </p>
 
-                    {notice && (
-                        <div className={notice.includes("muvaffaqiyatli") || notice.includes("yuborildi") ? "notice ok" : "notice warn"} style={{ marginBottom: 14 }}>
-                            {notice}
+                    {notice.text && (
+                        <div className={notice.ok ? "notice ok" : "notice warn"} style={{ marginBottom: 14 }}>
+                            {notice.text}
                         </div>
                     )}
 
@@ -119,13 +125,13 @@ export default function ForgotPassword() {
                             <input
                                 className="input"
                                 type="email"
-                                placeholder="Elektron pochta"
+                                placeholder={t("auth.emailPlaceholder")}
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
                                 required
                             />
                             <button className="btn btn-primary" disabled={loading}>
-                                {loading ? "Yuborilmoqda..." : "Tiklash kodini yuborish"}
+                                {loading ? t("auth.sending") : t("auth.reset.sendCode")}
                             </button>
                         </form>
                     ) : (
@@ -135,7 +141,7 @@ export default function ForgotPassword() {
                                 type="text"
                                 inputMode="numeric"
                                 maxLength="6"
-                                placeholder="6 xonali kod"
+                                placeholder={t("auth.reset.codePlaceholder")}
                                 value={code}
                                 onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
                                 required
@@ -143,7 +149,7 @@ export default function ForgotPassword() {
                             <input
                                 className="input"
                                 type="password"
-                                placeholder="Yangi parol"
+                                placeholder={t("auth.reset.newPassword")}
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
                                 required
@@ -151,22 +157,22 @@ export default function ForgotPassword() {
                             <input
                                 className="input"
                                 type="password"
-                                placeholder="Yangi parolni tasdiqlang"
+                                placeholder={t("auth.reset.confirmPassword")}
                                 value={confirmPassword}
                                 onChange={(e) => setConfirmPassword(e.target.value)}
                                 required
                             />
                             <button className="btn btn-primary" disabled={loading}>
-                                {loading ? "Saqlanmoqda..." : "Yangi parolni saqlash"}
+                                {loading ? t("auth.reset.saving") : t("auth.reset.save")}
                             </button>
                             <button type="button" className="btn btn-secondary" onClick={() => setStep(1)}>
-                                Boshqa emaildan foydalanish
+                                {t("auth.reset.otherEmail")}
                             </button>
                         </form>
                     )}
 
                     <p style={{ marginTop: 16 }}>
-                        <Link className="link" to="/login">Kirish sahifasiga qaytish</Link>
+                        <Link className="link" to="/login">{t("auth.reset.backToLogin")}</Link>
                     </p>
                 </div>
             </section>

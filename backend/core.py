@@ -18,6 +18,7 @@ from flask_cors import CORS
 from functools import wraps
 
 from database import db
+from i18n import request_lang, tr
 
 try:
     from dotenv import load_dotenv
@@ -32,7 +33,8 @@ raw_cors_origins = os.environ.get("CORS_ORIGINS", "http://localhost:5173,http://
 allowed_origins = [origin.strip().rstrip("/") for origin in raw_cors_origins.split(",") if origin.strip()]
 if is_production and "*" in allowed_origins:
     raise RuntimeError("Production muhitida CORS_ORIGINS wildcard (*) bo‘lishi mumkin emas.")
-CORS(app, resources={r"/*": {"origins": allowed_origins, "supports_credentials": False}})
+# max_age lets browsers reuse the preflight answer (every request carries the X-Lang header).
+CORS(app, resources={r"/*": {"origins": allowed_origins, "supports_credentials": False, "max_age": 600}})
 secret_key = os.environ.get("SECRET_KEY", "").strip()
 if not secret_key:
     if is_production:
@@ -140,7 +142,7 @@ def apply_rate_limits():
     else:
         blocked, retry_after = False, 0
     if blocked:
-        response = jsonify({"msg": "Juda ko‘p so‘rov yuborildi. Birozdan keyin qayta urinib ko‘ring."})
+        response = jsonify({"msg": tr("core.too_many_requests")})
         response.status_code = 429
         response.headers["Retry-After"] = str(retry_after)
         return response
@@ -172,41 +174,39 @@ GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 
 
 def send_auth_code_email(to_email, code, purpose="register"):
-    if purpose == "reset":
-        subject = "FinJob — Parolni tiklash kodi"
-        title = "Parolni tiklash"
-        intro = "FinJob hisobingiz uchun parolni tiklash so‘rovi qabul qilindi."
-    else:
-        subject = "FinJob — Elektron pochtani tasdiqlash kodi"
-        title = "Email manzilini tasdiqlash"
-        intro = "FinJob hisobingizni ro‘yxatdan o‘tkazishni yakunlash uchun quyidagi koddan foydalaning."
+    # The e-mail follows the language of the request that asked for the code.
+    lang = request_lang()
+    kind = "reset" if purpose == "reset" else "register"
+    subject = tr(f"core.email.{kind}.subject", lang=lang)
+    title = tr(f"core.email.{kind}.title", lang=lang)
+    intro = tr(f"core.email.{kind}.intro", lang=lang)
+    expiry_note = tr("core.email.expiry_note", lang=lang)
 
     text_body = (
         f"{intro}\n\n"
-        f"Tasdiqlash kodi: {code}\n\n"
-        "Kod 10 daqiqa amal qiladi. Agar bu so‘rovni siz yubormagan bo‘lsangiz, "
-        "ushbu xatni e’tiborsiz qoldiring. Kodni hech kimga bermang."
+        f"{tr('core.email.code_line', lang=lang, code=code)}\n\n"
+        f"{expiry_note} {tr('core.email.keep_secret', lang=lang)}"
     )
     html_body = f"""<!doctype html>
-<html lang="uz">
+<html lang="{lang}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="margin:0;background:#f4f7fb;font-family:Arial,sans-serif;color:#172033;">
   <div style="max-width:560px;margin:32px auto;padding:0 16px;">
     <div style="background:#111827;border-radius:18px 18px 0 0;padding:24px;color:white;">
       <div style="font-size:24px;font-weight:800;">FinJob</div>
-      <div style="margin-top:6px;opacity:.8;">Ish toping. Ishni yakunlang.</div>
+      <div style="margin-top:6px;opacity:.8;">{tr('core.email.tagline', lang=lang)}</div>
     </div>
     <div style="background:white;border:1px solid #e5e7eb;border-top:0;border-radius:0 0 18px 18px;padding:32px;">
       <h1 style="font-size:22px;margin:0 0 12px;">{title}</h1>
       <p style="font-size:15px;line-height:1.6;color:#4b5563;">{intro}</p>
       <div style="margin:26px 0;text-align:center;background:#f3f4f6;border-radius:14px;padding:20px;">
-        <div style="font-size:12px;color:#6b7280;margin-bottom:8px;">6 xonali kod</div>
+        <div style="font-size:12px;color:#6b7280;margin-bottom:8px;">{tr('core.email.code_label', lang=lang)}</div>
         <div style="font-size:34px;letter-spacing:8px;font-weight:800;">{code}</div>
       </div>
       <p style="font-size:13px;line-height:1.6;color:#6b7280;">
-        Kod 10 daqiqa amal qiladi. Agar bu so‘rovni siz yubormagan bo‘lsangiz, xatni e’tiborsiz qoldiring.
+        {expiry_note}
       </p>
-      <p style="font-size:13px;color:#9ca3af;margin:24px 0 0;">Bu avtomatik xat. Iltimos, unga javob bermang.</p>
+      <p style="font-size:13px;color:#9ca3af;margin:24px 0 0;">{tr('core.email.automated', lang=lang)}</p>
     </div>
   </div>
 </body>
@@ -305,7 +305,7 @@ def auth(f):
         t = request.headers.get("Authorization", "")
         parts = t.split()
         if len(parts) != 2 or parts[0].lower() != "bearer":
-            return jsonify({"msg": "Kirish tokeni talab qilinadi"}), 401
+            return jsonify({"msg": tr("core.auth.sign_in_required")}), 401
         try:
             d = jwt.decode(
                 parts[1],
@@ -317,9 +317,9 @@ def auth(f):
             uid = int(d["id"])
             user = db.q("SELECT role, COALESCE(token_version,0), COALESCE(is_blocked,0) FROM users WHERE id=?", (uid,)).fetchone()
             if not user:
-                return jsonify({"msg": "Kirish tokeni yaroqsiz"}), 401
+                return jsonify({"msg": tr("core.auth.session_invalid")}), 401
             if int(d.get("ver", -1)) != int(user[1] or 0):
-                return jsonify({"msg": "Sessiya muddati tugagan. Qayta kiring."}), 401
+                return jsonify({"msg": tr("core.auth.session_expired")}), 401
             request.uid = uid
             request.user_role = user[0] or "user"
             if request.user_role != "admin" and _active_block_row(request.uid, "full"):
@@ -334,7 +334,7 @@ def auth(f):
                 if not full_allowed:
                     block = _active_block_row(request.uid, "full")
                     return jsonify({
-                        "msg": f"To‘liq blok mavjud. Sabab: {block[3]}.",
+                        "msg": tr("core.block.full_active", reason=block[3]),
                         "blocked": True,
                         "block_type": "full",
                         "block_id": block[0],
@@ -342,7 +342,7 @@ def auth(f):
                         "expires_at": block[6],
                     }), 403
         except (jwt.ExpiredSignatureError, jwt.InvalidTokenError, KeyError, TypeError, ValueError):
-            return jsonify({"msg": "Kirish tokeni yaroqsiz yoki muddati tugagan"}), 401
+            return jsonify({"msg": tr("core.auth.session_invalid_or_expired")}), 401
         return f(*a, **k)
 
     return w
@@ -385,7 +385,7 @@ def admin_required(f):
         u = db.q("SELECT role FROM users WHERE id=?", (request.uid,)).fetchone()
         role = u[0] if u else "user"
         if role != "admin":
-            return jsonify({"msg": "Ruxsat berilmadi: bu amal faqat administratorlar uchun."}), 403
+            return jsonify({"msg": tr("core.auth.admin_only")}), 403
         return f(*a, **k)
 
     return w
@@ -413,15 +413,23 @@ def admin_audit(action, target_type="", target_id=None, details=""):
         app.logger.exception("Admin audit log yozilmadi")
 
 
+# Restriction types and the locale keys of their names. Use block_type_label() for the text:
+# it follows the request's language.
 BLOCK_TYPE_LABELS = {
-    "full": "To‘liq blok",
-    "chat": "Chat blok",
-    "job_creation": "Ish yaratish blok",
-    "job_accept": "Ish qabul qilish blok",
-    "proposal": "Taklif yuborish blok",
-    "rating": "Baholash blok",
-    "withdrawal": "Mablag‘ yechish blok",
+    "full": "core.block_type.full",
+    "chat": "core.block_type.chat",
+    "job_creation": "core.block_type.job_creation",
+    "job_accept": "core.block_type.job_accept",
+    "proposal": "core.block_type.proposal",
+    "rating": "core.block_type.rating",
+    "withdrawal": "core.block_type.withdrawal",
 }
+
+
+def block_type_label(block_type, lang=None):
+    """Name of a restriction type in the request's language (the raw type if unknown)."""
+    key = BLOCK_TYPE_LABELS.get(block_type)
+    return tr(key, lang=lang) if key else block_type
 
 
 def _active_block_row(user_id, block_type=None):
@@ -450,7 +458,7 @@ def _block_payload(row):
         return None
     return {
         "id": row[0], "user_id": row[1], "block_type": row[2],
-        "block_label": BLOCK_TYPE_LABELS.get(row[2], row[2]),
+        "block_label": block_type_label(row[2]),
         "reason": row[3], "duration_minutes": row[4],
         "created_at": row[5], "expires_at": row[6], "active": bool(row[7]),
         "created_by": row[8], "lifted_at": row[9], "lifted_by": row[10],
@@ -463,9 +471,13 @@ def enforce_block(block_type):
     block = _active_block_row(request.uid, "full") or _active_block_row(request.uid, block_type)
     if not block:
         return None
-    expiry = "muddatsiz" if not block[6] else block[6]
+    label = block_type_label(block[2])
+    if block[6]:
+        message = tr("core.block.active", label=label, reason=block[3], until=str(block[6])[:16].replace("T", " ") + " UTC")
+    else:
+        message = tr("core.block.active_permanent", label=label, reason=block[3])
     return jsonify({
-        "msg": f"{BLOCK_TYPE_LABELS.get(block[2], block[2])} mavjud. Sabab: {block[3]}. Tugash vaqti: {expiry}.",
+        "msg": message,
         "blocked": True,
         "block_type": block[2],
         "block_id": block[0],
@@ -478,14 +490,48 @@ def _ensure_user_blocked(user_id, block_type):
     return _active_block_row(user_id, "full") or _active_block_row(user_id, block_type)
 
 
-def create_notification(user_id, notification_type, title, message, link=""):
+def create_notification(user_id, notification_type, title, message, link="", i18n_key="", i18n_params=None):
     if not user_id:
         return
     now_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     db.q(
-        "INSERT INTO notifications(user_id,type,title,message,link,created_at) VALUES(?,?,?,?,?,?)",
-        (user_id, notification_type, title, message, link, now_time),
+        "INSERT INTO notifications(user_id,type,title,message,link,created_at,i18n_key,i18n_params) VALUES(?,?,?,?,?,?,?,?)",
+        (
+            user_id, notification_type, title, message, link, now_time,
+            i18n_key or "", json.dumps(i18n_params, ensure_ascii=False) if i18n_params else "",
+        ),
     ).close()
+
+
+def notify(user_id, notification_type, key, link="", **params):
+    """Notification whose text comes from "<key>.title" and "<key>.message" in the locales.
+
+    It is stored with its key and parameters and shown in the reader's language; the Uzbek
+    text is stored too, for old clients and as a fallback.
+    """
+    create_notification(
+        user_id,
+        notification_type,
+        tr(f"{key}.title", lang="uz", **params),
+        tr(f"{key}.message", lang="uz", **params),
+        link,
+        i18n_key=key,
+        i18n_params=params,
+    )
+
+
+def render_notification(row):
+    """Row dict from the notifications table, with title/message in the request's language."""
+    key = row.pop("i18n_key", "") or ""
+    raw_params = row.pop("i18n_params", "") or ""
+    if key:
+        try:
+            params = json.loads(raw_params) if raw_params else {}
+        except ValueError:
+            params = {}
+        row["title"] = tr(f"{key}.title", **params)
+        row["message"] = tr(f"{key}.message", **params)
+    return row
 
 
 def job_link(job_id):
@@ -516,7 +562,7 @@ def notify_matching_users(job_id, job_title, creator_id):
             for skill in user_skills for service in normalized_services
         )
         if matched:
-            create_notification(user_id, "matching_job", "Sizga mos yangi ish", f"Sizning sohalaringizga mos yangi ish yaratildi: {job_title}", job_link(job_id))
+            notify(user_id, "matching_job", "core.notify.matching_job", job_link(job_id), title=job_title)
 
 
 # -------- UPLOAD FOLDERS --------

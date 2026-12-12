@@ -1,14 +1,18 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
+    formatDate,
     formatMoney,
     formatPrice,
     formatTimeAgo,
     jobFormChecklist,
     jobServices,
+    personName,
     proposalHighlights,
-    similarJobs
+    similarJobs,
+    statusLabel
 } from "./jobFormat.js"
+import { getLanguage, setLanguage } from "../i18n/index.js"
 
 test("formatPrice groups thousands with spaces", () => {
     assert.equal(formatPrice(1500000), "1 500 000")
@@ -24,6 +28,38 @@ test("formatTimeAgo uses relative units", () => {
     assert.equal(formatTimeAgo("2026-03-10 09:00:00", now), "3 soat oldin")
     assert.equal(formatTimeAgo("2026-02-24 12:00:00", now), "2 hafta oldin")
     assert.equal(formatTimeAgo("bad", now), "Vaqt noma’lum")
+})
+
+test("statusLabel, formatDate and personName in Uzbek", () => {
+    assert.equal(statusLabel("pending_finish"), "Yakunlash kutilmoqda")
+    assert.equal(statusLabel(" Finished "), "Yakunlangan")
+    assert.equal(statusLabel("something_new"), "something_new")
+    assert.equal(formatDate("2026-03-05 10:00:00"), "5-mart, 2026")
+    assert.equal(formatDate("bad"), "—")
+    assert.equal(personName("", "", ""), "Noma’lum")
+})
+
+test("formatting follows the interface language", () => {
+    const before = getLanguage()
+    const now = new Date("2026-03-10T12:00:00").getTime()
+    try {
+        setLanguage("ru")
+        assert.equal(formatMoney(null), "Договорная")
+        assert.equal(formatMoney(1000).replace(/\s/g, " "), "1 000 сум")
+        assert.equal(formatTimeAgo("2026-03-10 09:00:00", now), "3 часа назад")
+        assert.equal(formatTimeAgo("2026-03-05 12:00:00", now), "5 дней назад")
+        assert.equal(formatTimeAgo("2026-03-10 11:59:00", now), "1 минуту назад")
+        assert.equal(statusLabel("accepted"), "В работе")
+        setLanguage("en")
+        assert.equal(formatMoney(1500000), "1,500,000 UZS")
+        assert.equal(formatMoney(250000.5, "USD"), "250,000.5 USD")
+        assert.equal(formatTimeAgo("2026-03-09 12:00:00", now), "1 day ago")
+        assert.equal(formatTimeAgo("2026-03-10 11:58:00", now), "2 minutes ago")
+        assert.equal(formatDate("2026-03-05 10:00:00"), "March 5, 2026")
+        assert.equal(statusLabel("payment_pending"), "Awaiting payment")
+    } finally {
+        setLanguage(before)
+    }
 })
 
 test("similarJobs matches active jobs by shared service", () => {

@@ -1,0 +1,25 @@
+{
+  "reminders.notify.due_today.title": "Your deadline is today",
+  "reminders.notify.due_today.message": "The deadline for “{title}” is today ({deadline}). There are no offers yet. Extend the deadline if you need to.",
+  "reminders.notify.due_today_offers.title": "Your deadline is today",
+  "reminders.notify.due_today_offers.message": {
+    "one": "The deadline for “{title}” is today ({deadline}). {count} offer is waiting for your answer — choose a worker before the deadline.",
+    "other": "The deadline for “{title}” is today ({deadline}). {count} offers are waiting for your answer — choose a worker before the deadline."
+  },
+  "reminders.notify.due_tomorrow.title": "Your deadline is tomorrow",
+  "reminders.notify.due_tomorrow.message": "The deadline for “{title}” is tomorrow ({deadline}). There are no offers yet. Extend the deadline if you need to.",
+  "reminders.notify.due_tomorrow_offers.title": "Your deadline is tomorrow",
+  "reminders.notify.due_tomorrow_offers.message": {
+    "one": "The deadline for “{title}” is tomorrow ({deadline}). {count} offer is waiting for your answer — choose a worker before the deadline.",
+    "other": "The deadline for “{title}” is tomorrow ({deadline}). {count} offers are waiting for your answer — choose a worker before the deadline."
+  },
+  "reminders.notify.expired_owner.title": "Your job’s deadline has passed",
+  "reminders.notify.expired_owner.message": "The deadline for “{title}” ({deadline}) has passed. Other people can’t see the job anymore. Extend the deadline to keep it open.",
+  "reminders.notify.expired_owner_offers.title": "Your job’s deadline has passed",
+  "reminders.notify.expired_owner_offers.message": {
+    "one": "The deadline for “{title}” ({deadline}) has passed. Other people can’t see the job anymore, and {count} offer hasn’t been reviewed yet. Extend the deadline to keep it open.",
+    "other": "The deadline for “{title}” ({deadline}) has passed. Other people can’t see the job anymore, and {count} offers haven’t been reviewed yet. Extend the deadline to keep it open."
+  },
+  "reminders.notify.expired_bidder.title": "A job’s deadline has passed",
+  "reminders.notify.expired_bidder.message": "The deadline has passed for “{title}”, where you sent an offer. If the client extends it, your offer may be considered again."
+}

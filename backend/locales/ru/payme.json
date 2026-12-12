@@ -1,0 +1,14 @@
+{
+  "payme.bad_request": "Неверный запрос. Попробуйте ещё раз.",
+  "payme.own_wallet_only": "Пополнить можно только свой кошелёк.",
+  "payme.provider_not_supported": "Этот способ оплаты не поддерживается.",
+  "payme.disabled": "Пополнение через Payme пока недоступно.",
+  "payme.amount_not_whole": "Введите сумму в сумах целым числом.",
+  "payme.amount_out_of_range": "Сумма должна быть от {min} до {max} сум.",
+  "payme.too_many_open": "У вас слишком много незавершённых пополнений. Попробуйте чуть позже.",
+  "payme.checkout_failed": "Не удалось связаться с Payme. Попробуйте чуть позже.",
+  "payme.deposit_not_found": "Пополнение не найдено.",
+  "payme.return_not_configured": "Страница возврата не настроена. Откройте страницу кошелька вручную.",
+  "payme.notify.deposit_credited.title": "Кошелёк пополнен",
+  "payme.notify.deposit_credited.message": "На ваш кошелёк через Payme поступило {amount} сум."
+}
