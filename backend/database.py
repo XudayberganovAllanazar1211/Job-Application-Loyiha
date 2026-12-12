@@ -849,4 +849,8 @@ class QueryResult:
         self.conn = None
 
 
-db = DB()
+# FINJOB_DB_PATH lets a host keep the database on a persistent volume (e.g. /data/app.db).
+_db_path = os.environ.get("FINJOB_DB_PATH", "").strip() or "app.db"
+if os.path.dirname(_db_path):
+    os.makedirs(os.path.dirname(_db_path), exist_ok=True)
+db = DB(_db_path)

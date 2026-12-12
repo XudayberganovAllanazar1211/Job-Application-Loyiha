@@ -2,6 +2,7 @@
 JWT auth, moderation blocks, notifications, audit log and upload folders."""
 
 import datetime
+import json
 import jwt
 import os
 import secrets
@@ -10,6 +11,8 @@ import threading
 import time
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from urllib.error import HTTPError, URLError
+from urllib.request import Request as URLRequest, urlopen
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 from functools import wraps
@@ -154,6 +157,14 @@ SMTP_PASSWORD = os.environ.get("MAIL_PASSWORD") or os.environ.get("SMTP_PASSWORD
 SMTP_USE_TLS = str(os.environ.get("MAIL_USE_TLS", os.environ.get("SMTP_USE_TLS", "True"))).strip().lower() in {"1", "true", "yes", "on"}
 SMTP_USE_SSL = str(os.environ.get("MAIL_USE_SSL", os.environ.get("SMTP_USE_SSL", "False"))).strip().lower() in {"1", "true", "yes", "on"}
 
+# Brevo transactional e-mail over HTTPS. Used instead of SMTP when BREVO_API_KEY is set,
+# for hosts that block outbound SMTP (Railway Trial/Hobby). MAIL_FROM must be a sender
+# verified in Brevo (Settings > Senders, Domains & Dedicated IPs).
+BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
+BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "").strip()
+MAIL_FROM = (os.environ.get("MAIL_FROM") or SMTP_USER).strip()
+MAIL_FROM_NAME = os.environ.get("MAIL_FROM_NAME", "").strip() or "FinJob"
+
 pending_verifications = {}
 pending_password_resets = {}
 
@@ -201,6 +212,9 @@ def send_auth_code_email(to_email, code, purpose="register"):
 </body>
 </html>"""
 
+    if BREVO_API_KEY:
+        return _send_via_brevo(to_email, subject, text_body, html_body)
+
     msg = MIMEMultipart("alternative")
     msg["From"] = SMTP_USER
     msg["To"] = to_email
@@ -227,6 +241,39 @@ def send_auth_code_email(to_email, code, purpose="register"):
         return True
     except Exception as e:
         app.logger.exception("Email yuborishda xatolik yuz berdi: %s", e)
+        return False
+
+
+def _send_via_brevo(to_email, subject, text_body, html_body):
+    if not MAIL_FROM:
+        app.logger.error("MAIL_FROM sozlanmagan: Brevo uchun tasdiqlangan sender email kerak.")
+        return False
+    payload = {
+        "sender": {"name": MAIL_FROM_NAME, "email": MAIL_FROM},
+        "to": [{"email": to_email}],
+        "subject": subject,
+        "htmlContent": html_body,
+        "textContent": text_body,
+    }
+    request_obj = URLRequest(
+        BREVO_API_URL,
+        data=json.dumps(payload).encode("utf-8"),
+        method="POST",
+        headers={
+            "api-key": BREVO_API_KEY,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with urlopen(request_obj, timeout=15) as response:
+            return 200 <= response.status < 300
+    except HTTPError as e:
+        detail = e.read(500).decode("utf-8", "replace") if e.fp else ""
+        app.logger.error("Brevo email yuborilmadi: HTTP %s %s", e.code, detail)
+        return False
+    except (URLError, TimeoutError, OSError) as e:
+        app.logger.error("Brevo bilan bog‘lanib bo‘lmadi: %s", e)
         return False
 
 
@@ -442,23 +489,23 @@ def notify_matching_users(job_id, job_title, creator_id):
             create_notification(user_id, "matching_job", "Sizga mos yangi ish", f"Sizning sohalaringizga mos yangi ish yaratildi: {job_title}", job_link(job_id))
 
 
-# -------- JOBS --------
-JOB_UPLOAD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "uploads", "jobs")
+# -------- UPLOAD FOLDERS --------
+# FINJOB_UPLOAD_DIR lets a host keep uploads on a persistent volume (e.g. /data/uploads).
+UPLOAD_ROOT = os.environ.get("FINJOB_UPLOAD_DIR", "").strip() or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "uploads"
+)
+
+JOB_UPLOAD_DIR = os.path.join(UPLOAD_ROOT, "jobs")
 os.makedirs(JOB_UPLOAD_DIR, exist_ok=True)
 
-
-CHAT_UPLOAD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "uploads", "chat")
+CHAT_UPLOAD_DIR = os.path.join(UPLOAD_ROOT, "chat")
 os.makedirs(CHAT_UPLOAD_DIR, exist_ok=True)
 
-
-
-    
-PORTFOLIO_UPLOAD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "uploads", "portfolio")
+PORTFOLIO_UPLOAD_DIR = os.path.join(UPLOAD_ROOT, "portfolio")
 os.makedirs(PORTFOLIO_UPLOAD_DIR, exist_ok=True)
 
-
 # -------- PROFILE PHOTO --------
-PROFILE_UPLOAD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "uploads", "profile_pictures")
+PROFILE_UPLOAD_DIR = os.path.join(UPLOAD_ROOT, "profile_pictures")
 os.makedirs(PROFILE_UPLOAD_DIR, exist_ok=True)
 
 
