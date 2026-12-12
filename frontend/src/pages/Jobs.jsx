@@ -13,6 +13,8 @@ import { useNow } from "../useNow"
 import LocationInput from "../components/LocationInput"
 import { matchesLocationQuery } from "../components/locationUtils"
 import { distanceKm } from "../jobs/location"
+import ReportJobPanel from "../jobs/ReportJobPanel"
+import { canReportJob } from "../jobs/jobReport"
 
 
 const FILTER_STORAGE_KEY = "finjob-job-filters"
@@ -115,8 +117,6 @@ export default function Jobs() {
     const filterRef = useRef(null)
 
     const [reportJobId, setReportJobId] = useState(null)
-    const [reportReason, setReportReason] = useState("")
-    const [reportDetails, setReportDetails] = useState("")
     const [pageSize, setPageSize] = useState(12)
     const [viewMode, setViewModeState] = useState(() => {
         try {
@@ -652,47 +652,10 @@ export default function Jobs() {
         load()
     }
 
-    const submitReport = async (job) => {
-        const reportedUserId = String(job.user_id) === String(user?.id) ? job.worker_id : job.user_id
-
-        if (!reportedUserId) {
-            setNoticeType("warn")
-            setNotice("Shikoyat qilish uchun ishda boshqa ishtirokchi bo‘lishi kerak.")
-            return
-        }
-
-        if (!reportReason) {
-            setNoticeType("warn")
-            setNotice("Shikoyat sababini tanlang.")
-            return
-        }
-
-        try {
-            const result = await api("/report", {
-                method: "POST",
-                body: {
-                    job_id: job.id,
-                    reported_user_id: Number(reportedUserId),
-                    reason: reportReason,
-                    details: reportDetails.trim()
-                },
-                token
-            })
-
-            if (result?.msg === "Shikoyatingiz qabul qilindi.") {
-                setNoticeType("ok")
-                setNotice("Shikoyatingiz yuborildi.")
-                setReportJobId(null)
-                setReportReason("")
-                setReportDetails("")
-            } else {
-                setNoticeType("warn")
-                setNotice(result?.msg || "Shikoyat yuborishda xatolik yuz berdi.")
-            }
-        } catch {
-            setNoticeType("warn")
-            setNotice("Shikoyat yuborishda xatolik yuz berdi.")
-        }
+    const reportDone = (tone, text) => {
+        setNoticeType(tone)
+        setNotice(text)
+        if (tone === "ok") setReportJobId(null)
     }
 
 
@@ -823,7 +786,7 @@ export default function Jobs() {
     const detailCanPropose = detailStatus === "active" && !detailIsMyJob && activeJobDetails?.worker_id == null
     const myProposal = proposals.find((item) => String(item.job_id) === String(activeJobDetails?.id) && String(item.worker_id) === String(user?.id) && item.status === "pending")
     const detailCanFinish = detailStatus === "accepted" && ((detailIsMyJob && !activeJobDetails?.owner_finished) || (detailIsWorker && !activeJobDetails?.worker_finished))
-    const detailCanReport = detailIsParticipant && activeJobDetails?.worker_id != null && ["accepted", "pending_finish"].includes(detailStatus)
+    const detailCanReport = canReportJob(activeJobDetails, user?.id)
     const detailStatusLabel = statusLabel(detailStatus)
     const proposalBadges = proposalHighlights(proposals)
     const similar = similarJobs(activeJobDetails, jobs, serviceMap)
@@ -1311,22 +1274,15 @@ export default function Jobs() {
                                 )}
 
                                 {reportJobId === activeJobDetails.id && detailCanReport && (
-                                    <section className="jd-section report-panel">
-                                        <h3>{detailIsMyJob ? "Bajaruvchi haqida shikoyat" : "Ish egasi haqida shikoyat"}</h3>
-                                        <select className="select" value={reportReason} onChange={(e) => setReportReason(e.target.value)}>
-                                            <option value="">Sababni tanlang</option>
-                                            <option value="Firibgarlik yoki aldov">Firibgarlik yoki aldov</option>
-                                            <option value="Noto‘g‘ri yoki yolg‘on e’lon">Noto‘g‘ri yoki yolg‘on e’lon</option>
-                                            <option value="Haqorat yoki nomaqbul xatti-harakat">Haqorat yoki nomaqbul xatti-harakat</option>
-                                            <option value="Spam">Spam</option>
-                                            <option value="Boshqa">Boshqa</option>
-                                        </select>
-                                        <textarea className="textarea" maxLength={2000} placeholder="Qo‘shimcha tafsilot..." value={reportDetails} onChange={(e) => setReportDetails(e.target.value)} />
-                                        <div className="actions">
-                                            <button type="button" className="btn btn-danger" disabled={!reportReason} onClick={() => submitReport(activeJobDetails)}>Yuborish</button>
-                                            <button type="button" className="btn btn-secondary" onClick={() => setReportJobId(null)}>Bekor qilish</button>
-                                        </div>
-                                    </section>
+                                    <ReportJobPanel
+                                        key={activeJobDetails.id}
+                                        job={activeJobDetails}
+                                        userId={user?.id}
+                                        token={token}
+                                        className="jd-section"
+                                        onDone={reportDone}
+                                        onCancel={() => setReportJobId(null)}
+                                    />
                                 )}
 
                                 {similar.length > 0 && (
@@ -1354,7 +1310,7 @@ export default function Jobs() {
                                 {detailIsMyJob && detailCanFinish && <button className="btn btn-warn" onClick={() => cancelWorker(activeJobDetails)}>Ishchini almashtirish</button>}
                                 {detailCanReport && <button className="btn btn-secondary" onClick={() => setReportJobId(reportJobId === activeJobDetails.id ? null : activeJobDetails.id)}>⚑ Shikoyat</button>}
                                 {detailIsWorker && detailStatus === "payment_pending" && <span className="jd-note">Ish egasining to‘lovi kutilmoqda</span>}
-                                {detailIsParticipant && detailStatus === "accepted" && (activeJobDetails.owner_finished || activeJobDetails.worker_finished) && <span className="jd-note">Ikkinchi tomonning yakunlashi kutilmoqda</span>}
+                                {detailIsParticipant && detailStatus === "accepted" && Boolean(activeJobDetails.owner_finished || activeJobDetails.worker_finished) && <span className="jd-note">Ikkinchi tomonning yakunlashi kutilmoqda</span>}
                             </div>
                         </>
                     )}

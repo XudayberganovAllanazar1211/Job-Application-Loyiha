@@ -4125,3 +4125,39 @@ html[data-theme="dark"] .pay-result.refund{background:#2a2722}
     outline:2px solid var(--accent);
     outline-offset:2px;
 }
+
+/* ---------- Report (shikoyat) form, shared by job details and the dashboard ---------- */
+.report-form{display:grid;gap:10px}
+.report-form h3{margin:0;font-size:15px}
+.report-field{display:grid;gap:4px;font-size:12.5px;color:var(--muted,#6b675c)}
+.report-field .select,.report-field .textarea{width:100%}
+.report-form .actions{display:flex;flex-wrap:wrap;gap:8px}
+.jc-report{padding:7px 12px!important;font-size:12.5px!important;white-space:nowrap}
+.jc-report.active{border-color:#dc2626!important;color:#dc2626!important}
+.db-jobs .db-report{grid-column:1/-1;margin:0}
+
+/* ---------- Job card: keep price and actions readable on narrow cards and phones ---------- */
+.jc-foot{flex-wrap:wrap}
+.jc-foot>.jc-price{min-width:auto}
+.jc-foot>.btn{margin-left:auto}
+@media(max-width:640px){
+    .jc.jc-list .jc-foot{justify-content:space-between}
+    .jc.jc-list .jc-price{justify-content:flex-start;text-align:left}
+    /* No photo: a slim tinted band for the badges instead of a tall empty placeholder */
+    .jc-grid .jc.no-image>.jc-media,.jc-strip .jc.no-image>.jc-media{aspect-ratio:auto;flex:0 0 auto;height:auto;min-height:54px}
+    .jc.no-image>.jc-media .jc-placeholder{position:absolute;inset:0;height:auto}
+    .jc.no-image>.jc-media .jc-placeholder span{display:none}
+    .jc.no-image>.jc-media .jc-badges{position:relative;left:auto;top:auto;padding:10px}
+    .jc.no-image.jc-list>.jc-media .jc-save{top:10px;bottom:auto}
+}
+@media(max-width:700px){
+    .jobs-sort select{min-width:0;max-width:100%}
+}
+/* Payments list on narrow phones: amount and status move under the title */
+@media(max-width:420px){
+    .pay-row{flex-wrap:wrap;align-items:flex-start;row-gap:6px}
+    .pay-row-main{flex:1 1 calc(100% - 48px)}
+    .pay-row-end{flex:1 1 100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding-left:48px}
+    .pay-row-end strong{white-space:nowrap}
+    .pay-row-end .pay-status{display:inline-flex}
+}

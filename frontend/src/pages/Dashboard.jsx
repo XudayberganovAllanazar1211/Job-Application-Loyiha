@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import { api } from "../api"
 import JobCard from "../jobs/JobCard"
+import ReportJobPanel from "../jobs/ReportJobPanel"
+import { canReportJob } from "../jobs/jobReport"
 import { formatMoney, formatTimeAgo } from "../jobs/jobFormat"
 import { useConversations } from "../chat/useConversations"
 import { Avatar } from "../chat/ConversationList"
@@ -40,6 +42,7 @@ export default function Dashboard() {
     const [showAllTodos, setShowAllTodos] = useState(false)
     const [showAllJobs, setShowAllJobs] = useState(false)
     const [acceptingId, setAcceptingId] = useState(null)
+    const [reportJobId, setReportJobId] = useState(null)
     const [wallet, setWallet] = useState({ loaded: false, transactions: [] })
     const conversations = useConversations(token)
 
@@ -98,6 +101,11 @@ export default function Dashboard() {
     }
 
     const openJob = (job) => navigate(`/jobs?job=${job.id}`)
+    const toggleReport = (job) => setReportJobId((current) => (current === job.id ? null : job.id))
+    const reportDone = (tone, text) => {
+        setNotice({ tone, text })
+        if (tone === "ok") setReportJobId(null)
+    }
     const showTab = (key) => {
         setTab(key)
         setShowAllJobs(false)
@@ -212,9 +220,32 @@ export default function Dashboard() {
                         ) : visibleJobs.length ? (
                             <>
                                 <div className="jc-grid list db-jobs">
-                                    {visibleJobs.map((job) => (
-                                        <JobCard key={job.id} job={job} layout="list" isMine={String(job.user_id) === userId} onSelect={openJob} />
-                                    ))}
+                                    {visibleJobs.map((job) => {
+                                        const reportable = canReportJob(job, userId)
+                                        const reportOpen = reportJobId === job.id
+                                        return (
+                                            <Fragment key={job.id}>
+                                                <JobCard
+                                                    job={job}
+                                                    layout="list"
+                                                    isMine={String(job.user_id) === userId}
+                                                    onSelect={openJob}
+                                                    onReport={reportable ? toggleReport : undefined}
+                                                    reportOpen={reportOpen}
+                                                />
+                                                {reportable && reportOpen && (
+                                                    <ReportJobPanel
+                                                        job={job}
+                                                        userId={userId}
+                                                        token={token}
+                                                        className="db-report"
+                                                        onDone={reportDone}
+                                                        onCancel={() => setReportJobId(null)}
+                                                    />
+                                                )}
+                                            </Fragment>
+                                        )
+                                    })}
                                 </div>
                                 {tabJobs.length > JOBS_LIMIT && (
                                     <button type="button" className="db-more" onClick={() => setShowAllJobs((value) => !value)}>
