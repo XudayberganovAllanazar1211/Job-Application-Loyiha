@@ -4204,3 +4204,64 @@ html[data-newyear="on"] .profile-avatar-wrap::after{
 }
 /* The header avatar sits close to the top edge; keep its hat on screen */
 html[data-newyear="on"] .account-trigger::after{top:-30%}
+
+/* ---------- Phones: no auto-zoom on focus, no sideways dragging ---------- */
+/* iPhone zooms the whole page in when a field with text under 16px gets focus, and the
+   page then stays zoomed and off-centre. 16px fields avoid that. */
+@media (max-width: 900px), (pointer: coarse) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="hidden"]),
+    select,
+    textarea{font-size:16px!important}
+}
+/* clip (unlike hidden) creates no scroll container, so the sticky header keeps working;
+   browsers without clip keep the older body{overflow-x:hidden}. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;overflow-x:clip}
+body{overflow-x:clip}
+.snowfall{width:100%;height:100%}
+
+/* ---------- Job cards: list view is a compact list on phones ---------- */
+.jc-body>.jc-badges{position:static;max-width:none;margin-bottom:2px}
+.jc-body>.jc-badges .jc-badge{box-shadow:none;border:1px solid var(--hairline)}
+@media(max-width:640px){
+    .jc.jc-list{display:grid;grid-template-columns:88px minmax(0,1fr);grid-template-areas:"media body" "foot foot";column-gap:12px;padding:12px 12px 0}
+    .jc-grid .jc.jc-list>.jc-media{grid-area:media;flex:none;width:88px;height:88px;min-height:0;aspect-ratio:auto;border-radius:12px;align-self:start}
+    .jc.jc-list.no-image>.jc-media .jc-placeholder span{display:block;font-size:30px}
+    .jc.jc-list>.jc-body{grid-area:body;padding:0;gap:4px}
+    .jc.jc-list .jc-title{font-size:15.5px}
+    .jc.jc-list .jc-desc{display:none}
+    .jc.jc-list.no-image>.jc-media .jc-save{top:auto;bottom:4px}
+    .jc-grid .jc.jc-list>.jc-foot{grid-area:foot;flex-direction:row;align-items:center;justify-content:space-between;min-width:0;margin:10px -12px 0;padding:10px 12px 12px;border-left:0;border-top:1px solid var(--hairline)}
+    .jc.jc-list .jc-price{justify-content:flex-start;text-align:left}
+    .jc.jc-list .jc-save{top:auto;bottom:4px;right:4px;width:28px;height:28px;font-size:14px}
+}
+
+/* ---------- Admin overview tiles on narrow phones: one row per number ---------- */
+@media(max-width:420px){
+    .admin-stat-grid{grid-template-columns:1fr;gap:8px}
+    .admin-stat{flex-direction:row;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px}
+    .admin-stat span{letter-spacing:.3px}
+    .admin-stat strong{font-size:20px;white-space:nowrap}
+}
+
+/* ---------- Phones: tab rows wrap instead of hiding tabs off-screen ---------- */
+@media(max-width:640px){
+    .db-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;max-width:100%;overflow:visible;border-radius:16px}
+    .db-tabs button{flex:none;min-width:0;justify-content:center;text-align:center;border-radius:12px;padding:8px 10px}
+    .admin-tabs{flex-wrap:wrap;overflow:visible}
+}
+
+/* ---------- Landing header on narrow phones: logo only, buttons may wrap ---------- */
+@media(max-width:420px){
+    .landing-header{gap:8px}
+    .landing-brand-copy{display:none}
+    .landing-header-actions{flex:1;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+}
+
+/* The landing theme button shows a "◐" icon on phones; the New Year button shares its
+   class, so give it its own icon. */
+@media(max-width:720px){.landing-newyear-toggle:after{content:"🎄"}}
+
+/* ---------- Long words in headings (Russian/Uzbek) must not spill out on phones ---------- */
+h1,h2,h3,.hero-title{overflow-wrap:break-word;hyphens:auto;-webkit-hyphens:auto}
+@media(max-width:700px){.hero-title{max-width:none}}
+@media(max-width:420px){.legal-card h1{font-size:24px}}
