@@ -18,6 +18,7 @@ from core import (
     auth,
     pending_password_resets,
     pending_verifications,
+    promote_configured_admins,
     send_auth_code_email,
     send_email_code,
     token,
@@ -25,6 +26,7 @@ from core import (
 
 # -------- AUTH --------
 def issue_user_token(user_id):
+    promote_configured_admins(user_id)
     role_row = db.q("SELECT role, COALESCE(token_version,0) FROM users WHERE id=?", (user_id,)).fetchone()
     user_role = role_row[0] if role_row and role_row[0] else "user"
     token_version = int(role_row[1] if role_row else 0)
@@ -151,10 +153,8 @@ def login():
         (username_or_email, login_email),
     ).fetchone()
     if u and u[1] and check_password_hash(u[1], password):
-        user_role = u[2] if len(u) > 2 and u[2] else "user"
-        version_row = db.q("SELECT COALESCE(token_version,0) FROM users WHERE id=?", (u[0],)).fetchone()
-        token_version = int(version_row[0] if version_row else 0)
-        return jsonify({"token": token(u[0], role=user_role, token_version=token_version), "role": user_role})
+        access_token, user_role = issue_user_token(u[0])
+        return jsonify({"token": access_token, "role": user_role})
     return jsonify({"msg": "Foydalanuvchi nomi/elektron pochta yoki parol xato!"}), 401
 
 

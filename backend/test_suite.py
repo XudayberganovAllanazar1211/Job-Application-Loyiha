@@ -3971,5 +3971,85 @@ class BrevoEmailTests(unittest.TestCase):
         fake.assert_not_called()
 
 
+class ConfiguredAdminTests(unittest.TestCase):
+    """FINJOB_ADMIN_EMAILS grants the admin role by verified e-mail, never by username."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.test_db_name = "test_admins.db"
+        cls.original_db = main.db
+        cls.original_db_name = cls.original_db.db_name
+        for suffix in ("", "-wal", "-shm"):
+            if os.path.exists(cls.test_db_name + suffix):
+                os.remove(cls.test_db_name + suffix)
+        DB(cls.test_db_name)
+        cls.original_db.db_name = cls.test_db_name
+        cls.original_send_email_code = routes_auth.send_email_code
+        routes_auth.send_email_code = lambda to_email, code: True
+        app.config["TESTING"] = True
+        cls.client = app.test_client()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.original_db.db_name = cls.original_db_name
+        routes_auth.send_email_code = cls.original_send_email_code
+        for suffix in ("", "-wal", "-shm"):
+            try:
+                os.remove(cls.test_db_name + suffix)
+            except OSError:
+                pass
+
+    def setUp(self):
+        with main._rate_lock:
+            main._rate_buckets.clear()
+
+    def register(self, username, email):
+        res = self.client.post("/register/send-code", json={
+            "username": username, "password": "Password123!", "first_name": "T", "last_name": "U",
+            "birthday": "1999-01-01", "email": email,
+        })
+        self.assertEqual(res.status_code, 200, res.get_json())
+        code = pending_verifications[email.lower()]["code"]
+        self.assertEqual(self.client.post("/register/verify", json={"email": email, "code": code}).status_code, 200)
+
+    def login(self, username):
+        res = self.client.post("/login", json={"username": username, "password": "Password123!"})
+        self.assertEqual(res.status_code, 200, res.get_json())
+        return res.get_json()
+
+    def role_of(self, username):
+        return main.db.q("SELECT role FROM users WHERE username=?", (username,)).fetchone()[0]
+
+    def test_login_grants_admin_to_listed_email_only(self):
+        self.register("cfg_boss", "cfg_boss@example.com")
+        self.register("cfg_plain", "cfg_plain@example.com")
+        with mock.patch.dict(os.environ, {"FINJOB_ADMIN_EMAILS": " CFG_Boss@Example.com , other@example.com"}):
+            boss = self.login("cfg_boss")
+            plain = self.login("cfg_plain")
+        self.assertEqual(boss["role"], "admin")
+        self.assertEqual(plain["role"], "user")
+        self.assertEqual(self.role_of("cfg_plain"), "user")
+        overview = self.client.get("/admin/overview", headers={"Authorization": f"Bearer {boss['token']}"})
+        self.assertEqual(overview.status_code, 200)
+        denied = self.client.get("/admin/overview", headers={"Authorization": f"Bearer {plain['token']}"})
+        self.assertEqual(denied.status_code, 403)
+
+    def test_username_matching_a_listed_address_is_not_enough(self):
+        self.register("cfg_target", "someone.else@example.com")
+        with mock.patch.dict(os.environ, {"FINJOB_ADMIN_EMAILS": "cfg_target@example.com"}):
+            self.assertEqual(self.login("cfg_target")["role"], "user")
+        self.assertEqual(self.role_of("cfg_target"), "user")
+
+    def test_startup_promotion_is_idempotent_and_needs_the_setting(self):
+        self.register("cfg_early", "cfg_early@example.com")
+        with mock.patch.dict(os.environ, {"FINJOB_ADMIN_EMAILS": ""}):
+            self.assertEqual(main.promote_configured_admins(), 0)
+        self.assertEqual(self.role_of("cfg_early"), "user")
+        with mock.patch.dict(os.environ, {"FINJOB_ADMIN_EMAILS": "cfg_early@example.com"}):
+            self.assertEqual(main.promote_configured_admins(), 1)
+            self.assertEqual(main.promote_configured_admins(), 0)
+        self.assertEqual(self.role_of("cfg_early"), "admin")
+
+
 if __name__ == "__main__":
     unittest.main()

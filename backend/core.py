@@ -348,6 +348,36 @@ def auth(f):
     return w
 
 
+# -------- CONFIGURED ADMINS --------
+# FINJOB_ADMIN_EMAILS is a comma-separated list of accounts that must have the admin role.
+# Matching is by e-mail only: registration confirms the address with a code and Google
+# sign-in confirms it at Google, so a username alone can never grant admin rights.
+# The role is granted at startup and on every login; removing an address does not demote
+# anyone (use the admin panel for that, after taking the address out of the list).
+def configured_admin_emails():
+    raw = os.environ.get("FINJOB_ADMIN_EMAILS", "")
+    return {item.strip().lower() for item in raw.split(",") if item.strip()}
+
+
+def promote_configured_admins(user_id=None):
+    emails = sorted(configured_admin_emails())
+    if not emails:
+        return 0
+    sql = (
+        f"SELECT id FROM users WHERE lower(email) IN ({','.join('?' * len(emails))})"
+        " AND COALESCE(role,'user') != 'admin'"
+    )
+    params = list(emails)
+    if user_id is not None:
+        sql += " AND id=?"
+        params.append(int(user_id))
+    promoted = [row[0] for row in db.q(sql, params).fetchall()]
+    for uid in promoted:
+        db.q("UPDATE users SET role='admin' WHERE id=?", (uid,)).close()
+        app.logger.warning("FINJOB_ADMIN_EMAILS: user %s was given the admin role.", uid)
+    return len(promoted)
+
+
 def admin_required(f):
     @wraps(f)
     @auth
