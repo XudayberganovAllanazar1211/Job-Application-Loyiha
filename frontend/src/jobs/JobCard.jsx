@@ -35,6 +35,17 @@ export default function JobCard({
         ? `https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=16/${latitude}/${longitude}`
         : ""
     const interactive = !preview && typeof onSelect === "function"
+    // In the list layout the badges sit above the text: on phones the picture there is a
+    // small thumbnail with no room for them.
+    const inList = layout === "list"
+    const hasBadges = matchedSkills?.length > 0 || isMine || status !== "active"
+    const badges = (
+        <div className="jc-badges">
+            {matchedSkills?.length > 0 && <span className="jc-badge match">{t("jobs.card.match")}</span>}
+            {isMine && <span className="jc-badge mine">{t("jobs.card.mine")}</span>}
+            {status !== "active" && <span className={`jc-badge status-${status}`}>{statusLabel(status)}</span>}
+        </div>
+    )
 
     return (
         <article
@@ -57,11 +68,7 @@ export default function JobCard({
                         <span>{(services[0] || job.title || "F").trim().charAt(0).toUpperCase()}</span>
                     </div>
                 )}
-                <div className="jc-badges">
-                    {matchedSkills?.length > 0 && <span className="jc-badge match">{t("jobs.card.match")}</span>}
-                    {isMine && <span className="jc-badge mine">{t("jobs.card.mine")}</span>}
-                    {status !== "active" && <span className={`jc-badge status-${status}`}>{statusLabel(status)}</span>}
-                </div>
+                {!inList && badges}
                 {!preview && onToggleSave && (
                     <button
                         type="button"
@@ -80,6 +87,7 @@ export default function JobCard({
             </div>
 
             <div className="jc-body">
+                {inList && hasBadges && badges}
                 {services.length > 0 && (
                     <div className="jc-tags">
                         {services.slice(0, 2).map((name) => <span key={name}>{name}</span>)}
