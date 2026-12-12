@@ -4161,3 +4161,9 @@ html[data-theme="dark"] .pay-result.refund{background:#2a2722}
     .pay-row-end strong{white-space:nowrap}
     .pay-row-end .pay-status{display:inline-flex}
 }
+
+/* ---------- Brand logo: the FinJob mark on a light tile, the same in every theme ---------- */
+.brand-badge,.landing-brand-mark,.landing-preview-brand i{background:#fffdf8;border:1px solid var(--hairline);box-shadow:none;padding:2px;overflow:hidden}
+html[data-theme="dark"] .brand-badge,html[data-theme="dark"] .landing-brand-mark,html[data-theme="dark"] .landing-preview-brand i,.auth-hero-card .brand-badge{background:#fffdf8;border-color:transparent}
+.brand-logo{display:block;width:100%;height:100%;object-fit:contain}
+.masthead-brand .brand-badge{width:38px;height:38px;padding:1px}
