@@ -2,6 +2,7 @@ import { useState } from "react"
 import { Link, useLocation, useNavigate } from "react-router-dom"
 import { api } from "../api"
 import GoogleAuthButton from "../components/GoogleAuthButton"
+import BrandLogo from "../components/BrandLogo"
 
 export default function Login() {
     const [form, setForm] = useState({ username: "", password: "" })
@@ -75,7 +76,7 @@ export default function Login() {
             <section className="auth-hero">
                 <div className="auth-hero-card">
                     <div className="brand">
-                        <div className="brand-badge">FJ</div>
+                        <div className="brand-badge"><BrandLogo size={46} /></div>
                         <div>
                             <div className="brand-name">FinJob</div>
                             <div className="helper">Ish toping. Ishni yakunlang.</div>

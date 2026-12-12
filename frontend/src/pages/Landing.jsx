@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { Link } from "react-router-dom"
+import BrandLogo from "../components/BrandLogo"
 
 export default function Landing() {
     const [theme, setTheme] = useState(() => localStorage.getItem("finjob-theme") || "light")
@@ -13,7 +14,7 @@ export default function Landing() {
         <div className="landing-page">
             <header className="landing-header">
                 <Link to="/" className="landing-brand" aria-label="FinJob bosh sahifasi">
-                    <span className="landing-brand-mark">FJ</span>
+                    <span className="landing-brand-mark"><BrandLogo size={42} /></span>
                     <span className="landing-brand-copy">
                         <strong>FinJob</strong>
                         <small>Ish va xizmatlar platformasi</small>
@@ -61,7 +62,7 @@ export default function Landing() {
 
                     <div className="landing-preview" aria-label="FinJob platformasi imkoniyatlari namunasi">
                         <div className="landing-preview-top">
-                            <span className="landing-preview-brand"><i>FJ</i> FinJob</span>
+                            <span className="landing-preview-brand"><i><BrandLogo size={26} /></i> FinJob</span>
                             <span className="landing-preview-status">Platforma ko‘rinishi</span>
                         </div>
                         <div className="landing-preview-heading">

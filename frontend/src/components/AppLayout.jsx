@@ -3,6 +3,7 @@ import { NavLink, useLocation, useNavigate } from "react-router-dom"
 import { api } from "../api"
 import Icon from "./Icon"
 import { useNow } from "../useNow"
+import BrandLogo from "./BrandLogo"
 
 const navItems = [
     ["/", "Bosh sahifa", "home"],
@@ -244,7 +245,7 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
             <header className="masthead">
                 <div className="masthead-inner">
                     <NavLink to="/" className="masthead-brand" aria-label="FinJob bosh sahifa">
-                        <span className="brand-badge">FJ</span>
+                        <span className="brand-badge"><BrandLogo size={34} /></span>
                         <span className="masthead-brand-name">FinJob</span>
                     </NavLink>
 

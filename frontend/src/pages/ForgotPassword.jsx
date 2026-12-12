@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import { api } from "../api"
+import BrandLogo from "../components/BrandLogo"
 
 export default function ForgotPassword() {
     const [step, setStep] = useState(1)
@@ -82,7 +83,7 @@ export default function ForgotPassword() {
             <section className="auth-hero">
                 <div className="auth-hero-card">
                     <div className="brand">
-                        <div className="brand-badge">FJ</div>
+                        <div className="brand-badge"><BrandLogo size={46} /></div>
                         <div>
                             <div className="brand-name">FinJob</div>
                             <div className="helper">Ish toping. Ishni yakunlang.</div>
