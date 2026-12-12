@@ -16,7 +16,9 @@ export default function JobCard({
     preview = false,
     onSelect,
     onToggleSave,
-    onPropose
+    onPropose,
+    onReport,
+    reportOpen = false
 }) {
     const services = jobServices(job, serviceMap)
     const status = String(job.status || "active").toLowerCase()
@@ -124,6 +126,20 @@ export default function JobCard({
                         }}
                     >
                         Taklif berish
+                    </button>
+                )}
+                {!preview && onReport && (
+                    <button
+                        type="button"
+                        className={`btn btn-secondary jc-report ${reportOpen ? "active" : ""}`}
+                        aria-expanded={reportOpen}
+                        onClick={(event) => {
+                            event.stopPropagation()
+                            onReport(job)
+                        }}
+                        onKeyDown={(event) => event.stopPropagation()}
+                    >
+                        ⚑ Shikoyat
                     </button>
                 )}
             </div>
