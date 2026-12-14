@@ -114,5 +114,6 @@
   "jobs.notify.finish_marked.title": "Вы завершили заказ",
   "jobs.notify.finish_marked.message": "Вы отметили заказ «{title}» как завершённый. Теперь дождитесь подтверждения второй стороны.",
   "jobs.notify.finish_requested.title": "Завершите заказ",
-  "jobs.notify.finish_requested.message": "Другая сторона завершила заказ «{title}». Нажмите «Завершить», чтобы подтвердить."
+  "jobs.notify.finish_requested.message": "Другая сторона завершила заказ «{title}». Нажмите «Завершить», чтобы подтвердить.",
+  "jobs.proposal.price_differs_from_paid": "За эту работу уже оплачено {amount} сум. Можно принять только предложение на эту сумму."
 }

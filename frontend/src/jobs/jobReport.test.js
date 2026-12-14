@@ -41,3 +41,18 @@ test("no report without a worker, for outsiders or in other states", () => {
     assert.equal(canReportJob({ ...job, status: "expired" }, 1), false)
     assert.equal(canReportJob(null, 1), false)
 })
+
+test("any other member can report the poster of an open job, once it is taken only participants", () => {
+    const open = { id: 9, user_id: 1, worker_id: null, status: "active" }
+    assert.deepEqual(reportTarget(open, 3), { userId: 1, role: "posting" })
+    assert.equal(canReportJob(open, 1), false) // the owner has nobody to report yet
+    assert.equal(canReportJob({ ...open, status: "payment_pending", worker_id: 2 }, 3), false)
+    assert.equal(canReportJob(open, null), false) // visitors must sign in first
+    const before = getLanguage()
+    try {
+        setLanguage("en")
+        assert.equal(reportTitle(reportTarget(open, 3)), "Report this posting")
+    } finally {
+        setLanguage(before)
+    }
+})

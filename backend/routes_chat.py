@@ -4,6 +4,7 @@ import datetime
 import os
 import time
 import uuid
+from PIL import Image, ImageOps, UnidentifiedImageError
 from flask import jsonify, request, send_from_directory
 from werkzeug.utils import secure_filename
 
@@ -14,6 +15,40 @@ from core import CHAT_UPLOAD_DIR, admin_required, app, auth, enforce_block
 CHAT_ALLOWED_EXTENSIONS = {"pdf", "png", "jpg", "jpeg", "webp", "gif", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "zip"}
 CHAT_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "gif"}
 MAX_CHAT_FILE_SIZE = 10 * 1024 * 1024
+# Photos are re-encoded so EXIF data (GPS position, phone model, time) never reaches the other side.
+CHAT_REENCODE_FORMATS = {"jpg": "JPEG", "jpeg": "JPEG", "png": "PNG", "webp": "WEBP"}
+# Pictures and PDFs may open in the browser; every other type is always downloaded.
+CHAT_INLINE_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "gif", "pdf"}
+
+
+def _save_clean_chat_image(stream, filepath, extension):
+    """Re-encode a chat photo without metadata. Returns False when it is not a readable image."""
+    try:
+        with Image.open(stream) as source:
+            source.load()
+            image = ImageOps.exif_transpose(source)
+            target_format = CHAT_REENCODE_FORMATS[extension]
+            if target_format == "JPEG" and image.mode not in ("RGB", "L"):
+                image = image.convert("RGB")
+            options = {"quality": 90} if target_format in ("JPEG", "WEBP") else {"optimize": True}
+            image.save(filepath, format=target_format, **options)
+        return True
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        try:
+            os.remove(filepath)
+        except OSError:
+            pass
+        return False
+
+
+def _send_chat_file(filename):
+    extension = filename.lower().rsplit(".", 1)[-1] if "." in filename else ""
+    response = send_from_directory(
+        CHAT_UPLOAD_DIR, filename, as_attachment=extension not in CHAT_INLINE_EXTENSIONS
+    )
+    response.headers["Content-Security-Policy"] = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 def _chat_file_type(stream):
@@ -135,7 +170,11 @@ def send_message():
 
         stored_name = f"{uuid.uuid4().hex}.{extension}"
         filepath = os.path.join(CHAT_UPLOAD_DIR, stored_name)
-        attachment.save(filepath)
+        if extension in CHAT_REENCODE_FORMATS:
+            if not _save_clean_chat_image(attachment.stream, filepath, extension):
+                return jsonify({"msg": tr("chat.file.mismatch")}), 400
+        else:
+            attachment.save(filepath)
         attachment_url = f"/uploads/chat/{stored_name}"
         attachment_name = original_name
         attachment_type = "image" if extension in CHAT_IMAGE_EXTENSIONS else extension
@@ -370,7 +409,7 @@ def admin_report_attachment(report_id):
     filepath = os.path.join(CHAT_UPLOAD_DIR, filename)
     if not os.path.isfile(filepath):
         return jsonify({"msg": tr("chat.attachment.missing")}),404
-    return send_from_directory(CHAT_UPLOAD_DIR, filename, as_attachment=False)
+    return _send_chat_file(filename)
 
 @app.route("/uploads/chat/<path:filename>")
 @auth
@@ -384,7 +423,7 @@ def chat_upload(filename):
     ).fetchone()
     if not row:
         return jsonify({"msg": tr("chat.file.not_found")}), 404
-    return send_from_directory(CHAT_UPLOAD_DIR, filename, as_attachment=False)
+    return _send_chat_file(filename)
 
 
 @app.route("/messages/unread-count")

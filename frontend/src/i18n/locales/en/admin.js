@@ -319,5 +319,22 @@ export default {
     "admin.myAppeals.modal.label": "Your appeal",
     "admin.myAppeals.modal.placeholder": "Why do you think this restriction is a mistake? Explain what happened...",
     "admin.myAppeals.modal.sending": "Sending...",
-    "admin.myAppeals.modal.send": "Send"
+    "admin.myAppeals.modal.send": "Send",
+    "admin.tabs.withdrawals": "Withdrawals",
+    "admin.withdrawals.intro": "The requested amount is already reserved from the user’s wallet. Mark a request as paid only after the money has actually been sent outside FinJob. Declining returns the amount to the user.",
+    "admin.withdrawals.col.user": "User",
+    "admin.withdrawals.col.amount": "Amount",
+    "admin.withdrawals.col.note": "Send to",
+    "admin.withdrawals.col.actions": "Actions",
+    "admin.withdrawals.balanceLeft": "Wallet: {amount}",
+    "admin.withdrawals.adminNote": "Admin note: {note}",
+    "admin.withdrawals.markPaid": "Mark as paid",
+    "admin.withdrawals.decline": "Decline",
+    "admin.withdrawals.ownRequest": "Another admin reviews your own request",
+    "admin.withdrawals.approvePrompt": "Was {amount} sent to @{username}? Payment reference or note (optional):",
+    "admin.withdrawals.rejectPrompt": "Reason for declining @{username}’s request ({amount}):",
+    "admin.withdrawals.reasonRequired": "Please give a reason for declining.",
+    "admin.withdrawals.empty": "No requests with this status.",
+    "admin.withdrawals.loadFailed": "We couldn’t load withdrawal requests.",
+    "admin.withdrawals.depositReview": "Payme deposit under review — resolve it first"
 }

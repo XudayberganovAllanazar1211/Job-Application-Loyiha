@@ -104,5 +104,7 @@
   "moderation.notify.appeal_reviewing.title": "Update on your appeal",
   "moderation.notify.appeal_reviewing.message": "An admin is reviewing your appeal.",
   "moderation.notify.appeal_reviewing_note.title": "Update on your appeal",
-  "moderation.notify.appeal_reviewing_note.message": "An admin is reviewing your appeal. Admin’s note: “{response}”"
+  "moderation.notify.appeal_reviewing_note.message": "An admin is reviewing your appeal. Admin’s note: “{response}”",
+  "moderation.report.only_poster": "A report about a posting can only be about the person who posted it.",
+  "moderation.report.already_reported": "You’ve already reported this posting. An admin is looking into it."
 }

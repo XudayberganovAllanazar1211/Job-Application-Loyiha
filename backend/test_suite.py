@@ -1,15 +1,49 @@
 import json
 import os
+import tempfile
 import unittest
 from io import BytesIO
-from main import app, DB, pending_verifications
-import main
-import routes_auth  # send_email_code is patched where the registration route uses it
+
+# Hermetic test environment. This block runs before `main` is imported, because importing
+# `main` opens (and migrates) the database and creates the upload folders. Without it a test
+# run from backend/ would touch the developer's real app.db and uploads, and load the real
+# .env (mail credentials, payment keys).
+TEST_ROOT = tempfile.mkdtemp(prefix="finjob-tests-")
+os.environ["FINJOB_SKIP_DOTENV"] = "1"
+os.environ["FINJOB_ENV"] = "development"
+os.environ["FINJOB_DB_PATH"] = os.path.join(TEST_ROOT, "import.db")
+os.environ["FINJOB_UPLOAD_DIR"] = os.path.join(TEST_ROOT, "uploads")
+for _name in ("FINJOB_ADMIN_EMAILS", "PAYME_ENABLED", "BREVO_API_KEY", "MAIL_USERNAME", "MAIL_PASSWORD",
+              "SMTP_USER", "SMTP_PASSWORD", "GOOGLE_CLIENT_ID", "CLICK_SERVICE_ID", "CLICK_MERCHANT_ID",
+              "CLICK_SECRET_KEY"):
+    os.environ[_name] = ""
+
+
+def isolated_db_path(name):
+    return os.path.join(TEST_ROOT, name)
+
+
+def real_png_bytes(size=(4, 4), color=(31, 92, 69), exif=None):
+    """A small, decodable PNG (uploads are re-encoded, so magic bytes alone are not enough)."""
+    from PIL import Image
+    buffer = BytesIO()
+    image = Image.new("RGB", size, color)
+    if exif is not None:
+        image.save(buffer, "PNG", exif=exif)
+    else:
+        image.save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+from main import app, DB, pending_verifications  # noqa: E402
+import main  # noqa: E402
+import core  # noqa: E402
+import routes_auth  # noqa: E402  send_email_code is patched where the registration route uses it
 
 class JobPlatformTestCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.test_db_name = "test_app.db"
+        cls.test_db_name = isolated_db_path("test_app.db")
         cls.original_db = main.db
         cls.original_db_name = cls.original_db.db_name
         if os.path.exists(cls.test_db_name):
@@ -702,7 +736,7 @@ class JobPlatformTestCase(unittest.TestCase):
         )
         self.assertEqual(accepted.status_code, 200)
 
-        image_data = b"\x89PNG\r\n\x1a\n" + b"FinJob report attachment test"
+        image_data = real_png_bytes()
         sent = self.client.post(
             "/message",
             headers={"Authorization": f"Bearer {worker_token}"},
@@ -761,7 +795,11 @@ class JobPlatformTestCase(unittest.TestCase):
             headers={"Authorization": f"Bearer {owner_token}"}
         )
         self.assertEqual(attachment.status_code, 200)
-        self.assertEqual(attachment.data, image_data)
+        # Photos are re-encoded (metadata removed), so compare the picture, not the bytes.
+        from PIL import Image
+        with Image.open(BytesIO(attachment.data)) as served:
+            self.assertEqual(served.format, "PNG")
+            self.assertEqual(served.size, (4, 4))
         attachment.close()  # release the file handle (Windows cannot delete an open file)
 
         worker_attachment = self.client.get(
@@ -1853,7 +1891,7 @@ class JobPlatformTestCase(unittest.TestCase):
                 "job_id": str(chat_job_id),
                 "receiver_id": str(owner_id),
                 "message": "attachment",
-                "file": (BytesIO(b"\x89PNG\r\n\x1a\n"), "test.png"),
+                "file": (BytesIO(real_png_bytes()), "test.png"),
             },
             content_type="multipart/form-data",
         )
@@ -1931,7 +1969,8 @@ class JobPlatformTestCase(unittest.TestCase):
             headers={"Authorization": f"Bearer {outsider_token}"}
         )
         self.assertEqual(outsider_public_profile.status_code, 200)
-        self.assertEqual(outsider_public_profile.get_json().get("email"), "")
+        # Other members do not receive the e-mail field at all.
+        self.assertNotIn("email", outsider_public_profile.get_json())
 
         no_shared_presence = self.client.get(
             f"/presence/{worker_id}",
@@ -2479,7 +2518,7 @@ class PaymeWalletTopUpTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.test_db_name = "test_payme.db"
+        cls.test_db_name = isolated_db_path("test_payme.db")
         cls.original_db = main.db
         cls.original_db_name = cls.original_db.db_name
         for suffix in ("", "-wal", "-shm"):
@@ -3976,7 +4015,7 @@ class ConfiguredAdminTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.test_db_name = "test_admins.db"
+        cls.test_db_name = isolated_db_path("test_admins.db")
         cls.original_db = main.db
         cls.original_db_name = cls.original_db.db_name
         for suffix in ("", "-wal", "-shm"):
@@ -4049,6 +4088,546 @@ class ConfiguredAdminTests(unittest.TestCase):
             self.assertEqual(main.promote_configured_admins(), 1)
             self.assertEqual(main.promote_configured_admins(), 0)
         self.assertEqual(self.role_of("cfg_early"), "admin")
+
+
+class HardeningTests(unittest.TestCase):
+    """Regression tests for the security review fixes (see SECURITY_AUDIT.md)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.test_db_name = isolated_db_path("test_hardening.db")
+        cls.original_db = main.db
+        cls.original_db_name = cls.original_db.db_name
+        for suffix in ("", "-wal", "-shm"):
+            if os.path.exists(cls.test_db_name + suffix):
+                os.remove(cls.test_db_name + suffix)
+        DB(cls.test_db_name)
+        cls.original_db.db_name = cls.test_db_name
+        app.config["TESTING"] = True
+        cls.client = app.test_client()
+        cls.service_id = main.db.q("SELECT id FROM services ORDER BY id LIMIT 1").fetchone()[0]
+        cls._counter = 0
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.original_db.db_name = cls.original_db_name
+        for suffix in ("", "-wal", "-shm"):
+            try:
+                os.remove(cls.test_db_name + suffix)
+            except OSError:
+                pass
+
+    def setUp(self):
+        with main._rate_lock:
+            main._rate_buckets.clear()
+        core.pending_email_changes.clear()
+
+    # ---- helpers -------------------------------------------------------------------------
+    @classmethod
+    def make_user(cls, role="user", balance=0, password="Password123!", provider="password"):
+        from werkzeug.security import generate_password_hash
+        cls._counter += 1
+        name = f"hard_{role}_{cls._counter}"
+        main.db.q(
+            """INSERT INTO users(username,password,first_name,last_name,email,role,created_at,balance,auth_provider)
+               VALUES(?,?,?,?,?,?,datetime('now'),?,?)""",
+            (name, generate_password_hash(password), "Test", "User", f"{name}@example.com", role, balance, provider),
+        ).close()
+        uid = main.db.q("SELECT id FROM users WHERE username=?", (name,)).fetchone()[0]
+        return uid, {"Authorization": f"Bearer {main.token(uid, role, 0)}"}
+
+    def make_job(self, owner_headers, price=100000, title="Hardening job"):
+        res = self.client.post("/job", headers=owner_headers, json={
+            "title": title, "description": "Test", "location": "Toshkent",
+            "price": price, "service_ids": [self.service_id],
+        })
+        self.assertEqual(res.status_code, 200, res.get_json())
+        return res.get_json()["id"]
+
+    def balance(self, uid):
+        return float(main.db.q("SELECT COALESCE(balance,0) FROM users WHERE id=?", (uid,)).fetchone()[0])
+
+    # ---- H1: e-mail changes need a code sent to the new address ---------------------------
+    def test_email_change_requires_verification(self):
+        uid, headers = self.make_user()
+        me = self.client.get("/profile", headers=headers).get_json()
+        base = {"username": me["username"], "first_name": "A", "last_name": "B", "email": me["email"]}
+
+        # Saving the profile with the same e-mail (any case) still works.
+        same = self.client.put("/profile", headers=headers, json=dict(base, email=me["email"].upper()))
+        self.assertEqual(same.status_code, 200)
+
+        # A different e-mail is refused without verification and nothing changes.
+        changed = self.client.put("/profile", headers=headers, json=dict(base, email="someone.else@example.com"))
+        self.assertEqual(changed.status_code, 400)
+        self.assertEqual(changed.get_json()["code"], "email_verification_required")
+        self.assertEqual(self.client.get("/profile", headers=headers).get_json()["email"], me["email"])
+
+        sent = []
+        with mock.patch.object(core, "send_auth_code_email",
+                               side_effect=lambda to, code, purpose: sent.append((to, code, purpose)) or True):
+            self.assertEqual(self.client.post("/profile/email/send-code", headers=headers,
+                                              json={"email": "new.address@example.com"}).status_code, 400)
+            self.assertEqual(self.client.post("/profile/email/send-code", headers=headers,
+                                              json={"email": "new.address@example.com", "password": "wrong-pass"}).status_code, 403)
+            _, other_headers = self.make_user()
+            other_email = self.client.get("/profile", headers=other_headers).get_json()["email"]
+            self.assertEqual(self.client.post("/profile/email/send-code", headers=headers,
+                                              json={"email": other_email, "password": "Password123!"}).status_code, 400)
+            # Three refused tries used the send-code allowance (3 per 15 minutes); the 4th is limited.
+            self.assertEqual(self.client.post("/profile/email/send-code", headers=headers,
+                                              json={"email": "x@example.com", "password": "Password123!"}).status_code, 429)
+            with main._rate_lock:
+                main._rate_buckets.clear()
+            ok = self.client.post("/profile/email/send-code", headers=headers,
+                                  json={"email": "New.Address@example.com", "password": "Password123!"})
+            self.assertEqual(ok.status_code, 200)
+        self.assertEqual(len(sent), 1)
+        to, code, purpose = sent[0]
+        self.assertEqual((to, purpose), ("new.address@example.com", "email_change"))
+
+        wrong = "000000" if code != "000000" else "111111"
+        self.assertEqual(self.client.post("/profile/email/verify", headers=headers, json={"code": wrong}).status_code, 400)
+        verified = self.client.post("/profile/email/verify", headers=headers, json={"code": code})
+        self.assertEqual(verified.status_code, 200)
+        self.assertEqual(self.client.get("/profile", headers=headers).get_json()["email"], "new.address@example.com")
+        # The code is single-use.
+        self.assertEqual(self.client.post("/profile/email/verify", headers=headers, json={"code": code}).status_code, 400)
+
+    def test_email_change_attempts_are_limited(self):
+        _, headers = self.make_user()
+        import core
+        with mock.patch.object(core, "send_auth_code_email", return_value=True):
+            self.client.post("/profile/email/send-code", headers=headers,
+                             json={"email": "limit@example.com", "password": "Password123!"})
+        code = core.pending_email_changes[next(iter(core.pending_email_changes))]["code"]
+        wrong = "000000" if code != "000000" else "111111"
+        statuses = [self.client.post("/profile/email/verify", headers=headers, json={"code": wrong}).status_code
+                    for _ in range(5)]
+        self.assertEqual(statuses[-1], 429)
+        # After too many attempts even the right code is gone.
+        self.assertEqual(self.client.post("/profile/email/verify", headers=headers, json={"code": code}).status_code, 400)
+
+    def test_configured_admin_email_cannot_be_taken_without_the_inbox(self):
+        uid, headers = self.make_user()
+        me = self.client.get("/profile", headers=headers).get_json()
+        with mock.patch.dict(os.environ, {"FINJOB_ADMIN_EMAILS": "boss@finjob.test"}):
+            res = self.client.put("/profile", headers=headers, json={
+                "username": me["username"], "email": "boss@finjob.test"})
+            self.assertEqual(res.status_code, 400)
+            main.promote_configured_admins(uid)
+        role = main.db.q("SELECT role, email FROM users WHERE id=?", (uid,)).fetchone()
+        self.assertEqual(role[0], "user")
+        self.assertNotEqual(role[1], "boss@finjob.test")
+
+    def test_google_account_changes_email_without_password(self):
+        _, headers = self.make_user(provider="google")
+        import core
+        with mock.patch.object(core, "send_auth_code_email", return_value=True):
+            res = self.client.post("/profile/email/send-code", headers=headers, json={"email": "g.new@example.com"})
+        self.assertEqual(res.status_code, 200)
+
+    # ---- H2: withdrawals are requests an admin pays out or rejects -------------------------
+    def test_withdrawal_request_lifecycle(self):
+        uid, headers = self.make_user(balance=50000)
+        admin_id, admin = self.make_user(role="admin")
+
+        res = self.client.post("/wallet/withdrawals", headers=headers, json={"amount": 20000, "note": "Payme: +998 90 *** 12 34"})
+        self.assertEqual(res.status_code, 201, res.get_json())
+        withdrawal = res.get_json()["withdrawal"]
+        self.assertEqual(withdrawal["status"], "pending")
+        self.assertEqual(self.balance(uid), 30000)  # reserved
+
+        listed = self.client.get("/wallet/withdrawals", headers=headers).get_json()["items"]
+        self.assertEqual([w["id"] for w in listed], [withdrawal["id"]])
+        queue = self.client.get("/admin/withdrawals", headers=admin).get_json()
+        self.assertIn(withdrawal["id"], [w["id"] for w in queue["items"]])
+        self.assertGreaterEqual(queue["pending_count"], 1)
+
+        # Users cannot use the admin queue; admins must give a reason to reject.
+        self.assertEqual(self.client.get("/admin/withdrawals", headers=headers).status_code, 403)
+        self.assertEqual(self.client.post(f"/admin/withdrawals/{withdrawal['id']}/reject", headers=admin, json={}).status_code, 400)
+
+        paid = self.client.post(f"/admin/withdrawals/{withdrawal['id']}/approve", headers=admin, json={"note": "Sent"})
+        self.assertEqual(paid.status_code, 200)
+        self.assertEqual(self.balance(uid), 30000)  # money left the platform, nothing comes back
+        # Exactly once.
+        self.assertEqual(self.client.post(f"/admin/withdrawals/{withdrawal['id']}/approve", headers=admin, json={}).status_code, 409)
+        self.assertEqual(self.client.post(f"/admin/withdrawals/{withdrawal['id']}/reject", headers=admin, json={"note": "x"}).status_code, 409)
+        self.assertEqual(self.client.post(f"/wallet/withdrawals/{withdrawal['id']}/cancel", headers=headers).status_code, 409)
+        audit = main.db.q("SELECT action FROM admin_audit_log WHERE target_type='withdrawal' AND target_id=?",
+                          (withdrawal["id"],)).fetchall()
+        self.assertEqual([a[0] for a in audit], ["withdrawal_paid"])
+
+        # Rejection returns the reserved money.
+        second = self.client.post("/wallet/withdrawals", headers=headers, json={"amount": 10000}).get_json()["withdrawal"]
+        self.assertEqual(self.balance(uid), 20000)
+        rejected = self.client.post(f"/admin/withdrawals/{second['id']}/reject", headers=admin, json={"note": "Wrong details"})
+        self.assertEqual(rejected.status_code, 200)
+        self.assertEqual(self.balance(uid), 30000)
+
+        # The user can cancel their own pending request; other users cannot touch it.
+        third = self.client.post("/wallet/withdrawals", headers=headers, json={"amount": 5000}).get_json()["withdrawal"]
+        _, stranger = self.make_user()
+        self.assertEqual(self.client.post(f"/wallet/withdrawals/{third['id']}/cancel", headers=stranger).status_code, 404)
+        self.assertEqual(self.client.post(f"/wallet/withdrawals/{third['id']}/cancel", headers=headers).status_code, 200)
+        self.assertEqual(self.balance(uid), 30000)
+
+    def test_withdrawal_validation(self):
+        uid, headers = self.make_user(balance=10000)
+        self.assertEqual(self.client.post("/wallet/withdrawals", headers=headers, json={"amount": 20000}).status_code, 400)
+        self.assertEqual(self.client.post("/wallet/withdrawals", headers=headers, json={"amount": -5}).status_code, 400)
+        self.assertEqual(self.client.post("/wallet/withdrawals", headers=headers, json={"amount": "nan"}).status_code, 400)
+        card = self.client.post("/wallet/withdrawals", headers=headers,
+                                json={"amount": 100, "note": "card 8600 1234 5678 9012"})
+        self.assertEqual(card.status_code, 400)
+        self.assertEqual(self.balance(uid), 10000)
+        for _ in range(3):
+            self.assertEqual(self.client.post("/wallet/withdrawals", headers=headers, json={"amount": 100}).status_code, 201)
+        self.assertEqual(self.client.post("/wallet/withdrawals", headers=headers, json={"amount": 100}).status_code, 409)
+        self.assertEqual(self.balance(uid), 9700)
+
+    def test_admin_cannot_review_own_withdrawal(self):
+        admin_id, admin = self.make_user(role="admin", balance=5000)
+        own = self.client.post("/wallet/withdrawals", headers=admin, json={"amount": 1000}).get_json()["withdrawal"]
+        self.assertEqual(self.client.post(f"/admin/withdrawals/{own['id']}/approve", headers=admin, json={}).status_code, 403)
+
+    def test_legacy_withdraw_endpoint_files_a_request(self):
+        uid, headers = self.make_user(balance=3000)
+        res = self.client.post("/wallet/withdraw", headers=headers, json={"amount": 1000})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.get_json()["withdrawal"]["status"], "pending")
+        self.assertEqual(self.balance(uid), 2000)
+
+    # ---- H3 / M2: admin top-ups and deleting users with money -----------------------------
+    def test_admin_topup_is_disabled_in_production(self):
+        _, admin = self.make_user(role="admin")
+        target_id, _ = self.make_user()
+        with mock.patch.dict(os.environ, {"FINJOB_ENV": "production", "FINJOB_ALLOW_ADMIN_TOPUP": ""}):
+            self.assertEqual(self.client.post(f"/admin/wallet/{target_id}", headers=admin, json={"amount": 1000}).status_code, 403)
+        self.assertEqual(self.balance(target_id), 0)
+        with mock.patch.dict(os.environ, {"FINJOB_ENV": "production", "FINJOB_ALLOW_ADMIN_TOPUP": "1"}):
+            self.assertEqual(self.client.post(f"/admin/wallet/{target_id}", headers=admin, json={"amount": 1000}).status_code, 200)
+        self.assertEqual(self.balance(target_id), 1000)
+
+    def test_admin_cannot_delete_user_who_holds_money(self):
+        _, admin = self.make_user(role="admin")
+        rich_id, rich = self.make_user(balance=500)
+        self.assertEqual(self.client.delete(f"/admin/user/{rich_id}", headers=admin).status_code, 409)
+        self.client.post("/wallet/withdrawals", headers=rich, json={"amount": 500})
+        self.assertEqual(self.balance(rich_id), 0)
+        self.assertEqual(self.client.delete(f"/admin/user/{rich_id}", headers=admin).status_code, 409)  # pending payout
+        empty_id, _ = self.make_user()
+        self.assertEqual(self.client.delete(f"/admin/user/{empty_id}", headers=admin).status_code, 200)
+
+    # ---- M1: a protected payment survives a worker change correctly -----------------------
+    def test_reassigning_a_paid_job(self):
+        owner_id, owner = self.make_user(balance=500000)
+        worker_a_id, worker_a = self.make_user()
+        worker_b_id, worker_b = self.make_user()
+        job_id = self.make_job(owner, price=100000, title="Paid reassignment")
+
+        self.assertEqual(self.client.post(f"/jobs/{job_id}/proposals", headers=worker_a,
+                                          json={"price": 120000, "deadline": "2 kun"}).status_code, 201)
+        proposal_a = main.db.q("SELECT id FROM job_proposals WHERE job_id=? AND worker_id=?", (job_id, worker_a_id)).fetchone()[0]
+        self.assertEqual(self.client.patch(f"/proposals/{proposal_a}", headers=owner, json={"action": "accept"}).status_code, 200)
+        self.assertEqual(self.client.post(f"/payments/dummy/{job_id}", headers=owner).status_code, 200)
+        self.assertEqual(self.balance(owner_id), 380000)
+
+        self.assertEqual(self.client.post("/cancel_worker", headers=owner, json={"job_id": job_id}).status_code, 200)
+        job = main.db.q("SELECT status, agreed_price FROM jobs WHERE id=?", (job_id,)).fetchone()
+        self.assertEqual(job, ("active", 120000))  # the paid price stays with the job
+
+        # An offer for another amount cannot take over the protected payment...
+        self.client.post(f"/jobs/{job_id}/proposals", headers=worker_b, json={"price": 90000, "deadline": "1 kun"})
+        proposal_b = main.db.q("SELECT id FROM job_proposals WHERE job_id=? AND worker_id=?", (job_id, worker_b_id)).fetchone()[0]
+        refused = self.client.patch(f"/proposals/{proposal_b}", headers=owner, json={"action": "accept"})
+        self.assertEqual(refused.status_code, 409)
+        self.assertEqual(refused.get_json()["code"], "price_differs_from_paid")
+
+        # ...an offer for the paid amount moves it to the new worker without asking to pay again.
+        main.db.q("UPDATE job_proposals SET price=120000 WHERE id=?", (proposal_b,)).close()
+        taken = self.client.patch(f"/proposals/{proposal_b}", headers=owner, json={"action": "accept"})
+        self.assertEqual(taken.status_code, 200, taken.get_json())
+        self.assertEqual(taken.get_json()["status"], "accepted")
+        payment = main.db.q("SELECT payee_id, status, amount FROM payments WHERE job_id=?", (job_id,)).fetchone()
+        self.assertEqual(payment, (worker_b_id, "held", 120000))
+        self.assertEqual(self.balance(owner_id), 380000)
+
+    def test_cancel_without_payment_forgets_the_negotiated_price(self):
+        owner_id, owner = self.make_user()
+        worker_id, worker = self.make_user()
+        job_id = self.make_job(owner, price=100000, title="Unpaid reassignment")
+        self.client.post(f"/jobs/{job_id}/proposals", headers=worker, json={"price": 150000, "deadline": "2 kun"})
+        proposal = main.db.q("SELECT id FROM job_proposals WHERE job_id=?", (job_id,)).fetchone()[0]
+        self.assertEqual(self.client.patch(f"/proposals/{proposal}", headers=owner, json={"action": "accept"}).status_code, 200)
+        self.assertEqual(self.client.post("/cancel_worker", headers=owner, json={"job_id": job_id}).status_code, 200)
+        self.assertIsNone(main.db.q("SELECT agreed_price FROM jobs WHERE id=?", (job_id,)).fetchone()[0])
+        self.assertEqual(self.client.get(f"/jobs/{job_id}", headers=owner).get_json()["price"], 100000)
+
+    # ---- Final review: escrow is never lost or paid at a price nobody agreed ----------------------
+    def test_taking_a_paid_job_after_a_price_edit_is_refused(self):
+        owner_id, owner = self.make_user(balance=500000)
+        worker_a_id, worker_a = self.make_user()
+        worker_b_id, worker_b = self.make_user()
+        job_id = self.make_job(owner, price=100000, title="Edited after payment")
+        self.assertEqual(self.client.post("/accept_job", headers=worker_a, json={"job_id": job_id}).status_code, 200)
+        self.assertEqual(self.client.post(f"/payments/dummy/{job_id}", headers=owner).status_code, 200)
+        self.assertEqual(self.client.post("/cancel_worker", headers=owner, json={"job_id": job_id}).status_code, 200)
+        # The held amount becomes the job's agreed price, so the listing shows what will be paid.
+        self.assertEqual(main.db.q("SELECT agreed_price FROM jobs WHERE id=?", (job_id,)).fetchone()[0], 100000)
+
+        # Even if the agreed price is changed afterwards, nobody can take the job at a price other
+        # than the held amount.
+        main.db.q("UPDATE jobs SET agreed_price=250000 WHERE id=?", (job_id,)).close()
+        refused = self.client.post("/accept_job", headers=worker_b, json={"job_id": job_id})
+        self.assertEqual(refused.status_code, 409)
+        job = main.db.q("SELECT worker_id,status FROM jobs WHERE id=?", (job_id,)).fetchone()
+        self.assertEqual(job, (None, "active"))
+        payment = main.db.q("SELECT payee_id,status FROM payments WHERE job_id=?", (job_id,)).fetchone()
+        self.assertEqual(payment, (worker_a_id, "held"))
+
+        # At the paid price the job and the payment move to the new worker together.
+        main.db.q("UPDATE jobs SET agreed_price=100000 WHERE id=?", (job_id,)).close()
+        taken = self.client.post("/accept_job", headers=worker_b, json={"job_id": job_id})
+        self.assertEqual(taken.status_code, 200, taken.get_json())
+        self.assertEqual(main.db.q("SELECT worker_id,status FROM jobs WHERE id=?", (job_id,)).fetchone(), (worker_b_id, "accepted"))
+        self.assertEqual(main.db.q("SELECT payee_id,status FROM payments WHERE job_id=?", (job_id,)).fetchone(), (worker_b_id, "held"))
+        self.assertEqual(self.balance(owner_id), 400000)
+
+    def test_removing_a_worker_only_deletes_payments_that_took_no_money(self):
+        owner_id, owner = self.make_user(balance=500000)
+        worker_id, worker = self.make_user()
+        job_id = self.make_job(owner, price=100000, title="Payment kinds")
+        self.assertEqual(self.client.post("/accept_job", headers=worker, json={"job_id": job_id}).status_code, 200)
+        # An unpaid (pending) payment row is cleaned up...
+        main.db.q(
+            "INSERT INTO payments(payment_uuid,job_id,payer_id,payee_id,amount,currency,provider,status,created_at) "
+            "VALUES(?,?,?,?,100000,'UZS','click','pending',datetime('now'))",
+            ("pending-" + str(job_id), job_id, owner_id, worker_id),
+        ).close()
+        self.assertEqual(self.client.post("/cancel_worker", headers=owner, json={"job_id": job_id}).status_code, 200)
+        self.assertEqual(main.db.q("SELECT COUNT(*) FROM payments WHERE job_id=?", (job_id,)).fetchone()[0], 0)
+
+        # ...but a payment that already moved money (here: refunded) is never deleted.
+        self.assertEqual(self.client.post("/accept_job", headers=worker, json={"job_id": job_id}).status_code, 200)
+        main.db.q(
+            "INSERT INTO payments(payment_uuid,job_id,payer_id,payee_id,amount,currency,provider,status,created_at) "
+            "VALUES(?,?,?,?,100000,'UZS','click','refunded',datetime('now'))",
+            ("refunded-" + str(job_id), job_id, owner_id, worker_id),
+        ).close()
+        self.assertEqual(self.client.post("/cancel_worker", headers=owner, json={"job_id": job_id}).status_code, 200)
+        self.assertEqual(main.db.q("SELECT status FROM payments WHERE job_id=?", (job_id,)).fetchone()[0], "refunded")
+
+    def test_withdrawal_is_not_paid_while_a_deposit_is_under_review(self):
+        from flask import Flask
+        payme.register_payme_routes(Flask("hardening_payme"), main.db, auth=lambda f: f, notify=lambda *a, **k: None)
+        admin_id, admin = self.make_user(role="admin")
+        user_id, user = self.make_user(balance=200000)
+        created = self.client.post("/wallet/withdrawals", headers=user, json={"amount": 50000})
+        self.assertEqual(created.status_code, 201, created.get_json())
+        wid = created.get_json()["withdrawal"]["id"]
+        # Payme reversed a deposit after FinJob had credited it: the payout must wait for a human.
+        main.db.q(
+            "INSERT INTO wallet_deposits(deposit_uuid,user_id,amount_uzs,amount_minor,status,review_required,created_at,expires_at) "
+            "VALUES(?,?,50000,5000000,'reversed',1,'t','t')",
+            ("d" * 32, user_id),
+        ).close()
+        listed = self.client.get("/admin/withdrawals", headers=admin).get_json()["items"]
+        self.assertEqual([i["deposits_under_review"] for i in listed if i["id"] == wid], [1])
+        blocked = self.client.post(f"/admin/withdrawals/{wid}/approve", headers=admin, json={})
+        self.assertEqual(blocked.status_code, 409)
+        self.assertEqual(main.db.q("SELECT status FROM wallet_withdrawals WHERE id=?", (wid,)).fetchone()[0], "pending")
+        # Declining stays possible and returns the reserved money.
+        declined = self.client.post(f"/admin/withdrawals/{wid}/reject", headers=admin, json={"note": "Deposit reversed"})
+        self.assertEqual(declined.status_code, 200)
+        self.assertEqual(self.balance(user_id), 200000)
+
+    def test_concurrent_withdrawals_cannot_overdraw(self):
+        import threading
+        user_id, user = self.make_user(balance=100000)
+        results = []
+
+        def request_withdrawal():
+            with app.test_client() as client:
+                results.append(client.post("/wallet/withdrawals", headers=user, json={"amount": 60000}).status_code)
+
+        threads = [threading.Thread(target=request_withdrawal) for _ in range(3)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(sorted(results).count(201), 1, results)
+        self.assertEqual(self.balance(user_id), 40000)
+        reserved = main.db.q("SELECT COALESCE(SUM(amount),0) FROM wallet_withdrawals WHERE user_id=? AND status='pending'", (user_id,)).fetchone()[0]
+        ledger = main.db.q("SELECT COALESCE(SUM(amount),0) FROM wallet_transactions WHERE user_id=?", (user_id,)).fetchone()[0]
+        self.assertEqual(reserved, 60000)
+        self.assertEqual(ledger, -60000)
+
+    def test_unknown_login_takes_the_password_check_too(self):
+        calls = []
+        original = routes_auth.check_password_hash
+
+        def counting(hash_value, password):
+            calls.append(hash_value)
+            return original(hash_value, password)
+
+        with mock.patch.object(routes_auth, "check_password_hash", counting):
+            res = self.client.post("/login", json={"username": "nobody_here_xyz", "password": "Password123!"})
+        self.assertEqual(res.status_code, 401)
+        self.assertEqual(len(calls), 1)
+
+    # ---- M3: Click SHOP API callback ---------------------------------------------------------
+    def test_click_complete_follows_the_shop_api(self):
+        import hashlib
+        import payments
+        owner_id, owner = self.make_user()
+        worker_id, worker = self.make_user()
+        job_id = self.make_job(owner, price=70000, title="Click job")
+        self.assertEqual(self.client.post("/accept_job", headers=worker, json={"job_id": job_id}).status_code, 200)
+        main.db.q(
+            """INSERT INTO payments(payment_uuid,job_id,payer_id,payee_id,amount,currency,provider,status,created_at)
+               VALUES('click-uuid-1',?,?,?,70000,'UZS','click','pending',datetime('now'))""",
+            (job_id, owner_id, worker_id),
+        ).close()
+        payment_id = main.db.q("SELECT id FROM payments WHERE payment_uuid='click-uuid-1'").fetchone()[0]
+
+        def call(action, trans_id, prepare_id=None, error=0, sign_prepare=None):
+            body = {"click_trans_id": trans_id, "service_id": "777", "click_paydoc_id": "1",
+                    "merchant_trans_id": "click-uuid-1", "amount": "70000", "action": str(action),
+                    "sign_time": "2026-12-14 10:00:00", "error": str(error)}
+            signed_prepare = prepare_id if sign_prepare is None else sign_prepare
+            raw = (f"{trans_id}777test-secretclick-uuid-1"
+                   f"{signed_prepare if action == 1 else ''}70000{action}2026-12-14 10:00:00")
+            body["sign_string"] = hashlib.md5(raw.encode()).hexdigest()
+            if prepare_id is not None:
+                body["merchant_prepare_id"] = str(prepare_id)
+            return self.client.post("/payments/click", data=body).get_json()
+
+        with mock.patch.object(payments, "CLICK_SERVICE_ID", "777"), \
+                mock.patch.object(payments, "CLICK_SECRET_KEY", "test-secret"):
+            prepared = call(0, "9001")
+            self.assertEqual(prepared["error"], 0)
+            self.assertEqual(prepared["merchant_prepare_id"], str(payment_id))
+            # The old signature (without merchant_prepare_id) is no longer accepted for Complete.
+            self.assertEqual(call(1, "9001", prepare_id=payment_id, sign_prepare="")["error"], -1)
+            # A Complete for a prepare we never issued.
+            self.assertEqual(call(1, "9001", prepare_id=payment_id + 999)["error"], -6)
+            # Click reports a failed payment: we cancel ours.
+            self.assertEqual(call(1, "9001", prepare_id=payment_id, error=-5017)["error"], -9)
+            self.assertEqual(main.db.q("SELECT status FROM payments WHERE id=?", (payment_id,)).fetchone()[0], "failed")
+            # A new attempt starts over and completes.
+            self.assertEqual(call(0, "9002")["error"], 0)
+            done = call(1, "9002", prepare_id=payment_id)
+            self.assertEqual(done["error"], 0)
+            self.assertEqual(main.db.q("SELECT status FROM payments WHERE id=?", (payment_id,)).fetchone()[0], "held")
+            self.assertEqual(main.db.q("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()[0], "accepted")
+            # Repeated Complete: "already paid", and the money is held only once.
+            escrow = main.db.q("SELECT escrow_balance FROM platform_wallet WHERE id=1").fetchone()[0]
+            self.assertEqual(call(1, "9002", prepare_id=payment_id)["error"], -4)
+            self.assertEqual(main.db.q("SELECT escrow_balance FROM platform_wallet WHERE id=1").fetchone()[0], escrow)
+
+    # ---- Visitors may browse open jobs ------------------------------------------------------
+    def test_visitors_browse_open_jobs_without_private_fields(self):
+        owner_id, owner = self.make_user()
+        worker_id, worker = self.make_user()
+        open_job = self.make_job(owner, title="Visible to visitors")
+        main.db.q("UPDATE jobs SET location_latitude=41.3, location_longitude=69.2 WHERE id=?", (open_job,)).close()
+        taken_job = self.make_job(owner, title="Taken job")
+        self.client.post("/accept_job", headers=worker, json={"job_id": taken_job})
+
+        listing = self.client.get("/jobs")
+        self.assertEqual(listing.status_code, 200)
+        jobs = {job["id"]: job for job in listing.get_json()}
+        self.assertIn(open_job, jobs)
+        self.assertNotIn(taken_job, jobs)
+        self.assertIsNone(jobs[open_job]["location_latitude"])
+        self.assertTrue(all(job["status"] == "active" for job in jobs.values()))
+        self.assertEqual(listing.headers.get("Cache-Control"), "no-store")
+
+        detail = self.client.get(f"/jobs/{open_job}")
+        self.assertEqual(detail.status_code, 200)
+        self.assertIsNone(detail.get_json()["location_longitude"])
+        self.assertEqual(self.client.get(f"/jobs/{taken_job}").status_code, 404)
+        # Signed-in members still get the map point.
+        self.assertEqual(self.client.get(f"/jobs/{open_job}", headers=worker).get_json()["location_latitude"], 41.3)
+        # A broken token is still refused instead of being treated as a visitor.
+        self.assertEqual(self.client.get("/jobs", headers={"Authorization": "Bearer nonsense"}).status_code, 401)
+        # Actions stay members-only.
+        self.assertEqual(self.client.post(f"/jobs/{open_job}/proposals", json={"price": 1}).status_code, 401)
+
+    # ---- Anyone signed in may report a suspicious open posting ------------------------------
+    def test_member_can_report_an_open_posting_once(self):
+        owner_id, owner = self.make_user()
+        reader_id, reader = self.make_user()
+        other_id, _ = self.make_user()
+        job_id = self.make_job(owner, title="Suspicious posting")
+        body = {"job_id": job_id, "reported_user_id": owner_id, "reason": "Scam", "details": "Asks for a prepayment"}
+        self.assertEqual(self.client.post("/report", headers=reader, json=dict(body, reported_user_id=other_id)).status_code, 403)
+        self.assertEqual(self.client.post("/report", headers=reader, json=body).status_code, 201)
+        self.assertEqual(self.client.post("/report", headers=reader, json=body).status_code, 409)
+        report = main.db.q("SELECT reporter_id, reported_user_id, status FROM reports WHERE job_id=?", (job_id,)).fetchone()
+        self.assertEqual(report, (reader_id, owner_id, "open"))
+
+    # ---- M5: chat photos lose their metadata -------------------------------------------------
+    def test_chat_photos_are_stripped_of_metadata(self):
+        from PIL import Image
+        owner_id, owner = self.make_user()
+        worker_id, worker = self.make_user()
+        job_id = self.make_job(owner, title="Photo chat")
+        self.assertEqual(self.client.post("/accept_job", headers=worker, json={"job_id": job_id}).status_code, 200)
+
+        exif = Image.Exif()
+        exif[0x0110] = "SecretPhone 12"  # camera model
+        exif[0x8825] = {2: (41.0, 18.0, 0.0), 1: "N"}  # GPS IFD
+        buffer = BytesIO()
+        Image.new("RGB", (8, 8), (10, 20, 30)).save(buffer, "JPEG", exif=exif)
+        self.assertIn(b"SecretPhone", buffer.getvalue())
+
+        sent = self.client.post("/message", headers=worker, data={
+            "job_id": str(job_id), "receiver_id": str(owner_id), "message": "",
+            "file": (BytesIO(buffer.getvalue()), "photo.jpg"),
+        }, content_type="multipart/form-data")
+        self.assertEqual(sent.status_code, 200, sent.get_json())
+        url = main.db.q("SELECT attachment_url FROM messages WHERE job_id=?", (job_id,)).fetchone()[0]
+        served = self.client.get(url, headers=owner)
+        self.assertEqual(served.status_code, 200)
+        self.assertNotIn(b"SecretPhone", served.data)
+        with Image.open(BytesIO(served.data)) as clean:
+            self.assertEqual(len(clean.getexif()), 0)
+        self.assertIn("sandbox", served.headers.get("Content-Security-Policy", ""))
+        served.close()
+
+        # A file that only pretends to be a picture is refused.
+        fake = self.client.post("/message", headers=worker, data={
+            "job_id": str(job_id), "receiver_id": str(owner_id), "message": "",
+            "file": (BytesIO(b"\xff\xd8\xff" + b"not really a jpeg"), "fake.jpg"),
+        }, content_type="multipart/form-data")
+        self.assertEqual(fake.status_code, 400)
+
+    # ---- M4: portfolio picture links ----------------------------------------------------------
+    def test_portfolio_image_links_are_validated(self):
+        _, headers = self.make_user()
+        for bad in ("javascript:alert(1)", "http://tracker.example/pixel.gif", "//evil.example/x.png",
+                    "/uploads/portfolio/../../app.db", "data:image/png;base64,AAAA"):
+            res = self.client.post("/portfolio", headers=headers, json={"title": "Bad", "image_url": bad})
+            self.assertEqual(res.status_code, 400, bad)
+        ok = self.client.post("/portfolio", headers=headers, json={"title": "Good", "image_url": "https://example.com/a.png"})
+        self.assertEqual(ok.status_code, 201)
+        item_id = ok.get_json()["id"]
+        self.assertEqual(self.client.patch(f"/portfolio/{item_id}", headers=headers,
+                                           json={"title": "Good", "image_url": "javascript:alert(1)"}).status_code, 400)
+        # The 3-item limit also applies to items created without a file.
+        self.client.post("/portfolio", headers=headers, json={"title": "Two"})
+        self.client.post("/portfolio", headers=headers, json={"title": "Three"})
+        self.assertEqual(self.client.post("/portfolio", headers=headers, json={"title": "Four"}).status_code, 400)
+
+    # ---- Login: per-address cap across usernames ------------------------------------------
+    def test_login_attempts_are_capped_per_address(self):
+        statuses = [self.client.post("/login", json={"username": f"nobody{i}", "password": "Password123!"}).status_code
+                    for i in range(41)]
+        self.assertTrue(all(code == 401 for code in statuses[:40]))
+        self.assertEqual(statuses[40], 429)
 
 
 class TranslationTests(unittest.TestCase):

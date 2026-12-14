@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import math
+import re
 import secrets
 import uuid
 from urllib.parse import urlencode
@@ -18,6 +19,23 @@ CLICK_SECRET_KEY = os.environ.get("CLICK_SECRET_KEY", "").strip()
 CLICK_RETURN_URL = os.environ.get("CLICK_RETURN_URL", "http://localhost:5173/jobs").strip()
 CLICK_CHECKOUT_URL = "https://my.click.uz/services/pay"
 
+WITHDRAWAL_MAX_AMOUNT = 1000000000
+WITHDRAWAL_MAX_PENDING = 3
+WITHDRAWAL_NOTE_MAX = 300
+# A run of 13-19 digits (spaces/dashes allowed) looks like a full card number. FinJob never stores
+# card numbers, so such notes are refused instead of being written to the database.
+_CARD_NUMBER_RE = re.compile(r"(?:\d[ -]?){13,19}")
+
+
+def admin_topup_allowed(env=None):
+    """Admin "test funds" create balance that no real payment backs, so production refuses them
+    unless the operator explicitly opts in with FINJOB_ALLOW_ADMIN_TOPUP=1."""
+    env = os.environ if env is None else env
+    production = env.get("FINJOB_ENV", "development").strip().lower() in {"production", "prod"}
+    if not production:
+        return True
+    return env.get("FINJOB_ALLOW_ADMIN_TOPUP", "").strip() == "1"
+
 # Wallet history rows keep an Uzbek `description`; when they are shown, the text is rebuilt
 # from the row type (and the job title) in the reader's language.
 WALLET_TX_KEYS = {
@@ -25,6 +43,8 @@ WALLET_TX_KEYS = {
     "payment_release": "payments.tx.payment_release",
     "payment_refund": "payments.tx.payment_refund",
     "withdrawal": "payments.tx.withdrawal",
+    "withdrawal_hold": "payments.tx.withdrawal_hold",
+    "withdrawal_return": "payments.tx.withdrawal_return",
     "admin_topup": "payments.tx.admin_topup",
     "deposit": "payments.tx.deposit",
 }
@@ -40,8 +60,12 @@ def wallet_tx_description(tx_type, job_title, stored):
 
 
 def register_payment_routes(app, db, auth, admin_required, notify, admin_audit=None, enforce_block=None):
-    def click_signature(click_trans_id, service_id, secret_key, merchant_trans_id, amount, action, sign_time):
-        raw = f"{click_trans_id}{service_id}{secret_key}{merchant_trans_id}{amount}{action}{sign_time}"
+    def click_signature(click_trans_id, service_id, secret_key, merchant_trans_id, amount, action, sign_time,
+                        merchant_prepare_id=None):
+        # Click SHOP API: Complete (action=1) signs merchant_prepare_id between merchant_trans_id and
+        # amount; Prepare (action=0) does not have it.
+        prepare_part = "" if merchant_prepare_id is None else str(merchant_prepare_id)
+        raw = f"{click_trans_id}{service_id}{secret_key}{merchant_trans_id}{prepare_part}{amount}{action}{sign_time}"
         return hashlib.md5(raw.encode("utf-8")).hexdigest()
 
     def click_error(code, note):
@@ -119,6 +143,26 @@ def register_payment_routes(app, db, auth, admin_required, notify, admin_audit=N
         if "escrow_balance" not in platform_columns:
             conn.execute("ALTER TABLE platform_wallet ADD COLUMN escrow_balance REAL NOT NULL DEFAULT 0")
         conn.execute("INSERT OR IGNORE INTO platform_wallet(id,balance,escrow_balance) VALUES(1,0,0)")
+        # Withdrawal requests: the amount is reserved (taken from the balance) when the request is
+        # made, an admin marks it paid out after sending the money, or rejects it and the
+        # reserved amount goes back to the wallet.
+        conn.execute("""CREATE TABLE IF NOT EXISTS wallet_withdrawals(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            amount REAL NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            note TEXT NOT NULL DEFAULT '',
+            admin_note TEXT NOT NULL DEFAULT '',
+            processed_by INTEGER,
+            created_at TEXT NOT NULL,
+            processed_at TEXT
+        )""")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_wallet_withdrawals_user ON wallet_withdrawals(user_id,status,id)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_wallet_withdrawals_status ON wallet_withdrawals(status,id)"
+        )
         conn.execute(
             "UPDATE payments SET status='released',released_at=COALESCE(released_at,paid_at) WHERE provider='dummy' AND status='paid' AND released_at IS NULL"
         )
@@ -726,63 +770,100 @@ def register_payment_routes(app, db, auth, admin_required, notify, admin_audit=N
         })
 
 
-    @app.route("/wallet/withdraw", methods=["POST"])
-    @auth
-    def withdraw_wallet():
+    def _withdrawal_payload(row, include_user=False):
+        payload = {
+            "id": row[0],
+            "user_id": row[1],
+            "amount": float(row[2] or 0),
+            "status": row[3],
+            "note": row[4] or "",
+            "admin_note": row[5] or "",
+            "created_at": row[6],
+            "processed_at": row[7],
+        }
+        if include_user:
+            payload.update({
+                "username": row[8] or "",
+                "first_name": row[9] or "",
+                "last_name": row[10] or "",
+                "balance": float(row[11] or 0),
+            })
+        return payload
+
+    _WITHDRAWAL_COLUMNS = "w.id,w.user_id,w.amount,w.status,w.note,w.admin_note,w.created_at,w.processed_at"
+
+    def _deposits_under_review(user_id):
+        """Payme deposits of this user that a human must check first (for example a payment that Payme
+        reversed after FinJob had already credited it). Money from them must not be paid out."""
+        try:
+            row = db.q(
+                "SELECT COUNT(*) FROM wallet_deposits WHERE user_id=? AND review_required=1", (user_id,)
+            ).fetchone()
+        except sqlite3.OperationalError:  # Payme tables not created (Payme never enabled)
+            return 0
+        return int(row[0] or 0) if row else 0
+
+    def _format_amount(amount):
+        return f"{amount:,.0f}".replace(",", " ")
+
+    def _create_withdrawal_request():
         if enforce_block:
-            block_response=enforce_block("withdrawal")
-            if block_response: return block_response
+            block_response = enforce_block("withdrawal")
+            if block_response:
+                return None, block_response
 
         data = request.json or {}
         try:
-            amount = float(data.get("amount", 0))
+            amount = round(float(data.get("amount", 0)), 2)
         except (TypeError, ValueError):
-            return jsonify({"msg": tr("payments.invalid_amount")}), 400
-
-        if not amount or amount <= 0:
-            return jsonify({"msg": tr("payments.withdraw.amount_required")}), 400
-        if amount > 1000000000:
-            return jsonify({"msg": tr("payments.withdraw.too_large")}), 400
+            return None, (jsonify({"msg": tr("payments.invalid_amount")}), 400)
+        if not math.isfinite(amount) or amount <= 0:
+            return None, (jsonify({"msg": tr("payments.withdraw.amount_required")}), 400)
+        if amount > WITHDRAWAL_MAX_AMOUNT:
+            return None, (jsonify({"msg": tr("payments.withdraw.too_large")}), 400)
+        note = str(data.get("note", "") or "").strip()
+        if len(note) > WITHDRAWAL_NOTE_MAX:
+            return None, (jsonify({"msg": tr("payments.withdraw.note_too_long")}), 400)
+        if _CARD_NUMBER_RE.search(note):
+            return None, (jsonify({"msg": tr("payments.withdraw.no_card_numbers")}), 400)
 
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
-        withdrawal_fee = 0.0
-        withdrawal_net = round(amount - withdrawal_fee, 2)
-
         conn = db.get_connection()
         try:
             cur = conn.cursor()
+            cur.execute("BEGIN IMMEDIATE")  # one reservation at a time per database
             current = cur.execute("SELECT COALESCE(balance,0) FROM users WHERE id=?", (request.uid,)).fetchone()
             if not current:
                 conn.rollback()
-                return jsonify({"msg": tr("payments.user_not_found")}), 404
-
-            balance = float(current[0] or 0)
-            if withdrawal_net > balance:
+                return None, (jsonify({"msg": tr("payments.user_not_found")}), 404)
+            pending = cur.execute(
+                "SELECT COUNT(*) FROM wallet_withdrawals WHERE user_id=? AND status='pending'", (request.uid,)
+            ).fetchone()[0]
+            if pending >= WITHDRAWAL_MAX_PENDING:
                 conn.rollback()
-                return jsonify({"msg": tr("payments.withdraw.not_enough"), "balance": balance}), 400
-
+                return None, (jsonify({"msg": tr("payments.withdraw.too_many_pending")}), 409)
+            balance = float(current[0] or 0)
+            if amount > balance:
+                conn.rollback()
+                return None, (jsonify({"msg": tr("payments.withdraw.not_enough"), "balance": balance}), 400)
             cur.execute(
                 "UPDATE users SET balance=ROUND(COALESCE(balance,0)-?,2) WHERE id=? AND COALESCE(balance,0)>=?",
-                (withdrawal_net, request.uid, withdrawal_net),
+                (amount, request.uid, amount),
             )
             if cur.rowcount != 1:
                 conn.rollback()
-                return jsonify({"msg": tr("payments.balance_changed")}), 409
-
-            balance_after = cur.execute(
+                return None, (jsonify({"msg": tr("payments.balance_changed")}), 409)
+            balance_after = float(cur.execute(
                 "SELECT COALESCE(balance,0) FROM users WHERE id=?", (request.uid,)
-            ).fetchone()[0]
-
-            _wallet_tx(
-                cur,
-                request.uid,
-                "withdrawal",
-                -withdrawal_net,
-                balance_after,
-                None,
-                "Hamyondan pul yechib olindi (komissiya 0%)",
-                now,
+            ).fetchone()[0])
+            cur.execute(
+                """INSERT INTO wallet_withdrawals(user_id,amount,status,note,created_at)
+                   VALUES(?,?,'pending',?,?)""",
+                (request.uid, amount, note, now),
             )
+            withdrawal_id = cur.lastrowid
+            _wallet_tx(cur, request.uid, "withdrawal_hold", -amount, balance_after, None,
+                       "Pul yechish so‘rovi uchun mablag‘ band qilindi", now)
             conn.commit()
         except Exception:
             conn.rollback()
@@ -790,25 +871,175 @@ def register_payment_routes(app, db, auth, admin_required, notify, admin_audit=N
         finally:
             conn.close()
 
-        notify(
-            request.uid,
-            "wallet_withdrawal",
-            "payments.notify.withdrawal",
-            "/profile",
-            amount=f"{amount:,.0f}".replace(",", " "),
-        )
+        notify(request.uid, "wallet_withdrawal", "payments.notify.withdrawal_requested", "/profile",
+               amount=_format_amount(amount))
+        row = db.q(
+            f"SELECT {_WITHDRAWAL_COLUMNS} FROM wallet_withdrawals w WHERE w.id=?", (withdrawal_id,)
+        ).fetchone()
+        return {"withdrawal": _withdrawal_payload(row), "amount": amount, "balance": balance_after}, None
+
+    @app.route("/wallet/withdrawals", methods=["GET", "POST"])
+    @auth
+    def wallet_withdrawals():
+        if request.method == "GET":
+            rows = db.q(
+                f"""SELECT {_WITHDRAWAL_COLUMNS} FROM wallet_withdrawals w
+                    WHERE w.user_id=? ORDER BY w.id DESC LIMIT 50""",
+                (request.uid,),
+            ).fetchall()
+            return jsonify({"items": [_withdrawal_payload(r) for r in rows]})
+        result, error = _create_withdrawal_request()
+        if error:
+            return error
+        return jsonify({"msg": tr("payments.withdraw.requested"), **result}), 201
+
+    # Kept for older clients: it now files a withdrawal request instead of deleting the money.
+    @app.route("/wallet/withdraw", methods=["POST"])
+    @auth
+    def withdraw_wallet():
+        result, error = _create_withdrawal_request()
+        if error:
+            return error
         return jsonify({
-            "msg": "ok",
-            "amount": withdrawal_net,
-            "requested_amount": amount,
-            "withdrawal_fee": withdrawal_fee,
-            "balance": float(balance_after),
+            "msg": tr("payments.withdraw.requested"),
+            "amount": result["amount"],
+            "requested_amount": result["amount"],
+            "withdrawal_fee": 0.0,
+            "balance": result["balance"],
+            "withdrawal": result["withdrawal"],
         })
+
+    def _settle_withdrawal(withdrawal_id, owner_id, new_status, admin_id, admin_note):
+        """Move a pending withdrawal to paid / rejected / cancelled exactly once.
+
+        Returns (row_before, balance_after) or (None, None) when it is not pending (any more)."""
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        conn = db.get_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("BEGIN IMMEDIATE")
+            row = cur.execute(
+                "SELECT id,user_id,amount,status FROM wallet_withdrawals WHERE id=?", (withdrawal_id,)
+            ).fetchone()
+            if not row or row[3] != "pending" or (owner_id is not None and row[1] != owner_id):
+                conn.rollback()
+                return row, None
+            cur.execute(
+                """UPDATE wallet_withdrawals SET status=?,admin_note=?,processed_by=?,processed_at=?
+                   WHERE id=? AND status='pending'""",
+                (new_status, admin_note, admin_id, now, withdrawal_id),
+            )
+            if cur.rowcount != 1:
+                conn.rollback()
+                return row, None
+            balance_after = None
+            if new_status in ("rejected", "cancelled"):
+                amount = float(row[2] or 0)
+                cur.execute("UPDATE users SET balance=ROUND(COALESCE(balance,0)+?,2) WHERE id=?", (amount, row[1]))
+                balance_after = float(cur.execute(
+                    "SELECT COALESCE(balance,0) FROM users WHERE id=?", (row[1],)
+                ).fetchone()[0])
+                _wallet_tx(cur, row[1], "withdrawal_return", amount, balance_after, None,
+                           "Pul yechish so‘rovi bekor qilindi, mablag‘ qaytarildi", now)
+            conn.commit()
+            return row, balance_after if balance_after is not None else 0.0
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    @app.route("/wallet/withdrawals/<int:withdrawal_id>/cancel", methods=["POST"])
+    @auth
+    def cancel_withdrawal(withdrawal_id):
+        row, balance = _settle_withdrawal(withdrawal_id, request.uid, "cancelled", None, "")
+        if not row or row[1] != request.uid:
+            return jsonify({"msg": tr("payments.withdraw.not_found")}), 404
+        if balance is None:
+            return jsonify({"msg": tr("payments.withdraw.not_pending")}), 409
+        return jsonify({"msg": tr("payments.withdraw.cancelled"), "balance": balance})
+
+    @app.route("/admin/withdrawals")
+    @admin_required
+    def admin_withdrawals():
+        status = str(request.args.get("status", "pending")).strip().lower()
+        params = []
+        where = ""
+        if status in ("pending", "paid", "rejected", "cancelled"):
+            where = "WHERE w.status=?"
+            params.append(status)
+        rows = db.q(
+            f"""SELECT {_WITHDRAWAL_COLUMNS},u.username,u.first_name,u.last_name,COALESCE(u.balance,0)
+                FROM wallet_withdrawals w LEFT JOIN users u ON u.id=w.user_id
+                {where} ORDER BY w.id DESC LIMIT 200""",
+            tuple(params),
+        ).fetchall()
+        totals = db.q(
+            "SELECT COUNT(*),COALESCE(SUM(amount),0) FROM wallet_withdrawals WHERE status='pending'"
+        ).fetchone()
+        review_counts = {}
+        items = []
+        for r in rows:
+            item = _withdrawal_payload(r, include_user=True)
+            if item["user_id"] not in review_counts:
+                review_counts[item["user_id"]] = _deposits_under_review(item["user_id"])
+            item["deposits_under_review"] = review_counts[item["user_id"]]
+            items.append(item)
+        return jsonify({
+            "items": items,
+            "pending_count": int(totals[0] or 0),
+            "pending_amount": float(totals[1] or 0),
+        })
+
+    def _admin_decide_withdrawal(withdrawal_id, decision):
+        data = request.json or {}
+        admin_note = str(data.get("note", "") or "").strip()
+        if len(admin_note) > WITHDRAWAL_NOTE_MAX:
+            return jsonify({"msg": tr("payments.withdraw.note_too_long")}), 400
+        if _CARD_NUMBER_RE.search(admin_note):
+            return jsonify({"msg": tr("payments.withdraw.no_card_numbers")}), 400
+        if decision == "rejected" and not admin_note:
+            return jsonify({"msg": tr("payments.withdraw.reason_required")}), 400
+        existing = db.q("SELECT user_id FROM wallet_withdrawals WHERE id=?", (withdrawal_id,)).fetchone()
+        if not existing:
+            return jsonify({"msg": tr("payments.withdraw.not_found")}), 404
+        if existing[0] == request.uid:
+            # Four-eyes rule: nobody approves or rejects their own payout.
+            return jsonify({"msg": tr("payments.withdraw.own_request")}), 403
+        if decision == "paid" and _deposits_under_review(existing[0]):
+            # Paying out could send away money that Payme has already taken back; decide the deposit first.
+            return jsonify({"msg": tr("payments.withdraw.deposit_review")}), 409
+        row, balance = _settle_withdrawal(withdrawal_id, None, decision, request.uid, admin_note)
+        if balance is None:
+            return jsonify({"msg": tr("payments.withdraw.not_pending")}), 409
+        amount = float(row[2] or 0)
+        if admin_audit:
+            admin_audit(f"withdrawal_{decision}", "withdrawal", withdrawal_id,
+                        f"user={row[1]} amount={amount:g}")
+        if decision == "paid":
+            notify(row[1], "wallet_withdrawal", "payments.notify.withdrawal_paid", "/profile",
+                   amount=_format_amount(amount))
+            return jsonify({"msg": tr("payments.withdraw.marked_paid")})
+        notify(row[1], "wallet_withdrawal", "payments.notify.withdrawal_rejected", "/profile",
+               amount=_format_amount(amount), reason=admin_note)
+        return jsonify({"msg": tr("payments.withdraw.rejected")})
+
+    @app.route("/admin/withdrawals/<int:withdrawal_id>/approve", methods=["POST"])
+    @admin_required
+    def admin_approve_withdrawal(withdrawal_id):
+        return _admin_decide_withdrawal(withdrawal_id, "paid")
+
+    @app.route("/admin/withdrawals/<int:withdrawal_id>/reject", methods=["POST"])
+    @admin_required
+    def admin_reject_withdrawal(withdrawal_id):
+        return _admin_decide_withdrawal(withdrawal_id, "rejected")
 
 
     @app.route("/admin/wallet/<int:user_id>", methods=["POST"])
     @admin_required
     def admin_add_wallet(user_id):
+        if not admin_topup_allowed():
+            return jsonify({"msg": tr("payments.topup.disabled")}), 403
         data = request.json or {}
         try:
             amount = float(data.get("amount", 0))
@@ -889,11 +1120,19 @@ def register_payment_routes(app, db, auth, admin_required, notify, admin_audit=N
         wallet = db.q(
             "SELECT balance,COALESCE(escrow_balance,0) FROM platform_wallet WHERE id=1"
         ).fetchone()
-        withdrawals = db.q(
+        # Legacy rows (type 'withdrawal') were debited at once; newer requests count once paid out.
+        legacy = db.q(
             """SELECT COUNT(*),COALESCE(SUM(-amount),0)
                FROM wallet_transactions
                WHERE type='withdrawal' AND amount < 0"""
         ).fetchone()
+        paid_out = db.q(
+            "SELECT COUNT(*),COALESCE(SUM(amount),0) FROM wallet_withdrawals WHERE status='paid'"
+        ).fetchone()
+        pending_out = db.q(
+            "SELECT COUNT(*),COALESCE(SUM(amount),0) FROM wallet_withdrawals WHERE status='pending'"
+        ).fetchone()
+        withdrawals = (int(legacy[0] or 0) + int(paid_out[0] or 0), float(legacy[1] or 0) + float(paid_out[1] or 0))
         return jsonify({
             "payments": {
                 "count": int(totals[0] or 0),
@@ -911,6 +1150,8 @@ def register_payment_routes(app, db, auth, admin_required, notify, admin_audit=N
             "withdrawals": {
                 "count": int(withdrawals[0] or 0),
                 "volume": float(withdrawals[1] or 0),
+                "pending_count": int(pending_out[0] or 0),
+                "pending_volume": float(pending_out[1] or 0),
             },
             "by_provider_status": [
                 {"provider": row[0], "status": row[1], "count": int(row[2]), "volume": float(row[3] or 0)}
@@ -939,6 +1180,13 @@ def register_payment_routes(app, db, auth, admin_required, notify, admin_audit=N
             ],
         })
 
+    def _click_prepared(payment_id, click_trans_id):
+        row = db.q(
+            "SELECT provider_prepare_id,provider_transaction_id FROM payments WHERE id=?",
+            (payment_id,),
+        ).fetchone()
+        return bool(row) and str(row[0] or "") == str(payment_id) and str(row[1] or "") == str(click_trans_id)
+
     @app.route("/payments/click", methods=["POST","GET"])
     def click_callback():
         data = request.form.to_dict() if request.method == "POST" else request.args.to_dict()
@@ -963,10 +1211,19 @@ def register_payment_routes(app, db, auth, admin_required, notify, admin_audit=N
 
         if service_id != CLICK_SERVICE_ID:
             return click_error(-3, "Service not found")
+        if action not in (0, 1):
+            return click_error(-3, "Action not found")
+
+        merchant_prepare_id = None
+        if action == 1:
+            merchant_prepare_id = str(data.get("merchant_prepare_id", "")).strip()
+            if not merchant_prepare_id:
+                return click_error(-8, "Required parameters are missing")
 
         expected = click_signature(
             click_trans_id,service_id,CLICK_SECRET_KEY,
-            merchant_trans_id,data["amount"],action,sign_time
+            merchant_trans_id,data["amount"],action,sign_time,
+            merchant_prepare_id,
         )
         if not secrets.compare_digest(expected,str(data["sign_string"]).lower()):
             return click_error(-1, "SIGN CHECK FAILED")
@@ -995,9 +1252,15 @@ def register_payment_routes(app, db, auth, admin_required, notify, admin_audit=N
             return click_error(-2, "Transaction is not ready for payment")
 
         if action == 0:
+            if payment_status in ("held", "released"):
+                return click_error(-4, "Already paid")
+            if payment_status == "refunded":
+                return click_error(-9, "Transaction cancelled")
+            # A new attempt after a cancelled one (status 'failed') starts over as pending.
             db.q(
                 """UPDATE payments
-                   SET provider_transaction_id=?,provider_prepare_id=?,provider_payload=?
+                   SET provider_transaction_id=?,provider_prepare_id=?,provider_payload=?,
+                       status=CASE WHEN status='failed' THEN 'pending' ELSE status END
                    WHERE id=?""",
                 (click_trans_id,str(payment_id),json.dumps(data,ensure_ascii=False),payment_id),
             ).close()
@@ -1009,8 +1272,27 @@ def register_payment_routes(app, db, auth, admin_required, notify, admin_audit=N
                 "error_note": "Success",
             })
 
-        if action != 1:
-            return click_error(-3, "Action not found")
+        # Complete must refer to the Prepare we answered (merchant_prepare_id = our payment id).
+        if merchant_prepare_id != str(payment_id) or (
+            payment_status == "pending" and not _click_prepared(payment_id, click_trans_id)
+        ):
+            return click_error(-6, "Transaction does not exist")
+
+        # Click reports a failed or cancelled payment with error < 0: cancel ours and answer -9.
+        try:
+            click_status = int(str(data.get("error", "0")).strip() or "0")
+        except (TypeError, ValueError):
+            return click_error(-8, "Invalid parameters")
+        if click_status < 0:
+            if payment_status in ("held", "released"):
+                return click_error(-4, "Already paid")
+            db.q(
+                "UPDATE payments SET status='failed',provider_payload=? WHERE id=? AND status='pending'",
+                (json.dumps(data, ensure_ascii=False), payment_id),
+            ).close()
+            return click_error(-9, "Transaction cancelled")
+        if payment_status in ("failed", "refunded"):
+            return click_error(-9, "Transaction cancelled")
 
         duplicate_transaction = db.q(
             "SELECT id FROM payments WHERE provider='click' AND provider_transaction_id=? AND id!=?",
@@ -1020,13 +1302,7 @@ def register_payment_routes(app, db, auth, admin_required, notify, admin_audit=N
             return click_error(-4, "Transaction already processed")
 
         if payment_status in ("held", "released"):
-            return jsonify({
-                "click_trans_id": click_trans_id,
-                "merchant_trans_id": payment_uuid,
-                "merchant_confirm_id": str(payment_id),
-                "error": 0,
-                "error_note": "Success",
-            })
+            return click_error(-4, "Already paid")
 
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
         conn = db.get_connection()

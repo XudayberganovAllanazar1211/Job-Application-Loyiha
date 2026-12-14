@@ -44,5 +44,8 @@ export default {
     "layout.mobile.menu": "Menu",
     "layout.mobile.sheetLabel": "More menu",
     "layout.mobile.title": "More",
-    "layout.mobile.close": "Close menu"
+    "layout.mobile.close": "Close menu",
+    "layout.skipToContent": "Skip to content",
+    "layout.guest.signIn": "Sign in",
+    "layout.guest.register": "Create account"
 }

@@ -48,5 +48,6 @@
   "admin.notify.full_block.title": "Hisobingiz bloklandi",
   "admin.notify.full_block.message": "Administrator hisobingizni to‘liq blokladi. Rozi bo‘lmasangiz, e’tiroz yuborishingiz mumkin.",
   "admin.notify.full_block_lifted.title": "Hisobingiz blokdan chiqarildi",
-  "admin.notify.full_block_lifted.message": "Administrator hisobingizdagi to‘liq bloklashni olib tashladi."
+  "admin.notify.full_block_lifted.message": "Administrator hisobingizdagi to‘liq bloklashni olib tashladi.",
+  "admin.delete_user_has_balance": "Hamyonida pul yoki kutilayotgan pul yechish so‘rovi bor foydalanuvchini o‘chirib bo‘lmaydi. Avval mablag‘ni hal qiling."
 }

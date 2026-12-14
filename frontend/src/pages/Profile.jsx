@@ -4,6 +4,8 @@ import Icon from "../components/Icon"
 import { api } from "../api"
 import { getLanguage, getLocale, t } from "../i18n/index.js"
 import { formatMoney } from "../jobs/jobFormat"
+import EmailChangeForm from "../profile/EmailChangeForm"
+import WithdrawalPanel from "../profile/WithdrawalPanel"
 import {
     DEPOSIT_ID_RE,
     depositStatusMessage,
@@ -107,8 +109,8 @@ export default function Profile() {
     const portfolioFileRef = useRef(null)
     const [walletLoading, setWalletLoading] = useState(true)
     const [withdrawOpen, setWithdrawOpen] = useState(false)
-    const [withdrawAmount, setWithdrawAmount] = useState("")
-    const [withdrawLoading, setWithdrawLoading] = useState(false)
+    const [emailChangeOpen, setEmailChangeOpen] = useState(false)
+    const [authProvider, setAuthProvider] = useState("password")
     const [depositOpen, setDepositOpen] = useState(false)
     const [depositAmount, setDepositAmount] = useState("")
     const [depositLoading, setDepositLoading] = useState(false)
@@ -163,6 +165,7 @@ export default function Profile() {
                 setSkills(profileSkills)
                 setSavedSkills(profileSkills)
                 setAvatarUrl(result.avatar_url || "")
+                setAuthProvider(result.auth_provider || "password")
                 setPortfolio(Array.isArray(result.portfolio) ? result.portfolio : [])
             }
 
@@ -249,26 +252,20 @@ export default function Profile() {
         return date.toLocaleString(getLocale(), { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
     }
 
-    const submitWithdrawal = async (event) => {
-        event.preventDefault()
-        const amount = Number(withdrawAmount)
-        if (!Number.isFinite(amount) || amount <= 0) { setNotice(t("profile.wallet.invalidAmount")); return }
-        if (amount > Number(form.balance || 0)) { setNotice(t("profile.wallet.notEnough")); return }
-        setWithdrawLoading(true)
-        const token = localStorage.getItem("token") || ""
-        const result = await api("/wallet/withdraw", { method: "POST", body: { amount }, token })
-        if (result?.msg === "ok") {
-            setForm((current) => ({ ...current, balance: Number(result.balance) || 0 }))
-            setWithdrawAmount("")
-            setWithdrawOpen(false)
-            setNotice(t("profile.wallet.withdrawn"), true)
-            const wallet = await api("/wallet", { token })
-            if (wallet && typeof wallet === "object") setWalletTransactions(Array.isArray(wallet.transactions) ? wallet.transactions : [])
-        } else {
-            setNotice(result?.msg || t("profile.wallet.withdrawFailed"))
+    // The e-mail only changes after the code sent to the new address is confirmed.
+    const emailChanged = (newEmail) => {
+        setForm((current) => ({ ...current, email: newEmail }))
+        setSavedForm((current) => ({ ...current, email: newEmail }))
+        try {
+            const stored = JSON.parse(localStorage.getItem("user") || "null")
+            if (stored) localStorage.setItem("user", JSON.stringify({ ...stored, email: newEmail }))
+        } catch {
+            // A broken stored copy is replaced on the next profile load.
         }
-        setWithdrawLoading(false)
+        setEmailChangeOpen(false)
+        setNotice(t("profile.emailChange.done"), true)
     }
+
     const submitDeposit = async (event) => {
         event.preventDefault()
         setDepositError("")
@@ -720,7 +717,7 @@ export default function Profile() {
                             <button type="button" className="btn btn-secondary profile-wallet-withdraw-btn" onClick={() => setWithdrawOpen((current) => !current)} disabled={walletLoading || Number(form.balance) <= 0}>
                                 {withdrawOpen ? t("profile.close") : t("profile.wallet.withdraw")}
                             </button>
-                            <span>{t("profile.wallet.testNote")}</span>
+                            <span>{t("profile.withdrawals.walletNote")}</span>
                         </div>
                         {depositOpen && depositConfig?.enabled && (
                             <form className="profile-withdraw-box profile-deposit-box" onSubmit={submitDeposit}>
@@ -746,20 +743,13 @@ export default function Profile() {
                                 </button>
                             </form>
                         )}
-                        {withdrawOpen && (
-                            <form className="profile-withdraw-box" onSubmit={submitWithdrawal}>
-                                <div className="profile-withdraw-field">
-                                    <label>{t("profile.wallet.withdrawAmount")}</label>
-                                    <div className="profile-withdraw-row">
-                                        <input className="input" type="number" min="1" max={Number(form.balance || 0)} step="0.01" placeholder={t("profile.wallet.amountPlaceholder")} value={withdrawAmount} onChange={(e) => setWithdrawAmount(e.target.value)} />
-                                        <button type="button" className="btn btn-secondary" onClick={() => setWithdrawAmount(String(Number(form.balance || 0)))}>{t("profile.wallet.withdrawAll")}</button>
-                                    </div>
-                                </div>
-                                <button type="submit" className="btn btn-success" disabled={withdrawLoading || !withdrawAmount}>
-                                    {withdrawLoading ? t("profile.wallet.withdrawing") : t("profile.wallet.confirm")}
-                                </button>
-                            </form>
-                        )}
+                        <WithdrawalPanel
+                            balance={form.balance}
+                            open={withdrawOpen}
+                            onClose={() => setWithdrawOpen(false)}
+                            onWalletChanged={refreshWallet}
+                            onNotice={setNotice}
+                        />
                         <div className="profile-wallet-history">
                             <div className="profile-wallet-history-head">
                                 <div>
@@ -851,15 +841,30 @@ export default function Profile() {
                                 </div>
 
                                 <div>
-                                    <label className="helper profile-label">{t("profile.info.email")}</label>
-                                    <input
-                                        className="input"
-                                        type="email"
-                                        value={form.email}
-                                        onChange={(e) => setForm({ ...form, email: e.target.value })}
-                                        disabled={!isEditing}
-                                        required
-                                    />
+                                    <label className="helper profile-label" htmlFor="profile-email">{t("profile.info.email")}</label>
+                                    <div className="profile-email-row">
+                                        <input
+                                            id="profile-email"
+                                            className="input"
+                                            type="email"
+                                            value={form.email}
+                                            readOnly
+                                            disabled
+                                        />
+                                        {!emailChangeOpen && (
+                                            <button type="button" className="btn btn-secondary" onClick={() => setEmailChangeOpen(true)}>
+                                                {t("profile.emailChange.open")}
+                                            </button>
+                                        )}
+                                    </div>
+                                    {emailChangeOpen && (
+                                        <EmailChangeForm
+                                            currentEmail={form.email}
+                                            needsPassword={authProvider !== "google"}
+                                            onChanged={emailChanged}
+                                            onCancel={() => setEmailChangeOpen(false)}
+                                        />
+                                    )}
                                 </div>
 
                                 <div>

@@ -1,24 +1,54 @@
+import { Suspense, lazy } from "react"
 import { Navigate, Route, Routes, useLocation } from "react-router-dom"
 import Landing from "./pages/Landing"
-import Login from "./pages/Login"
-import ForgotPassword from "./pages/ForgotPassword"
-import Register from "./pages/Register"
-import Dashboard from "./pages/Dashboard"
-import CreateJob from "./pages/CreateJob"
-import Jobs from "./pages/Jobs"
-import Chat from "./pages/Chat"
-import Conversations from "./pages/Conversations"
-import Rating from "./pages/Rating"
-import Leaderboard from "./pages/Leaderboard"
-import Profile from "./pages/Profile"
-import PublicProfile from "./pages/PublicProfile"
-import PrivacyPolicy from "./pages/PrivacyPolicy"
-import Terms from "./pages/Terms"
-import CommunityRules from "./pages/CommunityRules"
-import Faq from "./pages/Faq"
-import Admin from "./pages/Admin"
-import Appeals from "./pages/Appeals"
-import Payments from "./pages/Payments"
+import { t } from "./i18n/index.js"
+
+// Pages load on demand, so a visitor's first page does not download the whole app
+// (the admin panel, the chat, the map picker...).
+// After a new deploy an old chunk name can be gone; reload once to fetch the new files.
+function lazyPage(load) {
+    return lazy(() => load().catch((error) => {
+        const key = "finjob-chunk-reload"
+        if (!sessionStorage.getItem(key)) {
+            sessionStorage.setItem(key, "1")
+            window.location.reload()
+            return new Promise(() => {})
+        }
+        throw error
+    }).then((module) => {
+        sessionStorage.removeItem("finjob-chunk-reload")
+        return module
+    }))
+}
+
+const Login = lazyPage(() => import("./pages/Login"))
+const ForgotPassword = lazyPage(() => import("./pages/ForgotPassword"))
+const Register = lazyPage(() => import("./pages/Register"))
+const Dashboard = lazyPage(() => import("./pages/Dashboard"))
+const CreateJob = lazyPage(() => import("./pages/CreateJob"))
+const Jobs = lazyPage(() => import("./pages/Jobs"))
+const Chat = lazyPage(() => import("./pages/Chat"))
+const Conversations = lazyPage(() => import("./pages/Conversations"))
+const Rating = lazyPage(() => import("./pages/Rating"))
+const Leaderboard = lazyPage(() => import("./pages/Leaderboard"))
+const Profile = lazyPage(() => import("./pages/Profile"))
+const PublicProfile = lazyPage(() => import("./pages/PublicProfile"))
+const PrivacyPolicy = lazyPage(() => import("./pages/PrivacyPolicy"))
+const Terms = lazyPage(() => import("./pages/Terms"))
+const CommunityRules = lazyPage(() => import("./pages/CommunityRules"))
+const Faq = lazyPage(() => import("./pages/Faq"))
+const Admin = lazyPage(() => import("./pages/Admin"))
+const Appeals = lazyPage(() => import("./pages/Appeals"))
+const Payments = lazyPage(() => import("./pages/Payments"))
+
+function PageLoading() {
+    return (
+        <div className="route-loading" role="status" aria-live="polite">
+            <span className="route-loading-bar" aria-hidden="true" />
+            <span className="visually-hidden">{t("common.pageLoading")}</span>
+        </div>
+    )
+}
 
 function AdminOnly({ children }) {
     const user = JSON.parse(localStorage.getItem("user") || "null")
@@ -59,6 +89,7 @@ function Home() {
 
 export default function App() {
     return (
+        <Suspense fallback={<PageLoading />}>
         <Routes>
             <Route path="/privacy" element={<PrivacyPolicy />} />
             <Route path="/terms" element={<Terms />} />
@@ -70,7 +101,8 @@ export default function App() {
             <Route path="/" element={<Home />} />
             <Route path="/create" element={<Protected><CreateJob key="create" /></Protected>} />
             <Route path="/jobs/:jobId/edit" element={<Protected><CreateJob key="edit" /></Protected>} />
-            <Route path="/jobs" element={<Protected><Jobs /></Protected>} />
+            {/* Open jobs are public; sending an offer or any other action asks the visitor to sign in. */}
+            <Route path="/jobs" element={<Jobs />} />
             <Route path="/chat/:jobId" element={<Protected><Chat /></Protected>} />
             <Route path="/conversations" element={<Protected><Conversations /></Protected>} />
             <Route path="/rating/:jobId" element={<Protected><Rating /></Protected>} />
@@ -84,5 +116,6 @@ export default function App() {
             <Route path="/admin" element={<Protected><AdminOnly><Admin /></AdminOnly></Protected>} />
             <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
     )
 }

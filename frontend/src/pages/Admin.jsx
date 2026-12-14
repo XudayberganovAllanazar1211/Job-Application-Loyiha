@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Navigate } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
+import AdminWithdrawals from "../admin/AdminWithdrawals"
 import Icon from "../components/Icon"
 import { api } from "../api"
 import { getLocale, hasTranslation, t } from "../i18n/index.js"
@@ -62,6 +63,7 @@ export default function Admin() {
     const [reviewingAppeal, setReviewingAppeal] = useState(null)
     const [appealReviewForm, setAppealReviewForm] = useState({ status: "reviewing", admin_response: "" })
     const [auditPage, setAuditPage] = useState(1)
+    const [pendingWithdrawals, setPendingWithdrawals] = useState(0)
 
     const [notice, setNotice] = useState("")
     const [noticeType, setNoticeType] = useState("ok")
@@ -104,14 +106,16 @@ export default function Admin() {
     const [commissionPercent, setCommissionPercent] = useState("10")
 
     const fetchAdminData = useCallback(async () => {
-        const [result, wallet, stats, financeData, blocks, appeals] = await Promise.all([
+        const [result, wallet, stats, financeData, blocks, appeals, withdrawals] = await Promise.all([
             api("/admin/overview", { token }),
             api("/admin/wallet/summary", { token }),
             api("/admin/analytics", { token }),
             api("/admin/finance", { token }),
             api("/admin/blocks?status=active", { token }),
-            api("/admin/appeals", { token })
+            api("/admin/appeals", { token }),
+            api("/admin/withdrawals?status=pending", { token })
         ])
+        if (withdrawals?.ok) setPendingWithdrawals(Number(withdrawals.pending_count || 0))
         if (result?.ok) {
             setData(result)
             setCommissionPercent(String(result.settings?.commission_percent ?? 10))
@@ -153,6 +157,11 @@ export default function Admin() {
         }, 260)
         return () => clearTimeout(timer)
     }, [globalSearch, token, user?.role])
+
+    const showWithdrawalNotice = useCallback((type, text) => {
+        setNoticeType(type)
+        setNotice(text)
+    }, [])
 
     const action = async (path, options = {}, successMessage = t("admin.notice.saved")) => {
         setNotice("")
@@ -438,6 +447,7 @@ export default function Admin() {
         ["blocks", t("admin.tabs.blocks")],
         ["appeals", t("admin.tabs.appeals")],
         ["finance", t("admin.tabs.finance")],
+        ["withdrawals", t("admin.tabs.withdrawals")],
         ["ratings", t("admin.tabs.ratings")],
         ["audit", t("admin.tabs.audit")],
         ["settings", t("admin.tabs.settings")]
@@ -496,6 +506,7 @@ export default function Admin() {
                         <button key={key} className={"admin-tab " + (tab === key ? "active" : "")} onClick={() => setTab(key)}>
                             {label}
                             {key === "reports" && stats.pending_reports > 0 && <b className="admin-tab-count">{stats.pending_reports}</b>}
+                            {key === "withdrawals" && pendingWithdrawals > 0 && <b className="admin-tab-count">{pendingWithdrawals}</b>}
                         </button>
                     ))}
                 </div>
@@ -734,6 +745,15 @@ export default function Admin() {
                             {!finance?.transactions?.length && <div className="empty-state">{t("admin.finance.transactions.empty")}</div>}
                         </div>
                     </div>
+                )}
+
+                {data && tab === "withdrawals" && (
+                    <AdminWithdrawals
+                        token={token}
+                        currentUserId={user?.id}
+                        onNotice={showWithdrawalNotice}
+                        onPendingCount={setPendingWithdrawals}
+                    />
                 )}
 
                 {data && tab === "ratings" && (

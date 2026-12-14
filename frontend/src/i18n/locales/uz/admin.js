@@ -319,5 +319,22 @@ export default {
     "admin.myAppeals.modal.label": "E’tirozingiz",
     "admin.myAppeals.modal.placeholder": "Nega bu cheklovni noto‘g‘ri deb o‘ylaysiz? Vaziyatni tushuntiring...",
     "admin.myAppeals.modal.sending": "Yuborilmoqda...",
-    "admin.myAppeals.modal.send": "Yuborish"
+    "admin.myAppeals.modal.send": "Yuborish",
+    "admin.tabs.withdrawals": "Pul yechish",
+    "admin.withdrawals.intro": "Foydalanuvchilar so‘ragan summa ularning hamyonidan band qilingan. Pulni FinJob tashqarisida haqiqatan yuborganingizdan keyingina «To‘landi» deb belgilang. Rad etilsa, summa foydalanuvchiga qaytadi.",
+    "admin.withdrawals.col.user": "Foydalanuvchi",
+    "admin.withdrawals.col.amount": "Summa",
+    "admin.withdrawals.col.note": "Qayerga",
+    "admin.withdrawals.col.actions": "Amallar",
+    "admin.withdrawals.balanceLeft": "Hamyonda: {amount}",
+    "admin.withdrawals.adminNote": "Admin izohi: {note}",
+    "admin.withdrawals.markPaid": "To‘landi",
+    "admin.withdrawals.decline": "Rad etish",
+    "admin.withdrawals.ownRequest": "O‘z so‘rovingizni boshqa admin ko‘rib chiqadi",
+    "admin.withdrawals.approvePrompt": "@{username} uchun {amount} yuborildimi? To‘lov raqami yoki izoh (ixtiyoriy):",
+    "admin.withdrawals.rejectPrompt": "@{username} so‘rovini ({amount}) rad etish sababi:",
+    "admin.withdrawals.reasonRequired": "Rad etish uchun sabab yozing.",
+    "admin.withdrawals.empty": "Bu holatdagi so‘rovlar yo‘q.",
+    "admin.withdrawals.loadFailed": "Pul yechish so‘rovlarini yuklab bo‘lmadi.",
+    "admin.withdrawals.depositReview": "Payme to‘lovi tekshiruvda — avval uni hal qiling"
 }

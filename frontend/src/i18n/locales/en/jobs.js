@@ -258,5 +258,8 @@ export default {
     "jobs.report.send": "Send",
     "jobs.report.sending": "Sending...",
     "jobs.report.sent": "Your report has been sent. An admin will review it.",
-    "jobs.report.failed": "We couldn't send the report. Please try again."
+    "jobs.report.failed": "We couldn't send the report. Please try again.",
+    "jobs.guest.note": "Sign in to send an offer, save this job or message the client.",
+    "jobs.guest.signInToRespond": "Sign in to send an offer. You’ll come back to this job afterwards.",
+    "jobs.report.aboutPosting": "Report this posting"
 }

@@ -250,7 +250,7 @@ released with the percentage in force at release time.
 
 ## Known limitations / not implemented
 
-* **Real card withdrawals are not implemented.** `/wallet/withdraw` still only debits the FinJob balance (simulated).
+* **Withdrawals are paid out by hand.** `POST /wallet/withdrawals` (and the older `/wallet/withdraw`) reserves the amount and files a request; an admin sends the money outside FinJob and then marks the request paid, or declines it and the amount returns to the wallet. No automatic card payout is integrated.
   A real payout integration (e.g. Payme payouts with a card token) is a separate project.
 * Reversals/chargebacks of an already credited deposit are flagged (`status=reversed`, `review_required=1`) but the
   wallet is not auto-debited, because the money may already be spent. There is no admin UI page yet; use

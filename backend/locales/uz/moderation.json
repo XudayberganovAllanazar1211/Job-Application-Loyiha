@@ -104,5 +104,7 @@
   "moderation.notify.appeal_reviewing.title": "E’tirozingiz bo‘yicha javob",
   "moderation.notify.appeal_reviewing.message": "Administrator e’tirozingizni ko‘rib chiqmoqda.",
   "moderation.notify.appeal_reviewing_note.title": "E’tirozingiz bo‘yicha javob",
-  "moderation.notify.appeal_reviewing_note.message": "Administrator e’tirozingizni ko‘rib chiqmoqda. Administrator izohi: «{response}»"
+  "moderation.notify.appeal_reviewing_note.message": "Administrator e’tirozingizni ko‘rib chiqmoqda. Administrator izohi: «{response}»",
+  "moderation.report.only_poster": "E’lon uchun faqat uni joylagan odam ustidan shikoyat qilish mumkin.",
+  "moderation.report.already_reported": "Siz bu e’lon haqida allaqachon xabar bergansiz. Administrator uni ko‘rib chiqmoqda."
 }

@@ -117,5 +117,6 @@
   "jobs.notify.finish_marked.title": "You marked the job as complete",
   "jobs.notify.finish_marked.message": "You marked “{title}” as complete. Now wait for the other side to confirm.",
   "jobs.notify.finish_requested.title": "Complete the job",
-  "jobs.notify.finish_requested.message": "The other side marked “{title}” as complete. Press “Complete” to confirm."
+  "jobs.notify.finish_requested.message": "The other side marked “{title}” as complete. Press “Complete” to confirm.",
+  "jobs.proposal.price_differs_from_paid": "This job is already paid ({amount} UZS). Only an offer for that amount can be accepted."
 }

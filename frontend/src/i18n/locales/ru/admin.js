@@ -319,5 +319,22 @@ export default {
     "admin.myAppeals.modal.label": "Ваша апелляция",
     "admin.myAppeals.modal.placeholder": "Почему вы считаете это ограничение ошибочным? Опишите ситуацию...",
     "admin.myAppeals.modal.sending": "Отправка...",
-    "admin.myAppeals.modal.send": "Отправить"
+    "admin.myAppeals.modal.send": "Отправить",
+    "admin.tabs.withdrawals": "Выводы",
+    "admin.withdrawals.intro": "Запрошенная сумма уже зарезервирована в кошельке пользователя. Отмечайте «Выплачено» только после того, как деньги действительно отправлены вне FinJob. При отказе сумма возвращается пользователю.",
+    "admin.withdrawals.col.user": "Пользователь",
+    "admin.withdrawals.col.amount": "Сумма",
+    "admin.withdrawals.col.note": "Куда",
+    "admin.withdrawals.col.actions": "Действия",
+    "admin.withdrawals.balanceLeft": "В кошельке: {amount}",
+    "admin.withdrawals.adminNote": "Комментарий админа: {note}",
+    "admin.withdrawals.markPaid": "Выплачено",
+    "admin.withdrawals.decline": "Отклонить",
+    "admin.withdrawals.ownRequest": "Ваш запрос рассматривает другой админ",
+    "admin.withdrawals.approvePrompt": "{amount} отправлено @{username}? Номер платежа или комментарий (необязательно):",
+    "admin.withdrawals.rejectPrompt": "Причина отказа по запросу @{username} ({amount}):",
+    "admin.withdrawals.reasonRequired": "Укажите причину отказа.",
+    "admin.withdrawals.empty": "Запросов в этом статусе нет.",
+    "admin.withdrawals.loadFailed": "Не удалось загрузить запросы на вывод.",
+    "admin.withdrawals.depositReview": "Пополнение Payme на проверке — сначала разберитесь с ним"
 }

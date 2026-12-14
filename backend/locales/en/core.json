@@ -28,5 +28,8 @@
   "core.email.expiry_note": "The code is valid for 10 minutes. If you didn’t ask for it, just ignore this email.",
   "core.email.keep_secret": "Don’t share this code with anyone.",
   "core.email.tagline": "Find work. Get it done.",
-  "core.email.automated": "This email was sent automatically. Please don’t reply."
+  "core.email.automated": "This email was sent automatically. Please don’t reply.",
+  "core.email.email_change.subject": "FinJob — confirm your new email",
+  "core.email.email_change.title": "Confirm your new email",
+  "core.email.email_change.intro": "Enter the code below to move your FinJob account to this email address."
 }

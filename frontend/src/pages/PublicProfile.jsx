@@ -96,7 +96,8 @@ export default function PublicProfile() {
                                         <span className="profile-role">{roleLabel}</span>
                                     </div>
                                     <p>@{profile.username || t("profile.usernameFallback")}</p>
-                                    <span>{profile.email || t("profile.noEmail")}</span>
+                                    {/* The server only sends the e-mail to the owner and to admins. */}
+                                    {profile.email && <span>{profile.email}</span>}
                                 </div>
                             </div>
 
@@ -191,10 +192,12 @@ export default function PublicProfile() {
                                         </div>
                                     </div>
 
-                                    <div>
-                                        <label className="helper profile-label">{t("profile.info.email")}</label>
-                                        <input className="input" type="email" value={profile.email || ""} readOnly />
-                                    </div>
+                                    {profile.email && (
+                                        <div>
+                                            <label className="helper profile-label">{t("profile.info.email")}</label>
+                                            <input className="input" type="email" value={profile.email} readOnly />
+                                        </div>
+                                    )}
 
                                     <div>
                                         <label className="helper profile-label">{t("profile.public.about")}</label>

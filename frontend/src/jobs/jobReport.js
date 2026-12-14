@@ -1,6 +1,6 @@
 // Who may report whom on a job. Mirrors POST /report in backend/routes_moderation.py:
-// only the job owner and the assigned worker can report each other, and only while the
-// job is in one of these states.
+// the job owner and the assigned worker can report each other while the job is in one of
+// these states, and any other signed-in member can report the poster of an open job.
 import { t } from "../i18n/index.js"
 
 export const REPORTABLE_STATUSES = ["active", "payment_pending", "accepted", "pending_finish", "finished", "blocked"]
@@ -15,16 +15,22 @@ export const REPORT_REASONS = [
     { value: "Boshqa", labelKey: "jobs.report.reason.other" }
 ]
 
-// The other participant of the job, or null when the user cannot report anyone on it.
+// Whom the user can report on this job, or null when they cannot report anyone on it.
 export function reportTarget(job, userId) {
     if (!job || userId == null || userId === "") return null
-    if (job.worker_id == null || job.user_id == null) return null
+    if (job.user_id == null) return null
     const status = String(job.status || "").toLowerCase()
     if (!REPORTABLE_STATUSES.includes(status)) return null
     const me = String(userId)
-    if (String(job.user_id) === me) return { userId: Number(job.worker_id), role: "worker" }
-    if (String(job.worker_id) === me) return { userId: Number(job.user_id), role: "owner" }
-    return null
+    const isOwner = String(job.user_id) === me
+    const isWorker = job.worker_id != null && String(job.worker_id) === me
+    // Someone who is not on the job may flag an open posting (scam, spam, prohibited work).
+    if (!isOwner && !isWorker) {
+        return status === "active" ? { userId: Number(job.user_id), role: "posting" } : null
+    }
+    if (job.worker_id == null) return null
+    if (isOwner) return { userId: Number(job.worker_id), role: "worker" }
+    return { userId: Number(job.user_id), role: "owner" }
 }
 
 export function canReportJob(job, userId) {
@@ -32,5 +38,6 @@ export function canReportJob(job, userId) {
 }
 
 export function reportTitle(target) {
+    if (target?.role === "posting") return t("jobs.report.aboutPosting")
     return t(target?.role === "worker" ? "jobs.report.aboutWorker" : "jobs.report.aboutClient")
 }

@@ -3,23 +3,43 @@
 import datetime
 import os
 import re
+import secrets
 import sqlite3
 import uuid
 from PIL import Image, ImageOps, UnidentifiedImageError
 from flask import jsonify, request, send_from_directory
+from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
 
 from database import db
 from i18n import tr
+import core
 from core import (
     PORTFOLIO_UPLOAD_DIR,
     PROFILE_UPLOAD_DIR,
     _active_block_row,
     _block_payload,
+    _remove_stored_upload,
     app,
     auth,
     enforce_block,
+    pending_email_changes,
 )
+
+EMAIL_PATTERN = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+
+
+def _portfolio_image_url_is_valid(value):
+    """Portfolio pictures are either files we stored ourselves or plain https links.
+
+    Anything else (javascript:, data:, http: tracking pixels, protocol-relative URLs) is refused.
+    """
+    if not value:
+        return True
+    if value.startswith("/uploads/portfolio/"):
+        name = value[len("/uploads/portfolio/"):]
+        return bool(name) and "/" not in name and "\\" not in name and ".." not in name
+    return re.fullmatch(r"https://[^\s\"'<>]+", value) is not None
 
 # -------- FAVORITES / PORTFOLIO / CHAT 2.0 --------
 @app.route("/favorites", methods=["GET", "POST", "DELETE"])
@@ -109,6 +129,11 @@ def portfolio():
         return jsonify({"msg": tr("profile.portfolio.too_long")}), 400
     if url and not re.fullmatch(r"https?://\S+", url):
         return jsonify({"msg": tr("profile.portfolio.bad_link")}), 400
+    if not _portfolio_image_url_is_valid(image_url):
+        return jsonify({"msg": tr("profile.portfolio.bad_image_link")}), 400
+    count = db.q("SELECT COUNT(*) FROM portfolio_items WHERE user_id=?", (request.uid,)).fetchone()[0]
+    if count >= 3:
+        return jsonify({"msg": tr("profile.portfolio.limit")}), 400
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     result = db.q(
         """INSERT INTO portfolio_items(user_id,title,description,url,image_url,created_at,updated_at)
@@ -189,7 +214,7 @@ def upload_portfolio_file():
             stored_name = f"{uuid.uuid4().hex}.{stored_extension}"
             filepath = os.path.join(PORTFOLIO_UPLOAD_DIR, stored_name)
             upload.save(filepath)
-    except (UnidentifiedImageError, OSError, ValueError):
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
         return jsonify({"msg": tr("profile.portfolio.check_failed")}), 400
 
     file_url = f"/uploads/portfolio/{stored_name}"
@@ -224,7 +249,11 @@ def upload_portfolio_file():
 
 @app.route("/uploads/portfolio/<path:filename>")
 def portfolio_upload(filename):
-    return send_from_directory(PORTFOLIO_UPLOAD_DIR, filename)
+    # Word files are always downloaded; PDFs and pictures may open in the browser.
+    as_attachment = filename.lower().rsplit(".", 1)[-1] in {"doc", "docx"}
+    response = send_from_directory(PORTFOLIO_UPLOAD_DIR, filename, as_attachment=as_attachment)
+    response.headers["Content-Security-Policy"] = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"
+    return response
 
 
 @app.route("/portfolio/<int:item_id>", methods=["PATCH", "DELETE"])
@@ -259,6 +288,8 @@ def update_portfolio(item_id):
         return jsonify({"msg": tr("profile.portfolio.invalid")}), 400
     if url and not re.fullmatch(r"https?://\S+", url):
         return jsonify({"msg": tr("profile.portfolio.bad_link")}), 400
+    if not _portfolio_image_url_is_valid(image_url):
+        return jsonify({"msg": tr("profile.portfolio.bad_image_link")}), 400
     db.q(
         "UPDATE portfolio_items SET title=?,description=?,url=?,image_url=?,updated_at=? WHERE id=?",
         (title,description,url,image_url,datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),item_id),
@@ -404,7 +435,7 @@ def upload_profile_avatar():
         avatar.save(filepath, "WEBP", quality=85, method=6)
         avatar.close()
         source.close()
-    except (UnidentifiedImageError, OSError, ValueError):
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
         return jsonify({"msg": tr("profile.avatar.not_image")}), 400
 
     avatar_url = f"/uploads/profile_pictures/{filename}"
@@ -413,13 +444,9 @@ def upload_profile_avatar():
     result = db.q("UPDATE users SET avatar_url=? WHERE id=?", (avatar_url, request.uid))
     result.close()
 
-    if old_url and old_url.startswith("/uploads/profile_pictures/"):
-        old_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), old_url.lstrip("/").replace("/", os.sep))
-        if os.path.isfile(old_path) and old_path != filepath:
-            try:
-                os.remove(old_path)
-            except OSError:
-                pass
+    # Resolve the old file inside the configured upload folder (FINJOB_UPLOAD_DIR may be a volume).
+    if old_url and old_url != avatar_url:
+        _remove_stored_upload(old_url, "/uploads/profile_pictures/", PROFILE_UPLOAD_DIR)
 
     return jsonify({"msg": "ok", "avatar_url": avatar_url})
 
@@ -463,14 +490,16 @@ def public_profile(username):
         (u[0],),
     ).fetchall()
 
-    visible_email = u[4] or "" if (u[0] == request.uid or getattr(request, "user_role", "user") == "admin") else ""
+    # Privacy by default: the e-mail address is only sent to its owner and to administrators.
+    can_see_private = u[0] == request.uid or getattr(request, "user_role", "user") == "admin"
+    private_fields = {"email": u[4] or ""} if can_see_private else {}
 
     return jsonify({
+        **private_fields,
         "id": u[0],
         "username": u[1],
         "first_name": u[2] or "",
         "last_name": u[3] or "",
-        "email": visible_email,
         "bio": u[6] or "",
         "skills": u[7] or "",
         "created_at": u[8] or "",
@@ -496,7 +525,7 @@ def public_profile(username):
 def profile():
     if request.method == "GET":
         u = db.q(
-            "SELECT id, username, first_name, last_name, email, birthday, bio, skills, created_at, average_rating, role, avatar_url, COALESCE(balance, 0) FROM users WHERE id=?",
+            "SELECT id, username, first_name, last_name, email, birthday, bio, skills, created_at, average_rating, role, avatar_url, COALESCE(balance, 0), COALESCE(auth_provider, 'password') FROM users WHERE id=?",
             (request.uid,),
         ).fetchone()
         if not u:
@@ -535,6 +564,8 @@ def profile():
             "avg_rating": avg_rating,
             "avatar_url": avatar_url,
             "balance": balance,
+            # Tells the profile page whether an e-mail change asks for the current password.
+            "auth_provider": u[13] or "password",
             "active_blocks": [_block_payload(x) for x in _active_block_row(request.uid)],
             "portfolio": [
                 {"id": x[0], "title": x[1], "description": x[2], "url": x[3], "image_url": x[4],
@@ -567,9 +598,16 @@ def profile():
         if exists_u:
             return jsonify({"msg": tr("profile.edit.username_taken")}), 400
 
-        exists_e = db.q("SELECT id FROM users WHERE email=? AND id!=?", (email, request.uid)).fetchone()
-        if exists_e:
-            return jsonify({"msg": tr("profile.edit.email_taken")}), 400
+        # The e-mail address is an identity (sign-in, password reset, configured admin e-mails),
+        # so it can only change through /profile/email/send-code + /profile/email/verify.
+        current = db.q("SELECT email FROM users WHERE id=?", (request.uid,)).fetchone()
+        current_email = str((current[0] if current else "") or "").strip().lower()
+        if email != current_email:
+            return jsonify({
+                "msg": tr("profile.email_change.verification_required"),
+                "code": "email_verification_required",
+            }), 400
+        email = current[0] if current else email
 
         try:
             result = db.q(
@@ -592,3 +630,83 @@ def profile():
             return jsonify({"msg": tr("profile.edit.conflict")}), 409
 
         return jsonify({"msg": "ok"})
+
+
+# -------- VERIFIED E-MAIL CHANGE --------
+EMAIL_CHANGE_TTL = datetime.timedelta(minutes=10)
+EMAIL_CHANGE_MAX_ATTEMPTS = 5
+
+
+@app.route("/profile/email/send-code", methods=["POST"])
+@auth
+def profile_email_send_code():
+    d = request.json or {}
+    new_email = str(d.get("email", "")).strip().lower()
+    password = str(d.get("password", ""))
+    if not EMAIL_PATTERN.fullmatch(new_email) or len(new_email) > 254:
+        return jsonify({"msg": tr("profile.edit.bad_email")}), 400
+
+    row = db.q(
+        "SELECT email, password, COALESCE(auth_provider, 'password') FROM users WHERE id=?",
+        (request.uid,),
+    ).fetchone()
+    if not row:
+        return jsonify({"msg": tr("profile.user_not_found")}), 404
+    if new_email == str(row[0] or "").strip().lower():
+        return jsonify({"msg": tr("profile.email_change.same_email")}), 400
+
+    # Password accounts must re-enter their password, so a stolen session alone cannot move the
+    # account. Google accounts only hold a random password they never saw, so they are exempt.
+    if row[2] != "google":
+        if not password:
+            return jsonify({"msg": tr("profile.email_change.password_required")}), 400
+        if not row[1] or not check_password_hash(row[1], password):
+            return jsonify({"msg": tr("profile.email_change.password_wrong")}), 403
+
+    if db.q("SELECT 1 FROM users WHERE lower(email)=? AND id!=?", (new_email, request.uid)).fetchone():
+        return jsonify({"msg": tr("profile.edit.email_taken")}), 400
+
+    code = str(secrets.randbelow(900000) + 100000)
+    pending_email_changes[request.uid] = {
+        "email": new_email,
+        "code": code,
+        "attempts": 0,
+        "expiry": datetime.datetime.now() + EMAIL_CHANGE_TTL,
+    }
+    if not core.send_auth_code_email(new_email, code, "email_change"):
+        pending_email_changes.pop(request.uid, None)
+        return jsonify({"msg": tr("profile.email_change.email_failed")}), 502
+    return jsonify({"msg": tr("profile.email_change.code_sent"), "email": new_email})
+
+
+@app.route("/profile/email/verify", methods=["POST"])
+@auth
+def profile_email_verify():
+    d = request.json or {}
+    code = str(d.get("code", "")).strip()
+    if len(code) != 6 or not code.isdigit():
+        return jsonify({"msg": tr("profile.email_change.bad_code")}), 400
+
+    record = pending_email_changes.get(request.uid)
+    if not record:
+        return jsonify({"msg": tr("profile.email_change.no_code")}), 400
+    if datetime.datetime.now() > record["expiry"]:
+        pending_email_changes.pop(request.uid, None)
+        return jsonify({"msg": tr("auth.code_expired")}), 400
+
+    record["attempts"] += 1
+    if not secrets.compare_digest(record["code"], code):
+        if record["attempts"] >= EMAIL_CHANGE_MAX_ATTEMPTS:
+            pending_email_changes.pop(request.uid, None)
+            return jsonify({"msg": tr("auth.too_many_attempts")}), 429
+        return jsonify({"msg": tr("auth.code_wrong")}), 400
+
+    new_email = record["email"]
+    pending_email_changes.pop(request.uid, None)
+    if db.q("SELECT 1 FROM users WHERE lower(email)=? AND id!=?", (new_email, request.uid)).fetchone():
+        return jsonify({"msg": tr("profile.edit.email_taken")}), 400
+    try:
+        db.q("UPDATE users SET email=? WHERE id=?", (new_email, request.uid)).close()
+    except sqlite3.IntegrityError:
+        return jsonify({"msg": tr("profile.edit.email_taken")}), 409
+    return jsonify({"msg": tr("profile.email_change.changed"), "email": new_email})

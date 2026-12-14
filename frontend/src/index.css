@@ -4274,3 +4274,66 @@ svg.icon{display:inline-block;vertical-align:-.18em;flex:0 0 auto}
     .landing-header-actions{flex-wrap:nowrap}
     .landing-register-link{display:none}
 }
+
+/* ==========================================================================
+   Accessibility and visitor (signed-out) shell
+   ========================================================================== */
+.skip-link{position:absolute;left:12px;top:-60px;z-index:2000;padding:10px 16px;border-radius:var(--radius-sm);background:var(--accent);color:#fff;font-weight:600;font-size:14px;transition:top .15s}
+.skip-link:focus{top:12px;outline:2px solid var(--ink);outline-offset:2px}
+html[data-theme="dark"] .skip-link{color:var(--accent-ink)}
+.app-main:focus{outline:none}
+.account-menu-item:focus-visible,.mobile-menu-link:focus-visible,.mobile-nav-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.masthead-guest-btn{padding:8px 14px;font-size:13.5px}
+.masthead-lang select{min-height:36px}
+.mobile-nav.mobile-nav-guest{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:900px){
+    .masthead-actions .masthead-lang{display:none}
+    .masthead-guest-btn{padding:7px 12px}
+}
+@media(prefers-reduced-motion:reduce){.skip-link{transition:none}}
+.jd-guest-note{flex-basis:100%;margin:0 0 4px;font-size:13px;color:var(--muted)}
+.route-loading{position:fixed;left:0;right:0;top:0;height:3px;z-index:3000;overflow:hidden;background:transparent}
+.route-loading-bar{position:absolute;inset:0;width:40%;background:var(--accent);animation:route-loading 1.1s ease-in-out infinite}
+@keyframes route-loading{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
+@media(prefers-reduced-motion:reduce){.route-loading-bar{animation:none;width:100%;opacity:.5}}
+
+/* Profile: verified e-mail change */
+.profile-email-row{display:flex;gap:8px;align-items:center}
+.profile-email-row .input{flex:1;min-width:0}
+.profile-email-row .btn{flex-shrink:0}
+.profile-email-change{margin-top:10px;padding:14px;border:1px solid var(--primary-border);border-radius:var(--radius);background:var(--primary-soft);display:grid;gap:8px}
+.profile-email-change .profile-label{margin-top:4px}
+.profile-email-change-help{margin:2px 0 0;font-size:12.5px;line-height:1.5;color:var(--muted)}
+.profile-email-change-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.profile-email-code{max-width:180px;letter-spacing:.3em;font-variant-numeric:tabular-nums}
+.profile-email-change-msg{margin:0;font-size:13px;color:#b3261e}
+.profile-email-change-msg.ok{color:var(--accent)}
+html[data-theme="dark"] .profile-email-change-msg{color:#f2948c}
+html[data-theme="dark"] .profile-email-change-msg.ok{color:var(--accent)}
+@media(max-width:560px){.profile-email-row{flex-direction:column;align-items:stretch}}
+
+/* Profile: withdrawal requests */
+.profile-withdraw-request{align-items:flex-end}
+.profile-withdraw-note-label{margin-top:10px}
+.profile-withdraw-note{min-height:58px;resize:vertical}
+.profile-withdraw-help{display:block;margin-top:6px;font-size:12px;color:var(--muted)}
+.profile-withdraw-error{margin:8px 0 0;font-size:13px;color:#b3261e}
+html[data-theme="dark"] .profile-withdraw-error{color:#f2948c}
+.profile-withdrawals{margin-top:14px;padding:14px;border:1px solid var(--hairline);border-radius:var(--radius);background:var(--paper-raised)}
+.profile-withdrawal-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.profile-withdrawal{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:10px 12px;border:1px solid var(--hairline);border-radius:var(--radius-sm);background:var(--paper)}
+.profile-withdrawal-main{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.profile-withdrawal-main strong{font-variant-numeric:tabular-nums;color:var(--ink)}
+.profile-withdrawal-status{padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid var(--hairline);color:var(--muted)}
+.profile-withdrawal.status-pending .profile-withdrawal-status{border-color:#e2c98f;background:#fbf3df;color:#7a5a12}
+.profile-withdrawal.status-paid .profile-withdrawal-status{border-color:var(--primary-border);background:var(--primary-soft);color:var(--accent)}
+.profile-withdrawal.status-rejected .profile-withdrawal-status{border-color:#efc4bf;background:#fbecea;color:#9c2a20}
+html[data-theme="dark"] .profile-withdrawal.status-pending .profile-withdrawal-status{background:#3a3020;border-color:#6b5525;color:#ecd398}
+html[data-theme="dark"] .profile-withdrawal.status-rejected .profile-withdrawal-status{background:#3b1f1c;border-color:#6e3530;color:#f2b3ab}
+.profile-withdrawal-meta{grid-column:1;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12.5px;color:var(--muted)}
+.profile-withdrawal-cancel{grid-column:2;grid-row:1 / span 2;padding:6px 12px;font-size:13px}
+.admin-withdrawals-intro{margin:0 0 12px;max-width:72ch;font-size:13.5px;line-height:1.55;color:var(--muted)}
+.admin-withdrawal-balance{display:block;margin-top:2px;font-size:12px;color:var(--muted)}
+.admin-row-actions{display:flex;flex-wrap:wrap;gap:6px}
+.admin-withdrawal-warning{display:inline-block;max-width:22ch;font-size:12px;line-height:1.4;color:#7a5a12}
+html[data-theme="dark"] .admin-withdrawal-warning{color:#ecd398}

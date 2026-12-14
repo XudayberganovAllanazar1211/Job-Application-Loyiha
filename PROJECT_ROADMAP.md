@@ -89,5 +89,5 @@ Status: implemented and regression-tested.
 
 ## Payments status (wallet top-ups)
 - Implemented: Payme hosted-checkout wallet deposits (`backend/payme.py`, test mode verified only against mocks).
-- Not implemented: real bank-card withdrawals (`/wallet/withdraw` is still a simulated balance debit), automatic handling of Payme reversals, legal/contract approval of stored balances and escrow.
+- Not implemented: automatic bank-card payouts (withdrawals are now requests that an admin reviews and pays out by hand), automatic handling of Payme reversals, legal/contract approval of stored balances and escrow.
 - Details: `docs/PAYME_INTEGRATION.md`.

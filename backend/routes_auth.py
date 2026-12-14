@@ -134,6 +134,9 @@ def google_auth():
         return jsonify({"msg": tr("auth.google.account_exists")}), 409
 
 
+_DUMMY_PASSWORD_HASH = generate_password_hash(secrets.token_urlsafe(32))
+
+
 @app.route("/login", methods=["POST"])
 def login():
     d = request.json or {}
@@ -153,7 +156,13 @@ def login():
         "SELECT id, password, role, auth_provider FROM users WHERE username=? OR lower(email)=?",
         (username_or_email, login_email),
     ).fetchone()
-    if u and u[1] and check_password_hash(u[1], password):
+    if u and u[1]:
+        password_ok = check_password_hash(u[1], password)
+    else:
+        # Spend the same time on unknown accounts so response timing does not reveal which exist.
+        check_password_hash(_DUMMY_PASSWORD_HASH, password)
+        password_ok = False
+    if password_ok:
         access_token, user_role = issue_user_token(u[0])
         return jsonify({"token": access_token, "role": user_role})
     return jsonify({"msg": tr("auth.login.failed")}), 401

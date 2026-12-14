@@ -109,7 +109,29 @@ def create_report():
         if not job:
             return jsonify({"msg":tr("moderation.job_not_found")}),404
         owner_id, worker_id, job_status = job
-        if not worker_id or request.uid not in (owner_id, worker_id):
+        if request.uid not in (owner_id, worker_id):
+            # Anyone signed in may flag an open posting (scam, prohibited work, spam). The report
+            # is about the person who posted it; one open report per person and job is enough.
+            if job_status != "active":
+                return jsonify({"msg":tr("moderation.report.participants_only")}),403
+            if reported_user_id != owner_id:
+                return jsonify({"msg":tr("moderation.report.only_poster")}),403
+            duplicate = db.q(
+                """SELECT 1 FROM reports WHERE reporter_id=? AND job_id=? AND message_id IS NULL
+                   AND COALESCE(status,'open') IN ('open','reviewing') LIMIT 1""",
+                (request.uid, job_id),
+            ).fetchone()
+            if duplicate:
+                return jsonify({"msg":tr("moderation.report.already_reported")}),409
+            now_time=datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            db.q(
+                "INSERT INTO reports(reporter_id,reported_user_id,job_id,message_id,reason,details,created_at) VALUES(?,?,?,?,?,?,?)",
+                (request.uid,reported_user_id,job_id,None,reason,details,now_time)
+            ).close()
+            for admin in db.q("SELECT id FROM users WHERE role='admin'").fetchall():
+                notify(admin[0],"report","moderation.notify.new_report","/admin",reason=reason)
+            return jsonify({"msg":tr("moderation.report.created")}),201
+        if not worker_id:
             return jsonify({"msg":tr("moderation.report.participants_only")}),403
         if job_status not in ("active", "payment_pending", "accepted", "pending_finish", "finished", "blocked"):
             return jsonify({"msg":tr("moderation.report.not_allowed")}),400

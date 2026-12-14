@@ -104,5 +104,7 @@
   "moderation.notify.appeal_reviewing.title": "Ответ на вашу апелляцию",
   "moderation.notify.appeal_reviewing.message": "Администратор рассматривает вашу апелляцию.",
   "moderation.notify.appeal_reviewing_note.title": "Ответ на вашу апелляцию",
-  "moderation.notify.appeal_reviewing_note.message": "Администратор рассматривает вашу апелляцию. Комментарий администратора: «{response}»"
+  "moderation.notify.appeal_reviewing_note.message": "Администратор рассматривает вашу апелляцию. Комментарий администратора: «{response}»",
+  "moderation.report.only_poster": "Жалоба на объявление подаётся только на того, кто его разместил.",
+  "moderation.report.already_reported": "Вы уже пожаловались на это объявление. Администратор его рассматривает."
 }

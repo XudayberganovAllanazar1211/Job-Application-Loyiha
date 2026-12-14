@@ -28,5 +28,8 @@
   "core.email.expiry_note": "Kod 10 daqiqa amal qiladi. Agar uni siz so‘ramagan bo‘lsangiz, bu xatga e’tibor bermang.",
   "core.email.keep_secret": "Kodni hech kimga aytmang.",
   "core.email.tagline": "Ish toping. Ishni yakunlang.",
-  "core.email.automated": "Bu xat avtomatik yuborildi. Unga javob yozmang."
+  "core.email.automated": "Bu xat avtomatik yuborildi. Unga javob yozmang.",
+  "core.email.email_change.subject": "FinJob — Yangi elektron pochtani tasdiqlash kodi",
+  "core.email.email_change.title": "Yangi elektron pochtani tasdiqlang",
+  "core.email.email_change.intro": "FinJob hisobingiz elektron pochtasini shu manzilga o‘zgartirish uchun quyidagi kodni kiriting."
 }

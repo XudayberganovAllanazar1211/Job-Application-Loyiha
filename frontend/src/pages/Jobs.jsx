@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useNavigate, useSearchParams } from "react-router-dom"
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
 import Icon from "../components/Icon"
 import { api } from "../api"
@@ -100,7 +100,8 @@ export default function Jobs() {
     const [serviceSearch, setServiceSearch] = useState("")
     const [selectedServices, setSelectedServices] = useState(() => Array.isArray(savedFilters.selectedServices) ? savedFilters.selectedServices.map(String) : [])
     const [favoriteJobIds, setFavoriteJobIds] = useState([])
-    const [savedOnly, setSavedOnly] = useState(savedFilters.savedOnly === true)
+    // A visitor has no saved jobs, so a "saved only" filter left from an earlier session is ignored.
+    const [savedOnly, setSavedOnly] = useState(() => Boolean(localStorage.getItem("token")) && savedFilters.savedOnly === true)
     const [showServiceMenu, setShowServiceMenu] = useState(false)
     const [showFilters, setShowFilters] = useState(false)
     const [minPrice, setMinPrice] = useState(String(savedFilters.minPrice ?? ""))
@@ -113,7 +114,7 @@ export default function Jobs() {
     const [nearbyRadius, setNearbyRadius] = useState("10")
     const [nearbyLoading, setNearbyLoading] = useState(false)
     const [nearbyError, setNearbyError] = useState("")
-    const [ownerFilter, setOwnerFilter] = useState(OWNER_LABELS[savedFilters.ownerFilter] ? savedFilters.ownerFilter : "all")
+    const [ownerFilter, setOwnerFilter] = useState(() => localStorage.getItem("token") && OWNER_LABELS[savedFilters.ownerFilter] ? savedFilters.ownerFilter : "all")
     const [proposalFilter, setProposalFilter] = useState(PROPOSAL_LABELS[savedFilters.proposalFilter] ? savedFilters.proposalFilter : "all")
     const [photosOnly, setPhotosOnly] = useState(savedFilters.photosOnly === true)
     const [profileSkills, setProfileSkills] = useState([])
@@ -122,8 +123,11 @@ export default function Jobs() {
     const [loading, setLoading] = useState(true)
     const [actionJobId, setActionJobId] = useState(null)
     const token = localStorage.getItem("token") || ""
-    const user = JSON.parse(localStorage.getItem("user") || "null")
+    // Visitors without an account can browse open jobs; every action asks them to sign in.
+    const isGuest = !token
+    const user = isGuest ? null : JSON.parse(localStorage.getItem("user") || "null")
     const navigate = useNavigate()
+    const location = useLocation()
     const serviceSearchRef = useRef(null)
     const filterRef = useRef(null)
 
@@ -172,8 +176,8 @@ export default function Jobs() {
             const [jobResult, serviceResult, profileResult, favoriteResult] = await Promise.all([
                 api("/jobs", { token }),
                 api("/services", { token }),
-                api("/profile", { token }),
-                api("/favorites?target_type=job", { token })
+                token ? api("/profile", { token }) : null,
+                token ? api("/favorites?target_type=job", { token }) : []
             ])
 
             if (Array.isArray(jobResult)) setJobs(jobResult)
@@ -458,7 +462,7 @@ export default function Jobs() {
         const loadSelectedJob = async () => {
             const [details, jobProposals] = await Promise.all([
                 api(`/jobs/${selectedJobId}`, { token }),
-                api(`/jobs/${selectedJobId}/proposals`, { token })
+                token ? api(`/jobs/${selectedJobId}/proposals`, { token }) : []
             ])
             if (cancelled) return
             setDetailsState({ jobId: selectedJobId, data: details?.id ? details : null })
@@ -567,7 +571,7 @@ export default function Jobs() {
         { key: "noproposals", label: t("jobs.filter.proposals.noneChip"), active: proposalFilter === "none", toggle: () => setProposalFilter(proposalFilter === "none" ? "all" : "none") },
         { key: "photos", label: t("jobs.filter.photosChip"), active: photosOnly, toggle: () => setPhotosOnly(!photosOnly) },
         { key: "mine", label: t("jobs.filter.owner.mine"), active: ownerFilter === "mine", toggle: () => setOwnerFilter(ownerFilter === "mine" ? "all" : "mine") }
-    ]
+    ].filter((item) => !isGuest || !["saved", "mine"].includes(item.key))
     
     const toggleFavoriteJob = async (jobId) => {
         const id = Number(jobId)
@@ -664,7 +668,22 @@ export default function Jobs() {
     }
 
 
+    // Sends a visitor to sign in and brings them back to this job afterwards.
+    const requireSignIn = (job) => {
+        const search = job?.id ? `?job=${job.id}` : location.search
+        navigate("/login", {
+            state: {
+                messageKey: "jobs.guest.signInToRespond",
+                from: { pathname: "/jobs", search, hash: "" }
+            }
+        })
+    }
+
     const openProposalModal = async (job) => {
+        if (isGuest) {
+            requireSignIn(job)
+            return
+        }
         if (!job?.id || String(job.user_id) === String(user?.id) || job.worker_id != null || String(job.status).toLowerCase() !== "active") return
         setProposalModalJob(job)
         setProposalModalExisting(null)
@@ -893,7 +912,8 @@ export default function Jobs() {
                                                 onChange={setLocationFilter}
                                             />
                                         </div>
-                                        <div className="fj-nearby-filter" style={{ gridColumn: "1 / -1" }}>
+                                        {/* Visitors do not receive exact map points, so "near me" is for members. */}
+                                        {!isGuest && <div className="fj-nearby-filter" style={{ gridColumn: "1 / -1" }}>
                                             <div className="fj-nearby-filter-head">
                                                 <div>
                                                     <strong>{t("jobs.nearby.title")}</strong>
@@ -925,8 +945,8 @@ export default function Jobs() {
                                             )}
                                             <small className="fj-nearby-note">{t("jobs.nearby.note")}</small>
                                             {nearbyError && <small className="fj-nearby-error" role="alert">{nearbyError}</small>}
-                                        </div>
-                                        <label>
+                                        </div>}
+                                        {!isGuest && <label>
                                             <span>{t("jobs.filter.owner.label")}</span>
                                             <select className="input" value={ownerFilter} onChange={(e) => setOwnerFilter(e.target.value)}>
                                                 <option value="all">{t("jobs.filter.all")}</option>
@@ -934,7 +954,7 @@ export default function Jobs() {
                                                 <option value="mine">{t("jobs.filter.owner.mine")}</option>
                                                 <option value="working">{t("jobs.filter.owner.working")}</option>
                                             </select>
-                                        </label>
+                                        </label>}
                                         <label>
                                             <span>{t("jobs.filter.proposals.label")}</span>
                                             <select className="input" value={proposalFilter} onChange={(e) => setProposalFilter(e.target.value)}>
@@ -966,10 +986,10 @@ export default function Jobs() {
                                             <input type="checkbox" checked={photosOnly} onChange={(e) => setPhotosOnly(e.target.checked)} />
                                             <span>{t("jobs.filter.photosOnly")}</span>
                                         </label>
-                                        <label className="jobs-filter-check">
+                                        {!isGuest && <label className="jobs-filter-check">
                                             <input type="checkbox" checked={savedOnly} onChange={(e) => setSavedOnly(e.target.checked)} />
                                             <span>{t("jobs.filter.savedOnly")}</span>
-                                        </label>
+                                        </label>}
                                     </div>
                                     <div className="jobs-filter-actions">
                                         <button className="btn btn-secondary" type="button" onClick={clearAllFilters}>{t("jobs.filter.clear")}</button>
@@ -1054,7 +1074,7 @@ export default function Jobs() {
                                                 matchedSkills={matchedSkills}
                                                 nearbyDistance={nearbyPosition ? distanceKm(job, nearbyPosition) : null}
                                                 onSelect={selectJob}
-                                                onToggleSave={toggleFavoriteJob}
+                                                onToggleSave={isGuest ? undefined : toggleFavoriteJob}
                                                 onPropose={openProposalModal}
                                             />
                                         ))}
@@ -1092,7 +1112,7 @@ export default function Jobs() {
                                             canPropose={canProposeOn(job)}
                                             nearbyDistance={nearbyPosition ? distanceKm(job, nearbyPosition) : null}
                                             onSelect={selectJob}
-                                            onToggleSave={toggleFavoriteJob}
+                                            onToggleSave={isGuest ? undefined : toggleFavoriteJob}
                                             onPropose={openProposalModal}
                                         />
                                     ))}
@@ -1161,7 +1181,7 @@ export default function Jobs() {
                                         {detailStatus === "active" && <span><Icon name="chat" size={14} />{t("jobs.proposalCount", { count: Number(activeJobDetails.proposal_count ?? proposals.filter((item) => item.status === "pending").length) || 0 })}</span>}
                                     </div>
                                     <div className="jd-tools">
-                                        <button
+                                        {!isGuest && <button
                                             type="button"
                                             className={`jd-tool ${favoriteJobIds.includes(Number(activeJobDetails.id)) ? "active" : ""}`}
                                             onClick={() => toggleFavoriteJob(activeJobDetails.id)}
@@ -1169,7 +1189,7 @@ export default function Jobs() {
                                         >
                                             <Icon name="star" size={14} filled={favoriteJobIds.includes(Number(activeJobDetails.id))} />
                                             {favoriteJobIds.includes(Number(activeJobDetails.id)) ? t("jobs.detail.saved") : t("jobs.detail.save")}
-                                        </button>
+                                        </button>}
                                         <button type="button" className="jd-tool" onClick={() => shareJob(activeJobDetails)}>
                                             <Icon name={typeof navigator !== "undefined" && navigator.share ? "share" : "link"} size={14} />
                                             {typeof navigator !== "undefined" && navigator.share ? t("jobs.detail.share") : t("jobs.detail.copyLink")}
@@ -1308,6 +1328,7 @@ export default function Jobs() {
                             </div>
 
                             <div className="jd-actions">
+                                {isGuest && detailStatus === "active" && <p className="jd-guest-note">{t("jobs.guest.note")}</p>}
                                 {detailCanPropose && <button className="btn btn-primary" onClick={() => openProposalModal(activeJobDetails)}>{myProposal?.status === "pending" ? t("jobs.actions.editProposal") : t("jobs.actions.sendProposal")}</button>}
                                 {detailIsMyJob && detailStatus === "payment_pending" && <button className="btn btn-primary" onClick={() => navigate(`/payments/job/${activeJobDetails.id}`)}>{t("jobs.actions.pay")}</button>}
                                 {detailCanFinish && detailIsParticipant && <button className="btn btn-success" disabled={actionJobId === activeJobDetails.id} onClick={() => detailIsWorker ? finishJobWorker(activeJobDetails.id) : finishJobSeeker(activeJobDetails)}>{actionJobId === activeJobDetails.id ? t("jobs.actions.finishing") : t("jobs.actions.finish")}</button>}

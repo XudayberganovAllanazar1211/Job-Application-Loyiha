@@ -44,5 +44,8 @@ export default {
     "layout.mobile.menu": "Menyu",
     "layout.mobile.sheetLabel": "Qo‘shimcha menyu",
     "layout.mobile.title": "Boshqa bo‘limlar",
-    "layout.mobile.close": "Menyuni yopish"
+    "layout.mobile.close": "Menyuni yopish",
+    "layout.skipToContent": "Asosiy qismga o‘tish",
+    "layout.guest.signIn": "Kirish",
+    "layout.guest.register": "Ro‘yxatdan o‘tish"
 }

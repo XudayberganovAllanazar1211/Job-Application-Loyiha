@@ -43,5 +43,15 @@
   "profile.edit.too_long": "One of the profile fields is too long. Please shorten it.",
   "profile.edit.username_taken": "This username is taken. Please choose another one.",
   "profile.edit.email_taken": "This email is already used by another account.",
-  "profile.edit.conflict": "This username or email is already used by another account."
+  "profile.edit.conflict": "This username or email is already used by another account.",
+  "profile.portfolio.bad_image_link": "Invalid image link. Upload a file or use an https:// link.",
+  "profile.email_change.verification_required": "To change your email, confirm it with the code sent to the new address.",
+  "profile.email_change.same_email": "This is already your email.",
+  "profile.email_change.password_required": "Enter your current password to continue.",
+  "profile.email_change.password_wrong": "Your current password is incorrect.",
+  "profile.email_change.code_sent": "We sent a confirmation code to the new email.",
+  "profile.email_change.email_failed": "We couldn’t send the code. Please try again in a moment.",
+  "profile.email_change.no_code": "Request a code for the new email first.",
+  "profile.email_change.bad_code": "Enter the 6-digit code.",
+  "profile.email_change.changed": "Your email has been updated."
 }

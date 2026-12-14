@@ -7,6 +7,7 @@ import BrandLogo from "./BrandLogo"
 import LanguageSwitcher from "./LanguageSwitcher"
 import { getLocale, t } from "../i18n/index.js"
 import { toggleNewYear, useNewYear } from "../newYear"
+import { usePoller } from "../chat/usePoller.js"
 
 // Labels are translation keys; t() runs during render so they follow the chosen language.
 const navItems = [
@@ -15,6 +16,13 @@ const navItems = [
     ["/create", "layout.nav.postShort", "plus"],
     ["/payments", "layout.nav.payments", "wallet"],
     ["/leaderboard", "layout.nav.leaderboard", "trophy"]
+]
+
+// Visitors without an account can read these pages.
+const guestMastheadItems = [
+    ["/", "layout.nav.home"],
+    ["/jobs", "layout.nav.jobs"],
+    ["/faq", "layout.legal.faq"]
 ]
 
 // Desktop masthead links. "Post a job" is a separate call-to-action button.
@@ -43,6 +51,8 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
     const [user, setUser] = useState(() => JSON.parse(localStorage.getItem("user") || "null"))
     const isAdmin = user?.role === "admin"
     const mobileNavItems = [navItems[0], navItems[2], navItems[1], navItems[3]]
+    // After signing in, the visitor returns to the page they were looking at.
+    const signInState = { from: { pathname: location.pathname, search: location.search, hash: location.hash } }
     const fullName = [user?.first_name, user?.last_name].filter(Boolean).join(" ") || user?.username || t("layout.account.guest")
     const initials = fullName.split(" ").map((part) => part[0]).join("").slice(0, 2).toUpperCase()
     const avatarSrc = user?.avatar_url
@@ -73,22 +83,15 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
         }
     }, [token])
 
-    useEffect(() => {
-        let alive = true
-        const loadNotifications = async () => {
-            const result = await api("/notifications", { token })
-            if (alive && result?.items) {
-                setNotifications(result.items)
-                setUnreadNotifications(Number(result.unread || 0))
-            }
+    // Background refreshes pause while the tab is hidden and back off when the server is unreachable.
+    usePoller(async () => {
+        const result = await api("/notifications", { token })
+        if (result?.items) {
+            setNotifications(result.items)
+            setUnreadNotifications(Number(result.unread || 0))
         }
-        if (token) {
-            loadNotifications()
-            const timer = setInterval(loadNotifications, 30000)
-            return () => { alive = false; clearInterval(timer) }
-        }
-        return () => { alive = false }
-    }, [token])
+        return Boolean(result?.ok)
+    }, 30000, { enabled: Boolean(token) })
 
     const now = useNow(60000)
     const formatNotificationTime = (dateString) => {
@@ -106,27 +109,14 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
         return value.toLocaleDateString(getLocale(), { day: "2-digit", month: "short" })
     }
 
-    useEffect(() => {
-        const sendPresence = () => api("/presence", { method: "POST", token })
-        if (!token) return undefined
-        sendPresence()
-        const timer = setInterval(sendPresence, 30000)
-        return () => clearInterval(timer)
-    }, [token])
+    // "Online" only while the page is actually open in front of the user.
+    usePoller(async () => Boolean((await api("/presence", { method: "POST", token }))?.ok), 30000, { enabled: Boolean(token) })
 
-    useEffect(() => {
-        let alive = true
-        const loadUnreadMessages = async () => {
-            const result = await api("/messages/unread-count", { token })
-            if (alive && result?.ok) setUnreadMessages(Number(result.unread || 0))
-        }
-        if (token) {
-            loadUnreadMessages()
-            const timer = setInterval(loadUnreadMessages, 15000)
-            return () => { alive = false; clearInterval(timer) }
-        }
-        return () => { alive = false }
-    }, [token])
+    usePoller(async () => {
+        const result = await api("/messages/unread-count", { token })
+        if (result?.ok) setUnreadMessages(Number(result.unread || 0))
+        return Boolean(result?.ok)
+    }, 15000, { enabled: Boolean(token) })
 
     // Close the mobile menu whenever the page changes (adjusting state during render).
     const [menuPath, setMenuPath] = useState(location.pathname)
@@ -138,11 +128,16 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
 
     useEffect(() => {
         if (!showAccountMenu) return
+        // Move focus into the menu so keyboard users land on its first item.
+        accountRef.current?.querySelector(".account-menu [role^='menuitem']")?.focus()
         const closeOnOutside = (event) => {
             if (accountRef.current && !accountRef.current.contains(event.target)) setShowAccountMenu(false)
         }
         const closeOnEscape = (event) => {
-            if (event.key === "Escape") setShowAccountMenu(false)
+            if (event.key === "Escape") {
+                setShowAccountMenu(false)
+                accountRef.current?.querySelector(".account-trigger")?.focus()
+            }
         }
         document.addEventListener("mousedown", closeOnOutside)
         document.addEventListener("keydown", closeOnEscape)
@@ -172,6 +167,51 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
 
     // Opening the panel no longer marks everything as read; each notification is
     // marked when it is opened, or all at once with the "mark all as read" button.
+    const mobileSheetRef = useRef(null)
+    const mobileMenuButtonRef = useRef(null)
+    useEffect(() => {
+        if (!showMobileMenu) return
+        const sheet = mobileSheetRef.current
+        sheet?.querySelector("button, a")?.focus()
+        const button = mobileMenuButtonRef.current
+        const onKeyDown = (event) => {
+            if (event.key === "Escape") {
+                setShowMobileMenu(false)
+                button?.focus()
+                return
+            }
+            // Keep Tab inside the open sheet (it is a modal dialog).
+            if (event.key !== "Tab" || !sheet) return
+            const items = [...sheet.querySelectorAll("a[href], button:not([disabled]), select")]
+            if (!items.length) return
+            const first = items[0]
+            const last = items[items.length - 1]
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault()
+                last.focus()
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault()
+                first.focus()
+            }
+        }
+        document.addEventListener("keydown", onKeyDown)
+        return () => document.removeEventListener("keydown", onKeyDown)
+    }, [showMobileMenu])
+
+    // Arrow keys move between the account menu's items.
+    const onAccountMenuKeyDown = (event) => {
+        if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return
+        const items = [...event.currentTarget.querySelectorAll("[role^='menuitem']")]
+        if (!items.length) return
+        event.preventDefault()
+        const index = items.indexOf(document.activeElement)
+        const next = event.key === "Home" ? 0
+            : event.key === "End" ? items.length - 1
+                : event.key === "ArrowDown" ? (index + 1) % items.length
+                    : (index - 1 + items.length) % items.length
+        items[next].focus()
+    }
+
     const openNotifications = () => {
         setShowNotifications((value) => !value)
     }
@@ -247,6 +287,7 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
 
     return (
         <div className="app-frame">
+            <a className="skip-link" href="#main-content">{t("layout.skipToContent")}</a>
             <header className="masthead">
                 <div className="masthead-inner">
                     <NavLink to="/" className="masthead-brand" aria-label={t("layout.brandHome")}>
@@ -255,7 +296,7 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
                     </NavLink>
 
                     <nav className="masthead-nav" aria-label={t("layout.nav.mainLabel")}>
-                        {mastheadItems.map(([to, labelKey]) => (
+                        {(token ? mastheadItems : guestMastheadItems).map(([to, labelKey]) => (
                             <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `masthead-link ${isActive || (to === "/conversations" && location.pathname.startsWith("/chat")) ? "active" : ""}`}>
                                 {t(labelKey)}
                                 {to === "/conversations" && unreadMessages > 0 && (
@@ -265,6 +306,13 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
                         ))}
                     </nav>
 
+                    {!token ? (
+                        <div className="masthead-actions">
+                            <LanguageSwitcher className="masthead-lang" />
+                            <NavLink to="/login" state={signInState} className="btn btn-secondary masthead-guest-btn">{t("layout.guest.signIn")}</NavLink>
+                            <NavLink to="/register" className="btn btn-primary masthead-cta">{t("layout.guest.register")}</NavLink>
+                        </div>
+                    ) : (
                     <div className="masthead-actions">
                         <button type="button" className="btn btn-primary masthead-cta" onClick={() => navigate("/create")}>
                             <Icon name="plus" size={16} /> <span>{t("layout.nav.post")}</span>
@@ -282,7 +330,7 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
                                 <span className="topbar-avatar">{avatarSrc ? <img src={avatarSrc} alt="" /> : initials}</span>
                             </button>
                             {showAccountMenu && (
-                                <div className="account-menu" role="menu">
+                                <div className="account-menu" role="menu" aria-label={t("layout.account.menu")} onKeyDown={onAccountMenuKeyDown}>
                                     <div className="account-menu-head">
                                         <span className="sidebar-user-avatar">{avatarSrc ? <img src={avatarSrc} alt="" /> : initials}</span>
                                         <div>
@@ -317,10 +365,11 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
                             )}
                         </div>
                     </div>
+                    )}
                 </div>
             </header>
 
-            <nav className="mobile-nav" aria-label={t("layout.nav.mobileLabel")}>
+            {token ? <nav className="mobile-nav" aria-label={t("layout.nav.mobileLabel")}>
                 {mobileNavItems.map(([to, labelKey, icon]) => (
                     <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `mobile-nav-item ${isActive ? "active" : ""}`}>
                         <span className="mobile-nav-icon"><Icon name={icon} size={20} /></span>
@@ -329,6 +378,7 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
                 ))}
                 <button
                     type="button"
+                    ref={mobileMenuButtonRef}
                     className={`mobile-nav-item mobile-nav-menu-button ${showMobileMenu ? "active" : ""}`}
                     aria-expanded={showMobileMenu}
                     aria-controls="finjob-mobile-menu"
@@ -337,10 +387,14 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
                     <span className="mobile-nav-icon"><Icon name="menu" size={20} /></span>
                     <span className="mobile-nav-label">{t("layout.mobile.menu")}</span>
                 </button>
-            </nav>
-            {showMobileMenu && (
+            </nav> : <nav className="mobile-nav mobile-nav-guest" aria-label={t("layout.nav.mobileLabel")}>
+                <NavLink to="/" end className="mobile-nav-item"><span className="mobile-nav-icon"><Icon name="home" size={20} /></span><span className="mobile-nav-label">{t("layout.nav.home")}</span></NavLink>
+                <NavLink to="/jobs" className={({ isActive }) => `mobile-nav-item ${isActive ? "active" : ""}`}><span className="mobile-nav-icon"><Icon name="briefcase" size={20} /></span><span className="mobile-nav-label">{t("layout.nav.jobs")}</span></NavLink>
+                <NavLink to="/login" state={signInState} className="mobile-nav-item"><span className="mobile-nav-icon"><Icon name="user" size={20} /></span><span className="mobile-nav-label">{t("layout.guest.signIn")}</span></NavLink>
+            </nav>}
+            {token && showMobileMenu && (
                 <div className="mobile-menu-backdrop" onClick={() => setShowMobileMenu(false)}>
-                    <div id="finjob-mobile-menu" className="mobile-menu-sheet" role="dialog" aria-modal="true" aria-label={t("layout.mobile.sheetLabel")} onClick={(event) => event.stopPropagation()}>
+                    <div id="finjob-mobile-menu" ref={mobileSheetRef} className="mobile-menu-sheet" role="dialog" aria-modal="true" aria-label={t("layout.mobile.sheetLabel")} onClick={(event) => event.stopPropagation()}>
                         <div className="mobile-menu-head">
                             <h2>{t("layout.mobile.title")}</h2>
                             <button type="button" className="mobile-menu-close" onClick={() => setShowMobileMenu(false)} aria-label={t("layout.mobile.close")}><Icon name="x" size={18} /></button>
@@ -368,7 +422,7 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
                 </div>
             )}
 
-            <main className={`app-main ${fullBleed ? "app-main-full" : ""}`}>
+            <main id="main-content" tabIndex={-1} className={`app-main ${fullBleed ? "app-main-full" : ""}`}>
                 {/* Full-bleed pages (the messenger) fill the screen: no big title or footer. */}
                 <header className={`page-header ${fullBleed || hideHeader ? "visually-hidden" : ""}`}>
                     <div className="page-head">

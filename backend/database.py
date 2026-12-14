@@ -256,6 +256,22 @@ class DB:
         """)
 
         cursor.execute("""
+            CREATE TABLE IF NOT EXISTS wallet_withdrawals(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                amount REAL NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                note TEXT NOT NULL DEFAULT '',
+                admin_note TEXT NOT NULL DEFAULT '',
+                processed_by INTEGER,
+                created_at TEXT NOT NULL,
+                processed_at TEXT
+            )
+        """)
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_wallet_withdrawals_user ON wallet_withdrawals(user_id,status,id)")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_wallet_withdrawals_status ON wallet_withdrawals(status,id)")
+
+        cursor.execute("""
             CREATE TABLE IF NOT EXISTS platform_wallet(
                 id INTEGER PRIMARY KEY CHECK(id=1),
                 balance REAL NOT NULL DEFAULT 0,

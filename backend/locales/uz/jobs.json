@@ -114,5 +114,6 @@
   "jobs.notify.finish_marked.title": "Siz ishni yakunladingiz",
   "jobs.notify.finish_marked.message": "Siz «{title}» ishini yakunlangan deb belgiladingiz. Endi ikkinchi tomon ham tasdiqlashini kuting.",
   "jobs.notify.finish_requested.title": "Ishni yakunlang",
-  "jobs.notify.finish_requested.message": "Ikkinchi tomon «{title}» ishini yakunladi. Siz ham «Yakunlash» tugmasini bosing."
+  "jobs.notify.finish_requested.message": "Ikkinchi tomon «{title}» ishini yakunladi. Siz ham «Yakunlash» tugmasini bosing.",
+  "jobs.proposal.price_differs_from_paid": "Bu ish uchun allaqachon {amount} so‘m to‘langan. Faqat shu narxdagi taklifni qabul qilish mumkin."
 }

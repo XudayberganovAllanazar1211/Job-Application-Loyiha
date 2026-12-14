@@ -43,5 +43,15 @@
   "profile.edit.too_long": "Profil maydonlaridan biri juda uzun. Matnni qisqartiring.",
   "profile.edit.username_taken": "Bu foydalanuvchi nomi band. Boshqasini tanlang.",
   "profile.edit.email_taken": "Bu elektron pochta boshqa hisobga ulangan.",
-  "profile.edit.conflict": "Bu foydalanuvchi nomi yoki elektron pochta boshqa hisobda band."
+  "profile.edit.conflict": "Bu foydalanuvchi nomi yoki elektron pochta boshqa hisobda band.",
+  "profile.portfolio.bad_image_link": "Rasm havolasi noto‘g‘ri. Faylni yuklang yoki https:// havolasini kiriting.",
+  "profile.email_change.verification_required": "Elektron pochtani o‘zgartirish uchun yangi manzilga yuborilgan kod bilan tasdiqlang.",
+  "profile.email_change.same_email": "Bu sizning hozirgi elektron pochtangiz.",
+  "profile.email_change.password_required": "Davom etish uchun joriy parolingizni kiriting.",
+  "profile.email_change.password_wrong": "Joriy parol noto‘g‘ri.",
+  "profile.email_change.code_sent": "Tasdiqlash kodi yangi elektron pochtaga yuborildi.",
+  "profile.email_change.email_failed": "Kodni yuborib bo‘lmadi. Birozdan keyin qayta urinib ko‘ring.",
+  "profile.email_change.no_code": "Avval yangi elektron pochta uchun kod so‘rang.",
+  "profile.email_change.bad_code": "6 xonali kodni kiriting.",
+  "profile.email_change.changed": "Elektron pochta yangilandi."
 }

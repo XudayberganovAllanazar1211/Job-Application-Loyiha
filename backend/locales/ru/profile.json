@@ -43,5 +43,15 @@
   "profile.edit.too_long": "Одно из полей профиля слишком длинное. Сократите текст.",
   "profile.edit.username_taken": "Это имя пользователя уже занято. Выберите другое.",
   "profile.edit.email_taken": "Эта почта уже привязана к другому аккаунту.",
-  "profile.edit.conflict": "Это имя пользователя или почта уже заняты другим аккаунтом."
+  "profile.edit.conflict": "Это имя пользователя или почта уже заняты другим аккаунтом.",
+  "profile.portfolio.bad_image_link": "Неверная ссылка на изображение. Загрузите файл или укажите ссылку https://.",
+  "profile.email_change.verification_required": "Чтобы сменить почту, подтвердите её кодом, отправленным на новый адрес.",
+  "profile.email_change.same_email": "Это ваша текущая почта.",
+  "profile.email_change.password_required": "Введите текущий пароль, чтобы продолжить.",
+  "profile.email_change.password_wrong": "Текущий пароль неверный.",
+  "profile.email_change.code_sent": "Код подтверждения отправлен на новую почту.",
+  "profile.email_change.email_failed": "Не удалось отправить код. Попробуйте чуть позже.",
+  "profile.email_change.no_code": "Сначала запросите код для новой почты.",
+  "profile.email_change.bad_code": "Введите 6-значный код.",
+  "profile.email_change.changed": "Почта обновлена."
 }

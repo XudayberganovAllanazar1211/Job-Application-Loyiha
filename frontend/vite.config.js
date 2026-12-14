@@ -9,7 +9,12 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
-            if (id.includes('react') || id.includes('react-dom') || id.includes('react-router-dom')) {
+            // The map library is only needed by pages with a map, so it gets its own chunk
+            // instead of being downloaded with every page.
+            if (id.includes('leaflet')) {
+              return 'vendor-leaflet'
+            }
+            if (id.includes('react') || id.includes('react-dom') || id.includes('react-router') || id.includes('scheduler')) {
               return 'vendor-react'
             }
             return 'vendor'

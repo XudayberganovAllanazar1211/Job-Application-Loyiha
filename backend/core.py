@@ -20,11 +20,14 @@ from functools import wraps
 from database import db
 from i18n import request_lang, tr
 
-try:
-    from dotenv import load_dotenv
-    load_dotenv()
-except ImportError:
-    pass
+# Tests set FINJOB_SKIP_DOTENV=1 so a developer's real .env (mail credentials, payment keys)
+# can never leak into a test run.
+if os.environ.get("FINJOB_SKIP_DOTENV") != "1":
+    try:
+        from dotenv import load_dotenv
+        load_dotenv()
+    except ImportError:
+        pass
 
 app = Flask(__name__)
 finjob_env = os.environ.get("FINJOB_ENV", "development").strip().lower()
@@ -69,11 +72,15 @@ _rate_buckets = {}
 _rate_lock = threading.Lock()
 _RATE_LIMIT_RULES = {
     "/login": (10, 60),
+    # Applied per IP across every username, on top of the per-username rule above.
+    "/login#ip": (40, 300),
     "/auth/google": (10, 60),
     "/register/send-code": (3, 900),
     "/register/verify": (10, 900),
     "/forgot-password/send-code": (3, 900),
     "/forgot-password/reset": (10, 900),
+    "/profile/email/send-code": (3, 900),
+    "/profile/email/verify": (10, 900),
     "/message": (60, 60),
     "/report": (10, 600),
     "/rating": (20, 600),
@@ -85,18 +92,23 @@ _RATE_LIMIT_RULES = {
     "/proposals/": (60, 60),
     "/portfolio/": (60, 60),
     "/wallet/withdraw": (10, 600),
+    "/wallet/withdrawals": (10, 600),
     "/wallet/deposits": (10, 600),
     "/payments/create/": (10, 60),
     "/payments/dummy/": (10, 60),
     "/reverse-geocode": (20, 60),
     "/location-search": (60, 60),
     "/location-reverse": (30, 60),
+    # Visitors without an account may browse jobs; keep scraping slow.
+    "/jobs#public": (60, 60),
 }
 
 
 def _rate_limit_key(path):
     ip = request.remote_addr or "unknown"
     extra = ""
+    if path.endswith("#ip"):
+        return f"{path}:{ip}"
     payload = request.get_json(silent=True) or {}
     if path == "/login":
         extra = ":" + str(payload.get("username", "")).strip().lower()[:254]
@@ -106,6 +118,11 @@ def _rate_limit_key(path):
 
 
 def _rate_limited(path):
+    if path == "/login":
+        # Per-IP cap first, so one address cannot try many usernames in parallel.
+        blocked, retry_after = _rate_limited("/login#ip")
+        if blocked:
+            return blocked, retry_after
     rule = _RATE_LIMIT_RULES.get(path)
     if rule is None:
         rule = next((value for prefix, value in _RATE_LIMIT_RULES.items() if prefix.endswith("/") and path.startswith(prefix)), None)
@@ -139,6 +156,12 @@ def apply_rate_limits():
         blocked, retry_after = _rate_limited(request.path)
     elif request.method == "GET" and request.path in {"/reverse-geocode", "/location-search", "/location-reverse"}:
         blocked, retry_after = _rate_limited(request.path)
+    elif (
+        request.method == "GET"
+        and (request.path == "/jobs" or request.path.startswith("/jobs/"))
+        and not request.headers.get("Authorization")
+    ):
+        blocked, retry_after = _rate_limited("/jobs#public")
     else:
         blocked, retry_after = False, 0
     if blocked:
@@ -169,6 +192,8 @@ MAIL_FROM_NAME = os.environ.get("MAIL_FROM_NAME", "").strip() or "FinJob"
 
 pending_verifications = {}
 pending_password_resets = {}
+# user id -> {"email", "code", "attempts", "expiry"} for a verified e-mail change.
+pending_email_changes = {}
 
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 
@@ -176,7 +201,7 @@ GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 def send_auth_code_email(to_email, code, purpose="register"):
     # The e-mail follows the language of the request that asked for the code.
     lang = request_lang()
-    kind = "reset" if purpose == "reset" else "register"
+    kind = purpose if purpose in ("reset", "email_change") else "register"
     subject = tr(f"core.email.{kind}.subject", lang=lang)
     title = tr(f"core.email.{kind}.title", lang=lang)
     intro = tr(f"core.email.{kind}.intro", lang=lang)
@@ -190,23 +215,23 @@ def send_auth_code_email(to_email, code, purpose="register"):
     html_body = f"""<!doctype html>
 <html lang="{lang}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="margin:0;background:#f4f7fb;font-family:Arial,sans-serif;color:#172033;">
+<body style="margin:0;background:#f5f1e8;font-family:Arial,sans-serif;color:#1d1c18;">
   <div style="max-width:560px;margin:32px auto;padding:0 16px;">
-    <div style="background:#111827;border-radius:18px 18px 0 0;padding:24px;color:white;">
+    <div style="background:#1f5c45;border-radius:16px 16px 0 0;padding:24px;color:#fffdf8;">
       <div style="font-size:24px;font-weight:800;">FinJob</div>
       <div style="margin-top:6px;opacity:.8;">{tr('core.email.tagline', lang=lang)}</div>
     </div>
-    <div style="background:white;border:1px solid #e5e7eb;border-top:0;border-radius:0 0 18px 18px;padding:32px;">
+    <div style="background:#fffdf8;border:1px solid #e3dccd;border-top:0;border-radius:0 0 16px 16px;padding:32px;">
       <h1 style="font-size:22px;margin:0 0 12px;">{title}</h1>
-      <p style="font-size:15px;line-height:1.6;color:#4b5563;">{intro}</p>
-      <div style="margin:26px 0;text-align:center;background:#f3f4f6;border-radius:14px;padding:20px;">
-        <div style="font-size:12px;color:#6b7280;margin-bottom:8px;">{tr('core.email.code_label', lang=lang)}</div>
+      <p style="font-size:15px;line-height:1.6;color:#3a3830;">{intro}</p>
+      <div style="margin:26px 0;text-align:center;background:#edf3ee;border:1px solid #c8dccf;border-radius:12px;padding:20px;">
+        <div style="font-size:12px;color:#6b675c;margin-bottom:8px;">{tr('core.email.code_label', lang=lang)}</div>
         <div style="font-size:34px;letter-spacing:8px;font-weight:800;">{code}</div>
       </div>
-      <p style="font-size:13px;line-height:1.6;color:#6b7280;">
+      <p style="font-size:13px;line-height:1.6;color:#6b675c;">
         {expiry_note}
       </p>
-      <p style="font-size:13px;color:#9ca3af;margin:24px 0 0;">{tr('core.email.automated', lang=lang)}</p>
+      <p style="font-size:13px;color:#9a9486;margin:24px 0 0;">{tr('core.email.automated', lang=lang)}</p>
     </div>
   </div>
 </body>
@@ -343,6 +368,22 @@ def auth(f):
                     }), 403
         except (jwt.ExpiredSignatureError, jwt.InvalidTokenError, KeyError, TypeError, ValueError):
             return jsonify({"msg": tr("core.auth.session_invalid_or_expired")}), 401
+        return f(*a, **k)
+
+    return w
+
+
+def optional_auth(f):
+    """Like @auth when a token is sent (an invalid token is still refused); without one the
+    request runs as a visitor with request.uid = None."""
+    checked = auth(f)
+
+    @wraps(f)
+    def w(*a, **k):
+        if request.headers.get("Authorization", "").strip():
+            return checked(*a, **k)
+        request.uid = None
+        request.user_role = "guest"
         return f(*a, **k)
 
     return w

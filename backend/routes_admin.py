@@ -404,6 +404,15 @@ def admin_delete_user(user_id):
     if held_payment:
         return jsonify({"msg": tr("admin.delete_user_held_payment")}), 409
 
+    # The wallet balance is money FinJob owes the user; deleting the account would erase that debt.
+    balance_row = db.q("SELECT COALESCE(balance,0) FROM users WHERE id=?", (user_id,)).fetchone()
+    if balance_row and abs(float(balance_row[0] or 0)) >= 0.01:
+        return jsonify({"msg": tr("admin.delete_user_has_balance")}), 409
+    if db.q("SELECT name FROM sqlite_master WHERE type='table' AND name='wallet_withdrawals'").fetchone() and db.q(
+        "SELECT 1 FROM wallet_withdrawals WHERE user_id=? AND status='pending' LIMIT 1", (user_id,)
+    ).fetchone():
+        return jsonify({"msg": tr("admin.delete_user_has_balance")}), 409
+
     # Payme deposits reference users(id). Keep every record where money moved, may still move, or needs review.
     has_deposit_table = bool(db.q(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='wallet_deposits'"

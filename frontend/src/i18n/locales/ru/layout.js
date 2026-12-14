@@ -44,5 +44,8 @@ export default {
     "layout.mobile.menu": "Меню",
     "layout.mobile.sheetLabel": "Дополнительное меню",
     "layout.mobile.title": "Другие разделы",
-    "layout.mobile.close": "Закрыть меню"
+    "layout.mobile.close": "Закрыть меню",
+    "layout.skipToContent": "Перейти к содержимому",
+    "layout.guest.signIn": "Войти",
+    "layout.guest.register": "Регистрация"
 }

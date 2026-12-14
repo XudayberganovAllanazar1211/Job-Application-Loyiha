@@ -258,5 +258,8 @@ export default {
     "jobs.report.send": "Yuborish",
     "jobs.report.sending": "Yuborilmoqda...",
     "jobs.report.sent": "Shikoyatingiz yuborildi. Administrator uni ko‘rib chiqadi.",
-    "jobs.report.failed": "Shikoyatni yuborib bo‘lmadi. Qayta urinib ko‘ring."
+    "jobs.report.failed": "Shikoyatni yuborib bo‘lmadi. Qayta urinib ko‘ring.",
+    "jobs.guest.note": "Taklif yuborish, saqlash yoki ish egasiga yozish uchun hisobingizga kiring.",
+    "jobs.guest.signInToRespond": "Taklif yuborish uchun hisobingizga kiring. Kirganingizdan so‘ng shu ishga qaytasiz.",
+    "jobs.report.aboutPosting": "Bu e’lon haqida xabar berish"
 }

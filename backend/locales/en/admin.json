@@ -48,5 +48,6 @@
   "admin.notify.full_block.title": "Your account has been blocked",
   "admin.notify.full_block.message": "An admin has fully blocked your account. If you disagree, you can send an appeal.",
   "admin.notify.full_block_lifted.title": "Your account has been unblocked",
-  "admin.notify.full_block_lifted.message": "An admin removed the full block from your account."
+  "admin.notify.full_block_lifted.message": "An admin removed the full block from your account.",
+  "admin.delete_user_has_balance": "You can’t delete a user who still has money in their wallet or a pending withdrawal. Settle the funds first."
 }

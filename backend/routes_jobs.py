@@ -24,6 +24,7 @@ from core import (
     job_link,
     notify,
     notify_matching_users,
+    optional_auth,
     rows,
 )
 from i18n import tr
@@ -848,13 +849,16 @@ def update_job(job_id):
 
 
 @app.route("/jobs")
-@auth
+@optional_auth
 def get_jobs():
-    block_response=enforce_block("full")
-    if block_response: return block_response
+    if request.uid is not None:
+        block_response=enforce_block("full")
+        if block_response: return block_response
     maybe_run_deadline_sweep()
 
-    
+    # Visitors (no account) see open, unexpired jobs only and never the exact map position.
+    # uid 0 never matches a real user, so the owner/worker branches below stay closed for them.
+    viewer_id = request.uid if request.uid is not None else 0
     r = db.q(
         """
         SELECT j.id, j.title, COALESCE(j.agreed_price, j.price) as price, j.currency, j.location, j.status, j.user_id, j.worker_id,
@@ -891,7 +895,7 @@ def get_jobs():
            )
         ORDER BY j.id DESC
     """,
-        (request.uid, _today_iso(), request.uid, request.uid, request.uid),
+        (viewer_id, _today_iso(), viewer_id, viewer_id, viewer_id),
     ).fetchall()
 
     jobs = rows(
@@ -938,7 +942,7 @@ def get_jobs():
                   AND (j.user_id = ? OR j.worker_id = ?)
               )
            ORDER BY ji.job_id, ji.position, ji.id""",
-        (request.uid, request.uid),
+        (viewer_id, viewer_id),
     ).fetchall():
         images_by_job.setdefault(image_job_id, []).append(image_url)
     for job in jobs:
@@ -946,12 +950,29 @@ def get_jobs():
         job["image_url"] = sign_job_image_url(job["image_url"]) if job["image_url"] else job["image_url"]
         job["is_expired"] = job["status"] == "active" and _deadline_passed(job["deadline"])
         job["rated_by_me"] = bool(job["rated_by_me"])
+        if request.uid is None:
+            _strip_private_job_fields(job)
 
-    return jsonify(jobs)
+    response = jsonify(jobs)
+    if request.uid is None:
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _strip_private_job_fields(job):
+    """Fields a visitor without an account does not get: the exact map point and who works on it."""
+    job["location_latitude"] = None
+    job["location_longitude"] = None
+    job["worker_id"] = None
+    job["worker_first"] = None
+    job["worker_last"] = None
+    job["worker_username"] = None
+    job["rated_by_me"] = False
 
 @app.route("/jobs/<int:job_id>")
-@auth
+@optional_auth
 def get_job_detail(job_id):
+    viewer_id = request.uid if request.uid is not None else 0
     r = db.q(
         """
         SELECT j.id, j.title, COALESCE(j.agreed_price, j.price) as price, j.currency, j.location, j.status, j.user_id, j.worker_id,
@@ -978,13 +999,15 @@ def get_job_detail(job_id):
         WHERE j.id = ?
           AND j.status != 'blocked' AND (j.status = 'active' OR j.user_id = ? OR j.worker_id = ?)
     """,
-        (job_id, request.uid, request.uid),
+        (job_id, viewer_id, viewer_id),
     ).fetchone()
 
     if not r:
         return jsonify({"msg": tr("jobs.not_found")}), 404
+    if request.uid is None and _deadline_passed(r[22]):
+        return jsonify({"msg": tr("jobs.not_found")}), 404
 
-    return jsonify({
+    job = {
         "id": r[0],
         "title": r[1],
         "price": r[2],
@@ -1026,7 +1049,14 @@ def get_job_detail(job_id):
                 (r[0],),
             ).fetchall()
         ],
-    })
+    }
+    if request.uid is None:
+        _strip_private_job_fields(job)
+        job.pop("rated_by_me", None)
+    response = jsonify(job)
+    if request.uid is None:
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 
@@ -1243,6 +1273,19 @@ def update_proposal(proposal_id):
     if job_status != "active" or assigned_worker_id is not None:
         return jsonify({"msg": tr("jobs.proposal.worker_already_assigned")}), 409
 
+    # The client may already have paid (the payment stays protected after a worker was removed).
+    # That payment then belongs to the new worker, so only an offer for the same amount can be taken.
+    held_payment = db.q(
+        "SELECT id,amount FROM payments WHERE job_id=? AND status='held' ORDER BY id DESC LIMIT 1",
+        (job_id,),
+    ).fetchone()
+    if held_payment and abs(float(held_payment[1] or 0) - float(proposal_price)) >= 0.01:
+        return jsonify({
+            "msg": tr("jobs.proposal.price_differs_from_paid", amount=_amount(held_payment[1])),
+            "code": "price_differs_from_paid",
+        }), 409
+    new_status = "accepted" if held_payment else "payment_pending"
+
     conn = db.get_connection()
     try:
         cur = conn.cursor()
@@ -1256,14 +1299,22 @@ def update_proposal(proposal_id):
 
         cur.execute(
             """UPDATE jobs
-               SET worker_id=?,status='payment_pending',agreed_price=?,
+               SET worker_id=?,status=?,agreed_price=?,
                    finished_at=NULL,owner_finished=0,worker_finished=0
                WHERE id=? AND status='active' AND worker_id IS NULL""",
-            (proposal_worker_id, float(proposal_price), job_id),
+            (proposal_worker_id, new_status, float(proposal_price), job_id),
         )
         if cur.rowcount != 1:
             conn.rollback()
             return jsonify({"msg": tr("jobs.proposal.assign_conflict")}), 409
+        if held_payment:
+            cur.execute(
+                "UPDATE payments SET payee_id=? WHERE id=? AND status='held'",
+                (proposal_worker_id, held_payment[0]),
+            )
+            if cur.rowcount != 1:
+                conn.rollback()
+                return jsonify({"msg": tr("jobs.proposal.assign_conflict")}), 409
 
         now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         closed_bidders = [
@@ -1285,14 +1336,24 @@ def update_proposal(proposal_id):
     finally:
         conn.close()
 
-    notify(
-        proposal_worker_id,
-        "proposal_accepted",
-        "jobs.notify.proposal_accepted",
-        f"/payments/job/{job_id}",
-        title=job_title,
-        amount=_amount(proposal_price),
-    )
+    if held_payment:
+        notify(
+            proposal_worker_id,
+            "payment_held",
+            "jobs.notify.payment_held",
+            job_link(job_id),
+            title=job_title,
+            amount=_amount(held_payment[1]),
+        )
+    else:
+        notify(
+            proposal_worker_id,
+            "proposal_accepted",
+            "jobs.notify.proposal_accepted",
+            f"/payments/job/{job_id}",
+            title=job_title,
+            amount=_amount(proposal_price),
+        )
     # Other bidders' offers were closed automatically; tell them instead of leaving them waiting.
     for bidder_id in closed_bidders:
         notify(
@@ -1302,7 +1363,12 @@ def update_proposal(proposal_id):
             job_link(job_id),
             title=job_title,
         )
-    return jsonify({"msg": tr("jobs.proposal.accepted"), "worker_id": proposal_worker_id, "price": float(proposal_price)})
+    return jsonify({
+        "msg": tr("jobs.proposal.accepted"),
+        "worker_id": proposal_worker_id,
+        "price": float(proposal_price),
+        "status": new_status,
+    })
 
 @app.route("/accept_job", methods=["POST"])
 @auth
@@ -1333,26 +1399,48 @@ def accept():
     if job[2] is not None:
         return jsonify({"msg": tr("jobs.accept.already_taken")}), 409
 
-    held_payment = db.q(
-        "SELECT payment_uuid,status,amount FROM payments WHERE job_id=? AND status='held' ORDER BY id DESC LIMIT 1",
-        (job_id,),
-    ).fetchone()
-
-    if held_payment:
-        result = db.q(
-            "UPDATE jobs SET worker_id=?,status='accepted',finished_at=NULL WHERE id=? AND status='active' AND worker_id IS NULL AND user_id!=?",
-            (request.uid, job_id, request.uid),
-        )
-    else:
-        result = db.q(
-            "UPDATE jobs SET worker_id=?,status='payment_pending' WHERE id=? AND status='active' AND worker_id IS NULL AND user_id!=?",
-            (request.uid, job_id, request.uid),
-        )
-    updated = result.rowcount
-    result.close()
-
-    if updated != 1:
-        return jsonify({"msg": tr("jobs.accept.already_taken")}), 409
+    # Taking the job and moving an already held payment to the new worker happen in one transaction,
+    # so a payment can never stay assigned to a worker who no longer has the job.
+    conn = db.get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("BEGIN IMMEDIATE")
+        held_payment = cur.execute(
+            "SELECT payment_uuid,status,amount FROM payments WHERE job_id=? AND status='held' ORDER BY id DESC LIMIT 1",
+            (job_id,),
+        ).fetchone()
+        if held_payment:
+            current_price = cur.execute(
+                "SELECT COALESCE(agreed_price,price) FROM jobs WHERE id=?", (job_id,)
+            ).fetchone()
+            # The worker must be paid what the listing shows: refuse if the client changed the price
+            # after paying (the held amount is what would actually be released).
+            if not current_price or abs(float(current_price[0] or 0) - float(held_payment[2] or 0)) > 0.001:
+                conn.rollback()
+                return jsonify({"msg": tr("jobs.proposal.price_differs_from_paid")}), 409
+            cur.execute(
+                "UPDATE jobs SET worker_id=?,status='accepted',finished_at=NULL WHERE id=? AND status='active' AND worker_id IS NULL AND user_id!=?",
+                (request.uid, job_id, request.uid),
+            )
+        else:
+            cur.execute(
+                "UPDATE jobs SET worker_id=?,status='payment_pending' WHERE id=? AND status='active' AND worker_id IS NULL AND user_id!=?",
+                (request.uid, job_id, request.uid),
+            )
+        if cur.rowcount != 1:
+            conn.rollback()
+            return jsonify({"msg": tr("jobs.accept.already_taken")}), 409
+        if held_payment:
+            cur.execute(
+                "UPDATE payments SET payee_id=? WHERE job_id=? AND status='held'",
+                (request.uid, job_id),
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
     pending_proposals = db.q(
         "SELECT worker_id FROM job_proposals WHERE job_id=? AND status='pending' AND worker_id!=?",
@@ -1378,10 +1466,6 @@ def accept():
         )
 
     if held_payment:
-        db.q(
-            "UPDATE payments SET payee_id=? WHERE job_id=? AND status='held'",
-            (request.uid, job_id),
-        ).close()
         notify(
             job[0],
             "worker_changed",
@@ -1433,15 +1517,18 @@ def cancel_worker():
     if job[2] not in ("payment_pending", "accepted"):
         return jsonify({"msg": tr("jobs.cancel_worker.wrong_status")}), 400
 
-    held_payment = db.q(
-        "SELECT payment_uuid,status,amount FROM payments WHERE job_id=? AND status='held' ORDER BY id DESC LIMIT 1",
-        (job_id,),
-    ).fetchone()
-
+    held_payment = None
     attachment_urls_to_remove = []
     conn = db.get_connection()
     cursor = conn.cursor()
     try:
+        # Lock first, then look for a held payment: a payment provider callback must not turn a pending
+        # payment into a held one between this check and the clean-up below.
+        cursor.execute("BEGIN IMMEDIATE")
+        held_payment = cursor.execute(
+            "SELECT payment_uuid,status,amount FROM payments WHERE job_id=? AND status='held' ORDER BY id DESC LIMIT 1",
+            (job_id,),
+        ).fetchone()
         attachment_urls_to_remove = [
             row[0]
             for row in cursor.execute(
@@ -1450,9 +1537,13 @@ def cancel_worker():
             ).fetchall()
             if row[0]
         ]
+        # A price agreed with the removed worker no longer applies unless the client already paid it:
+        # the protected payment then defines the price for whoever takes the job next.
         cursor.execute(
-            "UPDATE jobs SET worker_id=NULL, status='active', finished_at=NULL, owner_finished=0, worker_finished=0 WHERE id=? AND user_id=? AND status IN ('payment_pending','accepted')",
-            (job_id, request.uid),
+            """UPDATE jobs SET worker_id=NULL, status='active', finished_at=NULL, owner_finished=0, worker_finished=0,
+                   agreed_price=?
+               WHERE id=? AND user_id=? AND status IN ('payment_pending','accepted')""",
+            (float(held_payment[2]) if held_payment else None, job_id, request.uid),
         )
         if cursor.rowcount != 1:
             conn.rollback()
@@ -1460,7 +1551,8 @@ def cancel_worker():
 
         cursor.execute("DELETE FROM messages WHERE job_id=?", (job_id,))
         if not held_payment:
-            cursor.execute("DELETE FROM payments WHERE job_id=? AND status!='paid'", (job_id,))
+            # Only payments that never took money are removed; held, released or refunded ones are kept.
+            cursor.execute("DELETE FROM payments WHERE job_id=? AND status IN ('pending','failed')", (job_id,))
         # Close the removed worker's accepted offer so the job is open again and they could bid anew.
         cursor.execute(
             "UPDATE job_proposals SET status='rejected',updated_at=? WHERE job_id=? AND worker_id=? AND status='accepted'",

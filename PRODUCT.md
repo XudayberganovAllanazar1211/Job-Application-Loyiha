@@ -44,7 +44,7 @@ FinJob competes with the informal ways people find work and workers today: Teleg
 - **Stack in place:** React 18 + Vite frontend (deployed on Vercel), Python backend (deployed on Railway), Leaflet map picker.
 - **Pricing model:** the platform keeps a commission (set by admins as a percentage) taken from the payment when a job is completed. It is not added on top. Wallet top-ups and withdrawals carry no fee.
 - **Terminology:** client, professional/worker, job/posting, offer, protected payment, wallet, report, appeal, leaderboard, "Edited", "Expired".
-- **Not yet real:** Payme runs in test mode (verified only against mocks); withdrawals are a simulated balance debit; Payme reversals are not handled automatically; legal approval of stored balances and escrow is pending. Do not present these as live.
+- **Not yet real:** Payme runs in test mode (verified only against mocks); withdrawals are requests that an admin pays out by hand (no automatic card payout); Payme reversals are not handled automatically; legal approval of stored balances and escrow is pending. Do not present these as live.
 
 ## Brand Commitments
 
