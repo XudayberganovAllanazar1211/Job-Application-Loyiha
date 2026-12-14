@@ -1,0 +1,412 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-14T08:18:41.899Z",
+  "title": "Design System: FinJob",
+  "extensions": {
+    "colorMeta": {
+      "forest-green": {
+        "role": "primary",
+        "displayName": "Forest Green",
+        "canonical": "#1f5c45",
+        "cssVar": "--accent",
+        "tonalRamp": [
+          "#0f241b",
+          "#173b2c",
+          "#174634",
+          "#1f5c45",
+          "#3f7a5f",
+          "#7fb89a",
+          "#c8dccf",
+          "#edf3ee"
+        ]
+      },
+      "forest-green-deep": {
+        "role": "primary",
+        "displayName": "Forest Green Deep",
+        "canonical": "#174634",
+        "cssVar": "--accent-hover"
+      },
+      "forest-ink": {
+        "role": "primary",
+        "displayName": "Forest Ink",
+        "canonical": "#173b2c",
+        "cssVar": "--accent-ink"
+      },
+      "forest-soft": {
+        "role": "primary",
+        "displayName": "Forest Soft",
+        "canonical": "#edf3ee",
+        "cssVar": "--primary-soft"
+      },
+      "forest-border": {
+        "role": "primary",
+        "displayName": "Forest Border",
+        "canonical": "#c8dccf",
+        "cssVar": "--primary-border"
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "#f5f1e8",
+        "cssVar": "--paper",
+        "tonalRamp": [
+          "#14130f",
+          "#1d1c18",
+          "#3a3830",
+          "#6b675c",
+          "#9a9486",
+          "#e3dccd",
+          "#f5f1e8",
+          "#fffdf8"
+        ]
+      },
+      "paper-raised": {
+        "role": "neutral",
+        "displayName": "Raised Paper",
+        "canonical": "#fffdf8",
+        "cssVar": "--paper-raised"
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#1d1c18",
+        "cssVar": "--ink"
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "Text",
+        "canonical": "#3a3830",
+        "cssVar": "--text"
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "canonical": "#6b675c",
+        "cssVar": "--muted"
+      },
+      "faint": {
+        "role": "neutral",
+        "displayName": "Faint",
+        "canonical": "#9a9486"
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#e3dccd",
+        "cssVar": "--hairline"
+      },
+      "surface-muted": {
+        "role": "neutral",
+        "displayName": "Muted Surface",
+        "canonical": "#f1ece2",
+        "cssVar": "--surface-muted"
+      },
+      "danger": {
+        "role": "status",
+        "displayName": "Danger",
+        "canonical": "#b42318",
+        "tonalRamp": [
+          "#2a1714",
+          "#5a2a24",
+          "#8f1d13",
+          "#b42318",
+          "#d99a92",
+          "#e8c4bf",
+          "#f6dcd8",
+          "#fbeeec"
+        ]
+      },
+      "success": {
+        "role": "status",
+        "displayName": "Success",
+        "canonical": "#2f7d4f"
+      },
+      "warn": {
+        "role": "status",
+        "displayName": "Warn",
+        "canonical": "#c27a12",
+        "tonalRamp": [
+          "#3d2e05",
+          "#5e3f0c",
+          "#8a5a12",
+          "#c27a12",
+          "#e0a84a",
+          "#f0cc8a",
+          "#f8e2b8",
+          "#fbeed5"
+        ]
+      },
+      "match-gold": {
+        "role": "status",
+        "displayName": "Match Gold",
+        "canonical": "#f6d77a"
+      },
+      "dark-paper": {
+        "role": "neutral",
+        "displayName": "Night Paper",
+        "canonical": "#14130f",
+        "cssVar": "--paper (dark)"
+      },
+      "dark-paper-raised": {
+        "role": "neutral",
+        "displayName": "Night Raised Paper",
+        "canonical": "#1c1a16",
+        "cssVar": "--paper-raised (dark)"
+      },
+      "dark-ink": {
+        "role": "neutral",
+        "displayName": "Night Ink",
+        "canonical": "#f3eee4",
+        "cssVar": "--ink (dark)"
+      },
+      "dark-hairline": {
+        "role": "neutral",
+        "displayName": "Night Hairline",
+        "canonical": "#333028",
+        "cssVar": "--hairline (dark)"
+      },
+      "dark-forest-green": {
+        "role": "primary",
+        "displayName": "Night Forest Green",
+        "canonical": "#7fb89a",
+        "cssVar": "--accent (dark)"
+      },
+      "dark-forest-green-hover": {
+        "role": "primary",
+        "displayName": "Night Forest Green Hover",
+        "canonical": "#9fcdb4",
+        "cssVar": "--accent-hover (dark)"
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Landing hero and sign-in hero titles only."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Page title at the top of every app page, over a hairline rule."
+      },
+      "section": {
+        "displayName": "Section",
+        "purpose": "Section headings, FAQ groups, card headings."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Job card titles, clamped to two lines."
+      },
+      "stat": {
+        "displayName": "Stat",
+        "purpose": "Figures in the summary strip and compared numbers."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Subtitles, hero text, long answers."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Meta lines, chips, footers, card descriptions."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Uppercase labels that name a figure (stats, reference ids); never an eyebrow above a heading."
+      }
+    },
+    "shadows": [
+      {
+        "name": "soft",
+        "value": "0 1px 2px rgba(45,38,24,.05), 0 4px 14px rgba(45,38,24,.04)",
+        "purpose": "Every card, panel, stat strip and messenger frame."
+      },
+      {
+        "name": "soft-dark",
+        "value": "0 1px 2px rgba(0,0,0,.25)",
+        "purpose": "Soft shadow in dark mode."
+      },
+      {
+        "name": "card-hover",
+        "value": "0 6px 20px rgba(45,38,24,.08)",
+        "purpose": "Job card hover, with a 1px lift."
+      },
+      {
+        "name": "auth-card",
+        "value": "0 1px 2px rgba(45,38,24,.05), 0 18px 40px rgba(45,38,24,.07)",
+        "purpose": "Sign-in card."
+      },
+      {
+        "name": "float",
+        "value": "0 1px 2px rgba(45,38,24,.06), 0 18px 44px rgba(45,38,24,.14)",
+        "purpose": "Menus and popovers over the page."
+      },
+      {
+        "name": "float-dark",
+        "value": "0 18px 44px rgba(0,0,0,.45)",
+        "purpose": "Menus and popovers in dark mode."
+      },
+      {
+        "name": "focus-halo",
+        "value": "0 0 0 3px rgba(31,92,69,.12)",
+        "purpose": "Input focus."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state",
+        "value": "0.15s ease",
+        "purpose": "Colour, border and shadow changes on hover and select."
+      },
+      {
+        "name": "lift",
+        "value": "transform 0.15s",
+        "purpose": "1px lift on job card hover."
+      },
+      {
+        "name": "reduced",
+        "value": "none",
+        "purpose": "prefers-reduced-motion removes transitions and loading animations."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "masthead-tight",
+        "value": "1100px"
+      },
+      {
+        "name": "single-column",
+        "value": "900px"
+      },
+      {
+        "name": "narrow",
+        "value": "700px"
+      },
+      {
+        "name": "smallest",
+        "value": "460px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one main action in a view.",
+      "html": "<button class=\"ds-btn ds-btn-primary\">Post a job</button>",
+      "css": ":host{--paper:#f5f1e8;--paper-raised:#fffdf8;--ink:#1d1c18;--muted:#6b675c;--hairline:#e3dccd;--accent:#1f5c45;--accent-hover:#174634;--accent-ink:#173b2c;--primary-soft:#edf3ee;}.ds-btn{font-family:Inter,system-ui,sans-serif;display:inline-flex;align-items:center;gap:8px;padding:11px 15px;border-radius:8px;font-size:14px;font-weight:600;letter-spacing:.005em;cursor:pointer;border:0;transition:background .15s,border-color .15s}.ds-btn-primary{background:var(--accent);color:#fff}.ds-btn-primary:hover{background:var(--accent-hover)}.ds-btn-primary:active{background:var(--accent-ink)}.ds-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Supporting actions beside a primary button.",
+      "html": "<button class=\"ds-btn ds-btn-secondary\">Find work</button>",
+      "css": ":host{--paper:#f5f1e8;--paper-raised:#fffdf8;--ink:#1d1c18;--muted:#6b675c;--hairline:#e3dccd;--accent:#1f5c45;--accent-hover:#174634;--accent-ink:#173b2c;--primary-soft:#edf3ee;}.ds-btn{font-family:Inter,system-ui,sans-serif;display:inline-flex;align-items:center;gap:8px;padding:11px 15px;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s}.ds-btn-secondary{background:var(--paper-raised);color:var(--ink);border:1px solid var(--hairline)}.ds-btn-secondary:hover{background:var(--paper);border-color:#d3cbb9}.ds-btn-secondary:active{background:#efe9dc}.ds-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Form fields on raised paper.",
+      "html": "<label class=\"ds-field\"><span>Job title</span><input class=\"ds-input\" placeholder=\"e.g. Fix a kitchen tap\"></label>",
+      "css": ":host{--paper:#f5f1e8;--paper-raised:#fffdf8;--ink:#1d1c18;--muted:#6b675c;--hairline:#e3dccd;--accent:#1f5c45;--accent-hover:#174634;--accent-ink:#173b2c;--primary-soft:#edf3ee;}.ds-field{font-family:Inter,system-ui,sans-serif;display:grid;gap:6px;font-size:13px;font-weight:600;color:var(--ink);max-width:340px}.ds-input{font-family:Inter,system-ui,sans-serif;width:100%;box-sizing:border-box;padding:13px 14px;border:1px solid var(--hairline);border-radius:8px;background:var(--paper-raised);color:var(--ink);font-size:15px;outline:0;transition:border-color .15s,box-shadow .15s}.ds-input::placeholder{color:#9a9486}.ds-input:hover{border-color:#d3cbb9}.ds-input:focus-visible,.ds-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(31,92,69,.12)}"
+    },
+    {
+      "name": "Filter Chips",
+      "kind": "chip",
+      "refersTo": "chip-filter-active",
+      "description": "Quick filters above the job list.",
+      "html": "<div class=\"ds-chips\"><button class=\"ds-chip active\">All</button><button class=\"ds-chip\">Nearby</button><button class=\"ds-chip\">Remote</button></div>",
+      "css": ":host{--paper:#f5f1e8;--paper-raised:#fffdf8;--ink:#1d1c18;--muted:#6b675c;--hairline:#e3dccd;--accent:#1f5c45;--accent-hover:#174634;--accent-ink:#173b2c;--primary-soft:#edf3ee;}.ds-chips{display:flex;gap:8px;flex-wrap:wrap}.ds-chip{font-family:Inter,system-ui,sans-serif;padding:7px 13px;border-radius:999px;border:1px solid var(--hairline);background:var(--paper-raised);color:var(--ink);font-size:12.5px;font-weight:700;cursor:pointer;transition:background .15s,border-color .15s,color .15s}.ds-chip:hover{border-color:var(--accent);color:var(--accent)}.ds-chip.active{background:var(--accent);border-color:var(--accent);color:#fff}.ds-chip:active{background:var(--primary-soft)}.ds-chip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Raised paper panel with a hairline and a whisper of shadow.",
+      "html": "<div class=\"ds-card\"><h3>Protected payment</h3><p>The money is held on the platform until the job is completed.</p></div>",
+      "css": ":host{--paper:#f5f1e8;--paper-raised:#fffdf8;--ink:#1d1c18;--muted:#6b675c;--hairline:#e3dccd;--accent:#1f5c45;--accent-hover:#174634;--accent-ink:#173b2c;--primary-soft:#edf3ee;}.ds-card{font-family:Inter,system-ui,sans-serif;max-width:360px;padding:20px;border-radius:16px;background:var(--paper-raised);border:1px solid var(--hairline);box-shadow:0 1px 2px rgba(45,38,24,.05),0 4px 14px rgba(45,38,24,.04);color:var(--ink)}.ds-card h3{font-family:Fraunces,Georgia,'Times New Roman',serif;margin:0 0 8px;font-size:18px;font-weight:600;letter-spacing:-.02em}.ds-card p{margin:0;color:var(--muted);font-size:14px;line-height:1.6}"
+    },
+    {
+      "name": "Wallet Panel",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Forest Soft tint for anything that holds the user's money.",
+      "html": "<div class=\"ds-wallet\"><span class=\"ds-label\">Wallet balance</span><strong>1 250 000 so'm</strong></div>",
+      "css": ":host{--paper:#f5f1e8;--paper-raised:#fffdf8;--ink:#1d1c18;--muted:#6b675c;--hairline:#e3dccd;--accent:#1f5c45;--accent-hover:#174634;--accent-ink:#173b2c;--primary-soft:#edf3ee;}.ds-wallet{font-family:Inter,system-ui,sans-serif;max-width:320px;display:grid;gap:6px;padding:20px;border-radius:16px;background:var(--primary-soft);color:var(--accent-ink)}.ds-label{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}.ds-wallet strong{font-family:Fraunces,Georgia,'Times New Roman',serif;font-size:34px;font-weight:500;font-variant-numeric:tabular-nums lining-nums;letter-spacing:-.02em}"
+    },
+    {
+      "name": "Masthead",
+      "kind": "nav",
+      "refersTo": "masthead",
+      "description": "Sticky top bar with serif wordmark and underlined active link.",
+      "html": "<nav class=\"ds-mast\"><span class=\"ds-brand\"><span class=\"ds-badge\">F</span>FinJob</span><a class=\"ds-link active\" href=\"#\">Jobs</a><a class=\"ds-link\" href=\"#\">Messages<span class=\"ds-count\">3</span></a><a class=\"ds-link\" href=\"#\">Payments</a></nav>",
+      "css": ":host{--paper:#f5f1e8;--paper-raised:#fffdf8;--ink:#1d1c18;--muted:#6b675c;--hairline:#e3dccd;--accent:#1f5c45;--accent-hover:#174634;--accent-ink:#173b2c;--primary-soft:#edf3ee;}.ds-mast{font-family:Inter,system-ui,sans-serif;display:flex;align-items:stretch;gap:4px;height:64px;padding:0 24px;background:color-mix(in srgb,var(--paper) 94%,transparent);border-bottom:1px solid var(--hairline)}.ds-brand{font-family:Fraunces,Georgia,'Times New Roman',serif;display:inline-flex;align-items:center;gap:10px;margin-right:24px;font-size:21px;font-weight:600;letter-spacing:-.02em;color:var(--ink)}.ds-badge{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;background:var(--accent);color:#fff;font-size:13px}.ds-link{position:relative;display:inline-flex;align-items:center;gap:7px;padding:0 12px;color:var(--muted);font-size:14px;font-weight:500;text-decoration:none;transition:color .15s}.ds-link:hover{color:var(--ink)}.ds-link:active{color:var(--accent-ink)}.ds-link.active{color:var(--ink);font-weight:600}.ds-link.active:after{content:\"\";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;border-radius:2px;background:var(--accent)}.ds-link:focus-visible{outline:2px solid var(--accent);outline-offset:-4px;border-radius:6px}.ds-count{min-width:18px;height:18px;padding:0 5px;border-radius:999px;display:inline-grid;place-items:center;background:var(--accent);color:#fff;font-size:10px;font-weight:700}"
+    },
+    {
+      "name": "Job Card",
+      "kind": "custom",
+      "refersTo": "job-card",
+      "description": "Signature component: the posting as a classified ad.",
+      "html": "<article class=\"ds-jc\" tabindex=\"0\"><div class=\"ds-jc-media\"><span>T</span><em class=\"ds-jc-badge\">New</em></div><div class=\"ds-jc-body\"><div class=\"ds-jc-tags\"><span>Plumbing</span></div><h3>Fix a leaking kitchen tap</h3><p>The tap drips constantly and the handle is loose. Tools on site.</p><div class=\"ds-jc-meta\">Chilonzor, Tashkent · 2 offers</div></div><div class=\"ds-jc-foot\"><strong>150 000 so'm</strong><button class=\"ds-jc-cta\">Send offer</button></div></article>",
+      "css": ":host{--paper:#f5f1e8;--paper-raised:#fffdf8;--ink:#1d1c18;--muted:#6b675c;--hairline:#e3dccd;--accent:#1f5c45;--accent-hover:#174634;--accent-ink:#173b2c;--primary-soft:#edf3ee;}.ds-jc{font-family:Inter,system-ui,sans-serif;display:flex;flex-direction:column;max-width:300px;border-radius:16px;background:var(--paper-raised);border:1px solid var(--hairline);overflow:hidden;cursor:pointer;transition:border-color .15s,box-shadow .15s,transform .15s}.ds-jc:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--hairline));box-shadow:0 6px 20px rgba(45,38,24,.08);transform:translateY(-1px)}.ds-jc:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.ds-jc-media{position:relative;aspect-ratio:16/10;display:grid;place-items:center;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 16%,var(--paper)),color-mix(in srgb,var(--accent) 5%,var(--paper)))}.ds-jc-media span{font-family:Fraunces,Georgia,'Times New Roman',serif;font-size:44px;font-weight:500;color:color-mix(in srgb,var(--accent) 55%,transparent)}.ds-jc-badge{position:absolute;left:10px;top:10px;padding:4px 9px;border-radius:999px;background:rgba(255,253,248,.94);color:var(--ink);font-size:11px;font-weight:800;font-style:normal}.ds-jc-body{display:grid;gap:6px;padding:12px 14px 4px}.ds-jc-tags span{padding:2px 8px;border-radius:999px;background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--accent);font-size:11px;font-weight:700}.ds-jc h3{font-family:Fraunces,Georgia,'Times New Roman',serif;margin:0;font-size:16.5px;font-weight:600;line-height:1.3;letter-spacing:-.02em;color:var(--ink)}.ds-jc p{margin:0;color:var(--muted);font-size:13px;line-height:1.45}.ds-jc-meta{color:var(--muted);font-size:12px}.ds-jc-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px 14px}.ds-jc-foot strong{font-size:16px;color:var(--ink)}.ds-jc-cta{font-family:Inter,system-ui,sans-serif;padding:8px 13px;border:0;border-radius:8px;background:var(--accent);color:#fff;font-size:12.5px;font-weight:600;cursor:pointer}.ds-jc-cta:hover{background:var(--accent-hover)}.ds-jc-cta:active{background:var(--accent-ink)}.ds-jc-cta:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Quiet Broadsheet",
+    "overview": "FinJob reads like a well-made local newspaper: warm paper, serif headlines, ordered columns of postings, and one deep green that marks what matters. It is a marketplace where people trust each other with money and work, so the page stays calm and legible. Nothing shouts and nothing sparkles. The postings and the people behind them are the content; the chrome is the margin around them.\n\nThe structure is editorial. A thin masthead runs across the top, the work sits in a centred column up to 1280px wide, and each page opens with a large serif title over a hairline rule, like a section front. Surfaces are flat paper with hairline borders and the faintest ambient shadow. Colour is rare: Forest Green carries actions, active states and protected money; everything else is ink on paper.\n\nThis system rejects gradients and glows, cold blue fintech and SaaS looks, heavy drop shadows, dark-first neon, and emojis. Light paper is the default; dark mode is a faithful night edition of the same paper, not a different product.",
+    "keyCharacteristics": [
+      "Warm paper ground with raised paper cards and hairline borders",
+      "Fraunces serif for headlines, titles and numbers; Inter for everything people read and operate",
+      "One accent, Forest Green, used sparingly and always with meaning",
+      "Flat, solid fills; depth from hairlines and tone, never from glow",
+      "A masthead and a centred editorial column instead of an app sidebar",
+      "Uzbek-first copy that must survive Russian and English lengths"
+    ],
+    "rules": [
+      {
+        "name": "The One Ink Rule",
+        "body": "Forest Green is the only accent. If a second colour is needed, it must be a status, and it must sit on a pale tint, not a solid block.",
+        "section": "colors"
+      },
+      {
+        "name": "The Money Is Green Rule",
+        "body": "Surfaces that hold or show the user's money (wallet, protected payments, finance) use the Forest Soft tint, so money always reads as safe and settled.",
+        "section": "colors"
+      },
+      {
+        "name": "The Serif Speaks, The Sans Works Rule",
+        "body": "Fraunces is for names, titles and numbers people glance at. Inter is for anything people read closely, type into or press. Buttons, inputs, chips and nav are always Inter.",
+        "section": "typography"
+      },
+      {
+        "name": "The Three Languages Rule",
+        "body": "Every heading must survive the longest of its Uzbek, Russian and English strings: no fixed widths on text, titles clamp rather than overflow, and nav labels may collapse to icons.",
+        "section": "typography"
+      },
+      {
+        "name": "The Paper Stack Rule",
+        "body": "If removing the shadow makes the element disappear, the element needs a hairline, not a bigger shadow. Strong shadows are reserved for things that float: menus, popovers, the sign-in card.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** set every page on Paper (#f5f1e8) and every card on Raised Paper (#fffdf8) with a 1px Hairline (#e3dccd) border.",
+      "**Do** use Forest Green (#1f5c45) for the single most important action in a view, and for active, focus and link states.",
+      "**Do** open app pages with a Fraunces headline over a hairline rule, and keep body copy in Inter at 15px within about 68ch.",
+      "**Do** use the three radii (8, 12, 16px) and pills only for chips and badges.",
+      "**Do** use the stroke icons from `Icon.jsx` in currentColor for every symbol.",
+      "**Do** keep dark mode the same paper-and-green system through the CSS variables (`--paper`, `--paper-raised`, `--ink`, `--accent`, `--hairline`).",
+      "**Do** show money on Forest Soft panels with tabular numerals.",
+      "**Do** honour `prefers-reduced-motion` and keep motion to quick colour, border and 1px lift transitions (about 0.15s)."
+    ],
+    "donts": [
+      "**Don't** use emojis anywhere in the interface, in copy or as icons; use the stroke icon set or plain words.",
+      "**Don't** use gradients or glows on buttons, brand marks, avatars or panels; fills are solid.",
+      "**Don't** introduce cold fintech blue or a blue-and-white banking or SaaS look.",
+      "**Don't** use heavy drop shadows; cards keep the soft shadow and only floating menus get more.",
+      "**Don't** design dark-first or add neon accents; light paper is the default edition.",
+      "**Don't** add a second accent colour for decoration; extra colours are for status only, on pale tints.",
+      "**Don't** set buttons, inputs, chips or navigation in Fraunces."
+    ]
+  }
+}

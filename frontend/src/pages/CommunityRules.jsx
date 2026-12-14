@@ -10,7 +10,6 @@ export default function CommunityRules() {
                     <Link className="link" to="/">{t("legal.backHome")}</Link>
                 </div>
                 <article className="legal-card">
-                    <span className="legal-eyebrow">{t("legal.rules.eyebrow")}</span>
                     <h1>{t("legal.rules.title")}</h1>
                     <p className="legal-updated">{t("legal.effectiveDate")}</p>
                     <p>{t("legal.rules.intro")}</p>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { Navigate } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
+import Icon from "../components/Icon"
 import { api } from "../api"
 import { getLocale, hasTranslation, t } from "../i18n/index.js"
 
@@ -68,14 +69,13 @@ export default function Appeals() {
 
             <div className="appeals-layout">
                 <div className="card appeals-hero">
-                    <span className="appeals-eyebrow">{t("admin.myAppeals.hero.eyebrow")}</span>
                     <h2>{t("admin.myAppeals.hero.title")}</h2>
                     <p>{t("admin.myAppeals.hero.text")}</p>
                 </div>
 
                 <div className="card appeals-section">
                     <div className="appeals-section-head">
-                        <div><span>{t("admin.myAppeals.active.eyebrow")}</span><h2>{t("admin.myAppeals.active.title")}</h2></div>
+                        <div><h2>{t("admin.myAppeals.active.title")}</h2></div>
                         <button className="btn btn-secondary" onClick={load}>{t("admin.refresh")}</button>
                     </div>
                     {data?.active_blocks?.length ? (
@@ -98,7 +98,7 @@ export default function Appeals() {
 
                 <div className="card appeals-section">
                     <div className="appeals-section-head">
-                        <div><span>{t("admin.myAppeals.history.eyebrow")}</span><h2>{t("admin.myAppeals.history.title")}</h2></div>
+                        <div><h2>{t("admin.myAppeals.history.title")}</h2></div>
                     </div>
                     {data?.appeals?.length ? (
                         <div className="appeal-history">
@@ -131,7 +131,7 @@ export default function Appeals() {
                                 <h3>{labelFor("admin.blockType.", selectedBlock.block_type)}</h3>
                                 <p>{t("admin.myAppeals.modal.reason", { reason: selectedBlock.reason })}</p>
                             </div>
-                            <button className="admin-modal-close" onClick={() => setSelectedBlock(null)} aria-label={t("admin.close")}>×</button>
+                            <button className="admin-modal-close" onClick={() => setSelectedBlock(null)} aria-label={t("admin.close")}><Icon name="x" size={18} /></button>
                         </div>
                         <form className="admin-user-form" onSubmit={submit}>
                             <label>

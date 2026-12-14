@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Navigate } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
+import Icon from "../components/Icon"
 import { api } from "../api"
 import { getLocale, hasTranslation, t } from "../i18n/index.js"
 import { formatMoney } from "../jobs/jobFormat.js"
@@ -36,9 +37,9 @@ function Pager({ page, pages, total, onChange }) {
         <div className="admin-pager">
             <span>{t("admin.pager.results", { count: total })}</span>
             <div className="admin-pager-controls">
-                <button className="btn btn-secondary admin-small-btn" disabled={page <= 1} onClick={() => onChange(page - 1)}>←</button>
+                <button className="btn btn-secondary admin-small-btn" disabled={page <= 1} onClick={() => onChange(page - 1)} aria-label={t("jobs.pagination.prev")}><Icon name="chevronLeft" size={16} /></button>
                 <strong>{page} / {pages}</strong>
-                <button className="btn btn-secondary admin-small-btn" disabled={page >= pages} onClick={() => onChange(page + 1)}>→</button>
+                <button className="btn btn-secondary admin-small-btn" disabled={page >= pages} onClick={() => onChange(page + 1)} aria-label={t("jobs.pagination.next")}><Icon name="chevronRight" size={16} /></button>
             </div>
         </div>
     )
@@ -456,7 +457,6 @@ export default function Admin() {
 
             <div className="admin-search-panel card">
                 <div>
-                    <span className="admin-search-eyebrow">{t("admin.search.eyebrow")}</span>
                     <strong>{t("admin.search.title")}</strong>
                 </div>
                 <input className="input" value={globalSearch} onChange={(e) => setGlobalSearch(e.target.value)} placeholder={t("admin.search.placeholder")} />
@@ -486,7 +486,6 @@ export default function Admin() {
             <div className="card admin-panel">
                 <div className="admin-toolbar">
                     <div>
-                        <span className="admin-toolbar-eyebrow">{t("admin.toolbar.eyebrow")}</span>
                         <strong>{t("admin.toolbar.title")}</strong>
                     </div>
                     <button className="btn btn-secondary" onClick={load}>{t("admin.refresh")}</button>
@@ -507,7 +506,7 @@ export default function Admin() {
                     <div className="admin-dashboard">
                         <div className="admin-dashboard-grid">
                             <div className="card admin-overview-card">
-                                <div className="admin-section-head"><div><span>{t("admin.dashboard.health.eyebrow")}</span><h2>{t("admin.dashboard.health.title")}</h2></div></div>
+                                <div className="admin-section-head"><div><h2>{t("admin.dashboard.health.title")}</h2></div></div>
                                 <div className="admin-health-grid">
                                     <div><small>{t("admin.dashboard.totalPayments")}</small><strong>{money(paymentTotal)}</strong><span>{t("admin.dashboard.totalPaymentsHint")}</span></div>
                                     <div><small>{t("admin.dashboard.released")}</small><strong>{money(completedPayments?.amount)}</strong><span>{t("admin.dashboard.releasedHint")}</span></div>
@@ -517,7 +516,7 @@ export default function Admin() {
                             </div>
 
                             <div className="card admin-overview-card">
-                                <div className="admin-section-head"><div><span>{t("admin.dashboard.topServices.eyebrow")}</span><h2>{t("admin.dashboard.topServices.title")}</h2></div><button className="link" onClick={() => setTab("services")}>{t("admin.dashboard.seeAll")}</button></div>
+                                <div className="admin-section-head"><div><h2>{t("admin.dashboard.topServices.title")}</h2></div><button className="link" onClick={() => setTab("services")}>{t("admin.dashboard.seeAll")}</button></div>
                                 <div className="admin-mini-list">
                                     {(analytics?.top_services || []).slice(0, 8).map((item, index) => <div key={item.name + index}><strong>{item.name}</strong><b>{item.total}</b></div>)}
                                     {!analytics?.top_services?.length && <span className="muted">{t("admin.dashboard.noStats")}</span>}
@@ -526,7 +525,7 @@ export default function Admin() {
                         </div>
 
                         <div className="card admin-overview-card">
-                            <div className="admin-section-head"><div><span>{t("admin.dashboard.recent.eyebrow")}</span><h2>{t("admin.dashboard.recent.title")}</h2></div><button className="link" onClick={() => setTab("audit")}>{t("admin.tabs.audit")}</button></div>
+                            <div className="admin-section-head"><div><h2>{t("admin.dashboard.recent.title")}</h2></div><button className="link" onClick={() => setTab("audit")}>{t("admin.tabs.audit")}</button></div>
                             <div className="admin-audit-feed">
                                 {(audit?.items || []).slice(0, 8).map((item) => <div key={item.id}><span className="admin-audit-dot"></span><div><strong>{labelFor("admin.auditAction.", item.action)}</strong><p>{item.details || "—"} · {item.admin_username || "admin"}</p></div><time>{item.created_at || "—"}</time></div>)}
                                 {!audit?.items?.length && <span className="muted">{t("admin.dashboard.recent.empty")}</span>}
@@ -721,11 +720,11 @@ export default function Admin() {
                             <div className="card admin-finance-main"><span>{t("admin.finance.escrow.eyebrow")}</span><strong>{money(finance?.wallet?.escrow_balance)}</strong><small>{t("admin.finance.escrow.hint")}</small></div>
                         </div>
                         <div className="admin-subsection">
-                            <div className="admin-section-head"><div><span>{t("admin.finance.payments.eyebrow")}</span><h2>{t("admin.finance.payments.title")}</h2></div></div>
+                            <div className="admin-section-head"><div><h2>{t("admin.finance.payments.title")}</h2></div></div>
                             <div className="admin-finance-status-grid">{(analytics?.payments || []).map((item) => <div key={item.status} className="admin-finance-status"><span>{labelFor("admin.paymentStatus.", item.status)}</span><strong>{item.count}</strong><small>{money(item.amount)}</small></div>)}</div>
                         </div>
                         <div className="admin-subsection">
-                            <div className="admin-section-head"><div><span>{t("admin.finance.transactions.eyebrow")}</span><h2>{t("admin.finance.transactions.title")}</h2></div></div>
+                            <div className="admin-section-head"><div><h2>{t("admin.finance.transactions.title")}</h2></div></div>
                             <div className="admin-table-wrap">
                                 <table className="admin-table">
                                     <thead><tr><th>ID</th><th>{t("admin.col.user")}</th><th>{t("admin.col.type")}</th><th>{t("admin.col.amount")}</th><th>{t("admin.col.balanceAfter")}</th><th>{t("admin.col.description")}</th><th>{t("admin.col.date")}</th></tr></thead>
@@ -768,7 +767,7 @@ export default function Admin() {
                 {data && tab === "settings" && (
                     <div className="admin-settings-grid">
                         <div className="card admin-setting-card">
-                            <div className="admin-section-head"><div><span>{t("admin.finance.payments.eyebrow")}</span><h2>{t("admin.settings.commission.title")}</h2><p className="muted">{t("admin.settings.commission.hint")}</p></div></div>
+                            <div className="admin-section-head"><div><h2>{t("admin.settings.commission.title")}</h2><p className="muted">{t("admin.settings.commission.hint")}</p></div></div>
                             <form onSubmit={saveCommission} className="admin-setting-form">
                                 <label className="field"><span>{t("admin.settings.commission.label")}</span><input className="input" type="number" min="0" max="100" step="0.01" value={commissionPercent} onChange={(e) => setCommissionPercent(e.target.value)} /></label>
                                 <div className="admin-setting-preview"><span>{t("admin.settings.commission.current")}</span><strong>{Number(commissionPercent || 0).toLocaleString(getLocale())}%</strong></div>
@@ -777,7 +776,7 @@ export default function Admin() {
                             </form>
                         </div>
                         <div className="card admin-setting-card">
-                            <div className="admin-section-head"><div><span>{t("admin.settings.security.eyebrow")}</span><h2>{t("admin.settings.security.title")}</h2></div></div>
+                            <div className="admin-section-head"><div><h2>{t("admin.settings.security.title")}</h2></div></div>
                             <div className="admin-setting-list"><div><span>{t("admin.settings.security.adminApi")}</span><strong>{t("admin.settings.security.on")}</strong></div><div><span>{t("admin.settings.security.auditLog")}</span><strong>{t("admin.settings.security.on")}</strong></div><div><span>{t("admin.settings.security.tokens")}</span><strong>{t("admin.settings.security.on")}</strong></div><div><span>{t("admin.settings.security.userBlocking")}</span><strong>{t("admin.settings.security.on")}</strong></div><div><span>{t("admin.settings.security.reports")}</span><strong>{t("admin.settings.security.on")}</strong></div></div>
                         </div>
                     </div>
@@ -789,7 +788,7 @@ export default function Admin() {
                     <div className="card admin-modal admin-moderation-modal" onClick={(e) => e.stopPropagation()}>
                         <div className="admin-modal-head">
                             <div><span className="admin-search-eyebrow">{t("admin.moderation.eyebrow")}</span><h3>@{moderatingUser.username}</h3><p>{t("admin.moderation.subtitle", { id: moderatingUser.id })}</p></div>
-                            <button className="admin-modal-close" onClick={() => setModeratingUser(null)} aria-label={t("admin.close")}>×</button>
+                            <button className="admin-modal-close" onClick={() => setModeratingUser(null)} aria-label={t("admin.close")}><Icon name="x" size={18} /></button>
                         </div>
                         <div className="admin-moderation-body">
                             <div>
@@ -819,7 +818,7 @@ export default function Admin() {
             {reviewingAppeal && (
                 <div className="admin-modal-backdrop" onClick={() => setReviewingAppeal(null)}>
                     <div className="card admin-modal appeal-review-modal" onClick={(e) => e.stopPropagation()}>
-                        <div className="admin-modal-head"><div><span className="admin-search-eyebrow">{t("admin.review.eyebrow", { id: reviewingAppeal.id })}</span><h3>@{reviewingAppeal.username}</h3><p>{blockLabel(reviewingAppeal.block_type, reviewingAppeal.block_label)} · {t("admin.appeals.blockRef", { id: reviewingAppeal.block_id })}</p></div><button className="admin-modal-close" onClick={() => setReviewingAppeal(null)} aria-label={t("admin.close")}>×</button></div>
+                        <div className="admin-modal-head"><div><span className="admin-search-eyebrow">{t("admin.review.eyebrow", { id: reviewingAppeal.id })}</span><h3>@{reviewingAppeal.username}</h3><p>{blockLabel(reviewingAppeal.block_type, reviewingAppeal.block_label)} · {t("admin.appeals.blockRef", { id: reviewingAppeal.block_id })}</p></div><button className="admin-modal-close" onClick={() => setReviewingAppeal(null)} aria-label={t("admin.close")}><Icon name="x" size={18} /></button></div>
                         <div className="admin-appeal-detail">
                             <div><span>{t("admin.col.blockReason")}</span><p>{reviewingAppeal.block_reason}</p></div>
                             <div><span>{t("admin.col.appealText")}</span><p>{reviewingAppeal.appeal_text}</p></div>
@@ -837,7 +836,7 @@ export default function Admin() {
             {editingUser && (
                 <div className="admin-modal-backdrop" onClick={() => setEditingUser(null)}>
                     <div className="card admin-modal" onClick={(e) => e.stopPropagation()}>
-                        <div className="admin-modal-head"><div><span className="admin-search-eyebrow">{t("admin.editUser.eyebrow")}</span><h3>{t("admin.editUser.title")}</h3><p>@{editingUser.username}</p></div><button className="admin-modal-close" onClick={() => setEditingUser(null)} aria-label={t("admin.close")}>×</button></div>
+                        <div className="admin-modal-head"><div><h3>{t("admin.editUser.title")}</h3><p>@{editingUser.username}</p></div><button className="admin-modal-close" onClick={() => setEditingUser(null)} aria-label={t("admin.close")}><Icon name="x" size={18} /></button></div>
                         <form onSubmit={saveUser} className="admin-user-form">
                             <div className="admin-form-grid">
                                 <label>{t("admin.editUser.username")}<input className="input" value={userForm.username} onChange={(e) => setUserForm({ ...userForm, username: e.target.value })} /></label>

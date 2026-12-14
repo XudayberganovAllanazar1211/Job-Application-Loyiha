@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { t } from "../i18n/index.js"
+import Icon from "./Icon"
 
 const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "")
 const MIN_SCALE = 1
@@ -155,8 +156,8 @@ export function ImageViewer({ images, index, onClose, onNavigate }) {
                         <button type="button" onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={view.scale <= MIN_SCALE} aria-label={t("create.viewer.zoomOut")} title={`${t("create.viewer.zoomOut")} (−)`}>−</button>
                         <button type="button" className="image-viewer-scale" onClick={() => setView(RESET_VIEW)} title={`${t("create.viewer.actualSize")} (0)`}>{Math.round(view.scale * 100)}%</button>
                         <button type="button" onClick={() => zoomBy(ZOOM_STEP)} disabled={view.scale >= MAX_SCALE} aria-label={t("create.viewer.zoomIn")} title={`${t("create.viewer.zoomIn")} (+)`}>+</button>
-                        <a href={src} target="_blank" rel="noopener noreferrer" aria-label={t("create.viewer.openOriginal")} title={t("create.viewer.openOriginalHint")}>↗</a>
-                        <button type="button" onClick={onClose} aria-label={t("create.viewer.close")} title={`${t("create.viewer.close")} (Esc)`}>×</button>
+                        <a href={src} target="_blank" rel="noopener noreferrer" aria-label={t("create.viewer.openOriginal")} title={t("create.viewer.openOriginalHint")}><Icon name="external" size={18} /></a>
+                        <button type="button" onClick={onClose} aria-label={t("create.viewer.close")} title={`${t("create.viewer.close")} (Esc)`}><Icon name="x" size={20} /></button>
                     </div>
                 </div>
 
@@ -177,8 +178,8 @@ export function ImageViewer({ images, index, onClose, onNavigate }) {
                     />
                     {count > 1 && (
                         <>
-                            <button type="button" className="image-viewer-nav prev" onPointerDown={stop} onDoubleClick={stop} onClick={() => go(-1)} aria-label={t("create.viewer.previous")}>‹</button>
-                            <button type="button" className="image-viewer-nav next" onPointerDown={stop} onDoubleClick={stop} onClick={() => go(1)} aria-label={t("create.viewer.next")}>›</button>
+                            <button type="button" className="image-viewer-nav prev" onPointerDown={stop} onDoubleClick={stop} onClick={() => go(-1)} aria-label={t("create.viewer.previous")}><Icon name="chevronLeft" size={26} /></button>
+                            <button type="button" className="image-viewer-nav next" onPointerDown={stop} onDoubleClick={stop} onClick={() => go(1)} aria-label={t("create.viewer.next")}><Icon name="chevronRight" size={26} /></button>
                         </>
                     )}
                 </div>

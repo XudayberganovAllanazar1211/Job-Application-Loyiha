@@ -39,8 +39,8 @@ test("isGroupedWith groups same sender within five minutes on the same day", () 
 test("messagePreview handles deleted, own and attachment-only messages", () => {
     assert.equal(messagePreview({ deleted: true, message: "secret" }), "Xabar o‘chirildi")
     assert.equal(messagePreview({ sender_id: 5, message: "Salom\nqalay" }, "5"), "Siz: Salom qalay")
-    assert.equal(messagePreview({ sender_id: 6, message: "", attachment_type: "image" }, "5"), "🖼 Rasm")
-    assert.equal(messagePreview({ sender_id: 6, message: "", attachment_type: "pdf", attachment_name: "a.pdf" }, "5"), "📎 a.pdf")
+    assert.equal(messagePreview({ sender_id: 6, message: "", attachment_type: "image" }, "5"), "Rasm")
+    assert.equal(messagePreview({ sender_id: 6, message: "", attachment_type: "pdf", attachment_name: "a.pdf" }, "5"), "a.pdf")
 })
 
 test("formatListTime and formatMessageDate use relative labels", () => {
@@ -76,7 +76,7 @@ test("Russian and English use their own words and Intl dates", () => {
         assert.equal(formatLastSeen(new Date(now.getTime() - 2 * 60000), now.getTime()), "2 минуты назад")
 
         setLanguage("en")
-        assert.equal(messagePreview({ sender_id: 6, message: "", attachment_type: "image" }, "5"), "🖼 Photo")
+        assert.equal(messagePreview({ sender_id: 6, message: "", attachment_type: "image" }, "5"), "Photo")
         assert.equal(formatMessageDate(new Date(2026, 2, 12, 1, 0), now), "Today")
         assert.equal(formatMessageDate(new Date(2025, 0, 5), now), "January 5, 2025")
         assert.equal(formatLastSeen(new Date(now.getTime() - 60000), now.getTime()), "1 minute ago")

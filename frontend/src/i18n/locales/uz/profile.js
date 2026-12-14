@@ -104,7 +104,7 @@ export default {
     "profile.skills.notFound": "Bunday xizmat topilmadi",
     "profile.skills.other": "Boshqa ko‘nikma...",
 
-    "profile.account.eyebrow": "HISOB HOLATI",
+    "profile.account.eyebrow": "Hisob holati",
     "profile.account.status": "Holat",
     "profile.account.active": "Faol",
     "profile.account.joined": "Ro‘yxatdan o‘tgan",

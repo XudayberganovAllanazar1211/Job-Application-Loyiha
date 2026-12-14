@@ -80,7 +80,7 @@ test("gettingStarted marks finished first steps", async () => {
 
 test("describeTransaction labels wallet rows and their direction", async () => {
     const { describeTransaction } = await import("./dashboardData.js")
-    assert.deepEqual(describeTransaction({ type: "payment_hold", amount: -1 }), { label: "Ish uchun to‘lov", icon: "🔒", amount: -1, incoming: false })
+    assert.deepEqual(describeTransaction({ type: "payment_hold", amount: -1 }), { label: "Ish uchun to‘lov", icon: "lock", amount: -1, incoming: false })
     assert.equal(describeTransaction({ type: "payment_release", amount: 0.98 }).incoming, true)
     assert.equal(describeTransaction({ type: "mystery", amount: 5 }).label, "Hamyondagi harakat")
 })

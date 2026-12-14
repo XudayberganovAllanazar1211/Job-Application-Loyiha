@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
+import Icon from "../components/Icon"
 import { api } from "../api"
 import JobCard from "../jobs/JobCard"
 import ReportJobPanel from "../jobs/ReportJobPanel"
@@ -118,9 +119,9 @@ export default function Dashboard() {
         <AppLayout title={heroTitle} subtitle={todayLabel()} hideHeader>
             <section className="db-hero">
                 <div className="db-hero-main">
-                    <span className="db-hero-date">{todayLabel()}</span>
                     <h1 className="db-hero-title">{heroTitle}</h1>
                     <p className="db-hero-text">
+                        <span className="db-hero-date">{todayLabel()}</span>
                         {loading
                             ? t("dashboard.hero.loading")
                             : todos.length
@@ -128,8 +129,8 @@ export default function Dashboard() {
                                 : t("dashboard.hero.allClear")}
                     </p>
                     <div className="db-hero-actions">
-                        <Link to="/create" className="db-hero-btn primary">＋ {t("dashboard.action.postJob")}</Link>
-                        <Link to="/jobs" className="db-hero-btn">{t("dashboard.action.findJob")} →</Link>
+                        <Link to="/create" className="btn btn-primary"><Icon name="plus" size={16} />{t("dashboard.action.postJob")}</Link>
+                        <Link to="/jobs" className="btn btn-secondary">{t("dashboard.action.findJob")}<Icon name="arrowRight" size={16} /></Link>
                     </div>
                 </div>
                 <div className="db-hero-metrics">
@@ -143,7 +144,7 @@ export default function Dashboard() {
                     </button>
                     <Link to="/profile" className="db-metric">
                         <span>{t("dashboard.metric.rating")}</span>
-                        <strong>{rating ? `${rating.toFixed(1)} ★` : t("dashboard.metric.noRating")}</strong>
+                        <strong>{rating ? <>{rating.toFixed(1)}<Icon name="star" size={15} filled className="db-metric-star" /></> : t("dashboard.metric.noRating")}</strong>
                     </Link>
                 </div>
             </section>
@@ -151,7 +152,7 @@ export default function Dashboard() {
             {notice && (
                 <div className={`notice ${notice.tone} db-notice`} role="status">
                     <span>{notice.text}</span>
-                    <button type="button" onClick={() => setNotice(null)} aria-label={t("dashboard.close")}>×</button>
+                    <button type="button" onClick={() => setNotice(null)} aria-label={t("dashboard.close")}><Icon name="x" size={16} /></button>
                 </div>
             )}
 
@@ -166,7 +167,7 @@ export default function Dashboard() {
                             <div className="db-skeleton-list">{[0, 1, 2].map((index) => <span key={index} className="skeleton" />)}</div>
                         ) : todos.length === 0 ? (
                             <div className="db-allclear">
-                                <span aria-hidden="true">✓</span>
+                                <Icon name="check" size={18} />
                                 <strong>{t("dashboard.todos.empty")}</strong>
                             </div>
                         ) : (
@@ -174,12 +175,12 @@ export default function Dashboard() {
                                 <ul className="db-todos">
                                     {visibleTodos.map((todo) => (
                                         <li key={todo.key} className={`db-todo tone-${todo.tone}`}>
-                                            <span className="db-todo-icon" aria-hidden="true">{todo.icon}</span>
+                                            <span className="db-todo-icon" aria-hidden="true"><Icon name={todo.icon} size={17} /></span>
                                             <span className="db-todo-text">
                                                 <strong>{todo.text}</strong>
                                                 {todo.hint && <small>{todo.hint}</small>}
                                             </span>
-                                            <Link className="db-todo-action" to={todo.to}>{todo.action} →</Link>
+                                            <Link className="db-todo-action" to={todo.to}>{todo.action}<Icon name="arrowRight" size={14} /></Link>
                                         </li>
                                     ))}
                                 </ul>
@@ -279,7 +280,7 @@ export default function Dashboard() {
                                     const info = describeTransaction(tx)
                                     return (
                                         <li key={`${tx.created_at}-${index}`}>
-                                            <span className={`db-tx-icon ${info.incoming ? "in" : "out"}`} aria-hidden="true">{info.icon}</span>
+                                            <span className={`db-tx-icon ${info.incoming ? "in" : "out"}`} aria-hidden="true"><Icon name={info.icon} size={16} /></span>
                                             <span className="db-tx-text">
                                                 <strong>{info.label}</strong>
                                                 <small>{tx.description || "—"} · {formatTimeAgo(tx.created_at)}</small>
@@ -293,9 +294,9 @@ export default function Dashboard() {
                             </ul>
                         ) : (
                             <div className="db-mini-empty">
-                                <span aria-hidden="true">👛</span>
+                                <span aria-hidden="true"><Icon name="wallet" size={20} /></span>
                                 <p>{t("dashboard.payments.empty")}</p>
-                                <Link to="/payments" className="db-link">{t("dashboard.action.topUp")} →</Link>
+                                <Link to="/payments" className="db-link">{t("dashboard.action.topUp")}<Icon name="arrowRight" size={14} /></Link>
                             </div>
                         )}
                     </section>
@@ -309,7 +310,7 @@ export default function Dashboard() {
                                 <strong>{fullName}</strong>
                                 <small>@{profile?.username || "—"} · {t("dashboard.profile.view")}</small>
                             </span>
-                            <span className="db-profile-go" aria-hidden="true">›</span>
+                            <span className="db-profile-go" aria-hidden="true"><Icon name="chevronRight" size={18} /></span>
                         </Link>
                         {completeness.percent < 100 && (
                             <Link to="/profile" className="db-profile-meter" title={t("dashboard.profile.missing", { items: completeness.missing.map((item) => item.label).join(", ") })}>
@@ -334,7 +335,7 @@ export default function Dashboard() {
                             <ul className="db-steps-list">
                                 {steps.map((step) => (
                                     <li key={step.key} className={step.done ? "done" : ""}>
-                                        <span className="db-step-check" aria-hidden="true">{step.done ? "✓" : ""}</span>
+                                        <span className="db-step-check" aria-hidden="true">{step.done && <Icon name="check" size={12} strokeWidth={3} />}</span>
                                         {step.done ? (
                                             <span className="db-step-text"><strong>{step.label}</strong></span>
                                         ) : (
@@ -375,7 +376,7 @@ export default function Dashboard() {
                             </div>
                         ) : (
                             <div className="db-mini-empty">
-                                <span aria-hidden="true">💬</span>
+                                <span aria-hidden="true"><Icon name="chat" size={20} /></span>
                                 <p>{t("dashboard.chats.empty")}</p>
                             </div>
                         )}
@@ -395,7 +396,7 @@ export default function Dashboard() {
                                         <button type="button" className="db-suggest-open" onClick={() => openJob(job)}>
                                             <span className="db-suggest-title">{job.title}</span>
                                             <span className="db-suggest-meta">
-                                                {score > 0 && <em>★ {t("dashboard.suggest.match")} · </em>}
+                                                {score > 0 && <em><Icon name="star" size={11} filled />{t("dashboard.suggest.match")} · </em>}
                                                 {formatMoney(job.price, job.currency)}{job.location ? ` · ${job.location}` : ""} · {formatTimeAgo(job.created_at)}
                                             </span>
                                         </button>
@@ -407,9 +408,9 @@ export default function Dashboard() {
                             </div>
                         ) : (
                             <div className="db-mini-empty">
-                                <span aria-hidden="true">🔎</span>
+                                <span aria-hidden="true"><Icon name="search" size={20} /></span>
                                 <p>{t("dashboard.suggest.empty")}{skills.length ? "" : ` ${t("dashboard.suggest.addSkills")}`}</p>
-                                <Link to="/jobs" className="db-link">{t("dashboard.suggest.allJobs")} →</Link>
+                                <Link to="/jobs" className="db-link">{t("dashboard.suggest.allJobs")}<Icon name="arrowRight" size={14} /></Link>
                             </div>
                         )}
                     </section>

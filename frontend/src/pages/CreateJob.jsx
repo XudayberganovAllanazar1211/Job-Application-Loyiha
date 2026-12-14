@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
+import Icon from "../components/Icon"
 import { api } from "../api"
 import { maxDeadlineIso, toIsoDate, todayIso } from "../deadline"
 import JobCard from "../jobs/JobCard"
@@ -594,7 +595,7 @@ export default function CreateJob() {
         >
             {draftRestored && (
                 <div className="cj-draft">
-                    <span>📝 {initialDraft?.savedAt ? t("create.draft.restoredAt", { date: formatDate(new Date(initialDraft.savedAt).toISOString()) }) : t("create.draft.restored")}</span>
+                    <span><Icon name="pencil" size={15} />{initialDraft?.savedAt ? t("create.draft.restoredAt", { date: formatDate(new Date(initialDraft.savedAt).toISOString()) }) : t("create.draft.restored")}</span>
                     <span className="cj-draft-actions">
                         <button type="button" onClick={() => setDraftRestored(false)}>{t("create.draft.continue")}</button>
                         <button type="button" onClick={discardDraft}>{t("create.draft.discard")}</button>
@@ -609,13 +610,13 @@ export default function CreateJob() {
                             {selectedServiceIds.map((id) => (
                                 <span className="cj-chip" key={id}>
                                     {serviceName(id)}
-                                    <button type="button" onClick={() => setSelectedServiceIds(selectedServiceIds.filter((serviceId) => serviceId !== id))} aria-label={t("create.service.remove", { name: serviceName(id) })}>×</button>
+                                    <button type="button" onClick={() => setSelectedServiceIds(selectedServiceIds.filter((serviceId) => serviceId !== id))} aria-label={t("create.service.remove", { name: serviceName(id) })}><Icon name="x" size={12} strokeWidth={2.5} /></button>
                                 </span>
                             ))}
                             {customServices.map((service, index) => (
                                 <span className="cj-chip custom" key={service}>
                                     {service}
-                                    <button type="button" onClick={() => setCustomServices(customServices.filter((_, i) => i !== index))} aria-label={t("create.service.remove", { name: service })}>×</button>
+                                    <button type="button" onClick={() => setCustomServices(customServices.filter((_, i) => i !== index))} aria-label={t("create.service.remove", { name: service })}><Icon name="x" size={12} strokeWidth={2.5} /></button>
                                 </span>
                             ))}
                         </div>
@@ -714,7 +715,7 @@ export default function CreateJob() {
                             />
                         </label>
                         <div className="cj-inline-tools">
-                            <button type="button" className="cj-link-btn" onClick={insertTemplate}>＋ {t("create.details.addSections")}</button>
+                            <button type="button" className="cj-link-btn" onClick={insertTemplate}><Icon name="plus" size={14} />{t("create.details.addSections")}</button>
                             {form.description.trim().length > 0 && form.description.trim().length < 30 && <span className="cj-soft">{t("create.details.charsLeft", { count: 30 - form.description.trim().length })}</span>}
                         </div>
                     </Section>
@@ -740,10 +741,10 @@ export default function CreateJob() {
                                             <img src={image.preview} alt={t("create.images.alt", { number: index + 1 })} />
                                             {index === 0 && <span className="cj-cover">{t("create.images.cover")}</span>}
                                             <div className="cj-image-tools">
-                                                <button type="button" onClick={() => moveImage(index, -1)} disabled={!canSwap(images[index], images[index - 1])} aria-label={t("create.images.moveLeft")}>‹</button>
-                                                {index > 0 && <button type="button" onClick={() => makeCover(index)} disabled={!canBeCover(image)} title={canBeCover(image) ? t("create.images.makeCover") : t("create.images.coverSavedOnly")} aria-label={t("create.images.makeCover")}>★</button>}
-                                                <button type="button" onClick={() => moveImage(index, 1)} disabled={!canSwap(images[index], images[index + 1])} aria-label={t("create.images.moveRight")}>›</button>
-                                                <button type="button" className="danger" onClick={() => removeImage(image.id)} aria-label={t("create.images.remove")}>×</button>
+                                                <button type="button" onClick={() => moveImage(index, -1)} disabled={!canSwap(images[index], images[index - 1])} aria-label={t("create.images.moveLeft")}><Icon name="chevronLeft" size={16} /></button>
+                                                {index > 0 && <button type="button" onClick={() => makeCover(index)} disabled={!canBeCover(image)} title={canBeCover(image) ? t("create.images.makeCover") : t("create.images.coverSavedOnly")} aria-label={t("create.images.makeCover")}><Icon name="star" size={15} /></button>}
+                                                <button type="button" onClick={() => moveImage(index, 1)} disabled={!canSwap(images[index], images[index + 1])} aria-label={t("create.images.moveRight")}><Icon name="chevronRight" size={16} /></button>
+                                                <button type="button" className="danger" onClick={() => removeImage(image.id)} aria-label={t("create.images.remove")}><Icon name="x" size={15} /></button>
                                             </div>
                                         </figure>
                                     ))}
@@ -751,7 +752,7 @@ export default function CreateJob() {
                             )}
                             {images.length < MAX_JOB_IMAGES && (
                                 <button type="button" className="cj-drop-btn" onClick={() => imageInputRef.current?.click()} disabled={imageProcessing}>
-                                    <span className="cj-drop-icon" aria-hidden="true">🖼</span>
+                                    <span className="cj-drop-icon" aria-hidden="true"><Icon name="image" size={22} /></span>
                                     <strong>{imageProcessing ? t("create.images.preparing") : t("create.images.add")}</strong>
                                     <span>{t("create.images.dropHint", { added: images.length, max: MAX_JOB_IMAGES })}</span>
                                 </button>
@@ -857,7 +858,7 @@ export default function CreateJob() {
                             <ul className="cj-checklist">
                                 {checklist.map((item) => (
                                     <li key={item.key} className={item.done ? "done" : ""}>
-                                        <span aria-hidden="true">{item.done ? "✓" : "○"}</span>
+                                        <span aria-hidden="true"><Icon name={item.done ? "check" : "circle"} size={13} strokeWidth={item.done ? 3 : 2} /></span>
                                         {item.label}{!item.required && <em> · {t("create.side.recommended")}</em>}
                                     </li>
                                 ))}

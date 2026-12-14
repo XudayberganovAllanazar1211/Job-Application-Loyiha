@@ -1,5 +1,6 @@
 import { JobCardImage } from "../components/JobImages"
 import DeadlineChip from "../components/DeadlineChip"
+import Icon from "../components/Icon"
 import { formatMoney, formatPrice, formatTimeAgo, jobServices, statusLabel } from "./jobFormat"
 import { t } from "../i18n/index.js"
 
@@ -41,7 +42,7 @@ export default function JobCard({
     const hasBadges = matchedSkills?.length > 0 || isMine || status !== "active"
     const badges = (
         <div className="jc-badges">
-            {matchedSkills?.length > 0 && <span className="jc-badge match">{t("jobs.card.match")}</span>}
+            {matchedSkills?.length > 0 && <span className="jc-badge match"><Icon name="star" size={11} filled />{t("jobs.card.match")}</span>}
             {isMine && <span className="jc-badge mine">{t("jobs.card.mine")}</span>}
             {status !== "active" && <span className={`jc-badge status-${status}`}>{statusLabel(status)}</span>}
         </div>
@@ -81,7 +82,7 @@ export default function JobCard({
                             onToggleSave(job.id)
                         }}
                     >
-                        {saved ? "★" : "☆"}
+                        <Icon name="star" size={17} filled={saved} />
                     </button>
                 )}
             </div>
@@ -97,10 +98,10 @@ export default function JobCard({
                 <h3 className="jc-title">{job.title || t("jobs.card.titlePlaceholder")}</h3>
                 <p className="jc-desc">{job.description || t("jobs.noDescription")}</p>
                 <div className="jc-meta">
-                    {job.location && <span title={t("jobs.card.locationTitle")}>📍 {job.location}</span>}
+                    {job.location && <span title={t("jobs.card.locationTitle")}><Icon name="pin" size={13} />{job.location}</span>}
                     {Number.isFinite(nearbyDistance) && (
                         <span title={t("jobs.card.distanceTitle")}>
-                            ↗ {nearbyDistance < 1
+                            <Icon name="arrowRight" size={13} />{nearbyDistance < 1
                                 ? t("jobs.card.meters", { value: Math.round(nearbyDistance * 1000) })
                                 : t("jobs.card.kilometers", { value: formatPrice(nearbyDistance.toFixed(1)) })}
                         </span>
@@ -113,11 +114,11 @@ export default function JobCard({
                             rel="noreferrer"
                             onClick={(event) => event.stopPropagation()}
                         >
-                            {t("jobs.card.showOnMap")}
+                            {t("jobs.card.showOnMap")}<Icon name="external" size={12} />
                         </a>
                     )}
-                    <span title={job.created_at || ""}>🕒 {preview ? t("jobs.time.justNow") : formatTimeAgo(job.created_at)}</span>
-                    {!preview && status === "active" && <span>💬 {proposals ? t("jobs.proposalCount", { count: proposals }) : t("jobs.card.noProposals")}</span>}
+                    <span title={job.created_at || ""}><Icon name="clock" size={13} />{preview ? t("jobs.time.justNow") : formatTimeAgo(job.created_at)}</span>
+                    {!preview && status === "active" && <span><Icon name="chat" size={13} />{proposals ? t("jobs.proposalCount", { count: proposals }) : t("jobs.card.noProposals")}</span>}
                 </div>
                 {matchedSkills?.length > 0 && <div className="jc-match">{t("jobs.card.matched", { skills: matchedSkills.join(", ") })}</div>}
             </div>
@@ -150,7 +151,7 @@ export default function JobCard({
                         }}
                         onKeyDown={(event) => event.stopPropagation()}
                     >
-                        {t("jobs.actions.report")}
+                        <Icon name="flag" size={14} />{t("jobs.actions.report")}
                     </button>
                 )}
             </div>

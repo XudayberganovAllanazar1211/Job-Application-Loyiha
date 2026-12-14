@@ -104,7 +104,7 @@ export default {
     "profile.skills.notFound": "No matching services",
     "profile.skills.other": "Another skill...",
 
-    "profile.account.eyebrow": "ACCOUNT STATUS",
+    "profile.account.eyebrow": "Account status",
     "profile.account.status": "Status",
     "profile.account.active": "Active",
     "profile.account.joined": "Joined",

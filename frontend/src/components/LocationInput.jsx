@@ -189,7 +189,7 @@ export default function LocationInput({
                                     {option.context && <small className="fj-location-option-detail">{option.context}</small>}
                                 </span>
                                 {option.kind && <span className="fj-location-option-kind">{locationKindLabel(option.kind)}</span>}
-                                {index === activeIndex && <span className="fj-location-option-enter" aria-hidden="true">Enter ↵</span>}
+                                {index === activeIndex && <span className="fj-location-option-enter" aria-hidden="true">Enter</span>}
                             </button>
                         ))}
                         {["waiting", "loading"].includes(searchState) && <div className="fj-location-search-status" role="status">{t("create.location.searchingMore")}</div>}

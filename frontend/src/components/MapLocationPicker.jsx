@@ -5,6 +5,7 @@ import { api } from "../api"
 import { getUsableLocationFallback, resolveLocationCoordinates } from "./locationResolver"
 import { locationKindLabel } from "./locationUtils"
 import { t } from "../i18n/index.js"
+import Icon from "./Icon"
 
 const DEFAULT_CENTER = [41.2995, 69.2401]
 
@@ -229,11 +230,10 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
             <section className="fj-map-dialog" role="dialog" aria-modal="true" aria-labelledby="fj-map-title">
                 <header className="fj-map-header">
                     <div className="fj-map-heading">
-                        <span className="fj-map-kicker">FINJOB • {t("create.map.kicker")}</span>
                         <h2 id="fj-map-title">{t("create.map.title")}</h2>
                         <p>{t("create.map.hint")}</p>
                     </div>
-                    <button type="button" className="fj-map-close" onClick={onClose} aria-label={t("create.map.close")}>×</button>
+                    <button type="button" className="fj-map-close" onClick={onClose} aria-label={t("create.map.close")}><Icon name="x" size={18} /></button>
                 </header>
 
                 <div className="fj-map-search-row">
@@ -249,7 +249,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
                             autoComplete="off"
                         />
                         {searchQuery && (
-                            <button type="button" className="fj-map-search-clear" onClick={() => setSearchQuery("")} aria-label={t("create.map.clearSearch")}>×</button>
+                            <button type="button" className="fj-map-search-clear" onClick={() => setSearchQuery("")} aria-label={t("create.map.clearSearch")}><Icon name="x" size={15} /></button>
                         )}
                         {visibleResults.length > 0 && (
                             <div className="fj-map-search-results">
@@ -306,7 +306,7 @@ export default function MapLocationPicker({ open, initialQuery = "", initialPosi
                     <div className="fj-map-footer-actions">
                         <button type="button" className="fj-map-cancel" onClick={onClose}>{t("create.map.cancel")}</button>
                         <button type="button" className="fj-map-confirm" onClick={confirmSelection} disabled={!position || resolving || (needsManualLocation && !getUsableLocationFallback(manualLocation))}>
-                            {resolving ? t("create.map.resolving") : t("create.map.confirm")} <span aria-hidden="true">→</span>
+                            {resolving ? t("create.map.resolving") : t("create.map.confirm")}<Icon name="arrowRight" size={16} />
                         </button>
                     </div>
                 </footer>

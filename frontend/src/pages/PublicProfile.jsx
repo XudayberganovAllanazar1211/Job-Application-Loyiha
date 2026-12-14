@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
+import Icon from "../components/Icon"
 import { api } from "../api"
 import { getLanguage, getLocale, t } from "../i18n/index.js"
 
@@ -114,42 +115,43 @@ export default function PublicProfile() {
                                         else setNotice(result?.msg || t("profile.public.favoriteFailed"))
                                     }}
                                 >
-                                    {favorited ? `★ ${t("profile.public.saved")}` : `☆ ${t("profile.public.save")}`}
+                                    <Icon name="star" size={15} filled={favorited} />
+                                    {favorited ? t("profile.public.saved") : t("profile.public.save")}
                                 </button>
                             </div>
                         </section>
 
                         <section className="profile-stat-grid">
                             <div className="profile-stat card">
-                                <span className="profile-stat-icon">01</span>
+                                <span className="profile-stat-icon" aria-hidden="true"><Icon name="briefcase" size={17} /></span>
                                 <div>
                                     <div className="stat-label">{t("profile.stats.posted")}</div>
                                     <div className="stat-value">{profile.created_jobs_count}</div>
                                 </div>
                             </div>
                             <div className="profile-stat card">
-                                <span className="profile-stat-icon">02</span>
+                                <span className="profile-stat-icon" aria-hidden="true"><Icon name="check" size={17} /></span>
                                 <div>
                                     <div className="stat-label">{t("profile.stats.completed")}</div>
                                     <div className="stat-value">{profile.completed_jobs_count}</div>
                                 </div>
                             </div>
                             <div className="profile-stat card">
-                                <span className="profile-stat-icon">03</span>
+                                <span className="profile-stat-icon" aria-hidden="true"><Icon name="star" size={17} /></span>
                                 <div>
                                     <div className="stat-label">{t("profile.stats.rating")}</div>
-                                    <div className="stat-value">{Number(profile.avg_rating || 0).toFixed(1)} <small>★</small></div>
+                                    <div className="stat-value">{Number(profile.avg_rating || 0).toFixed(1)}</div>
                                 </div>
                             </div>
                             <div className="profile-stat card">
-                                <span className="profile-stat-icon">04</span>
+                                <span className="profile-stat-icon" aria-hidden="true"><Icon name="trophy" size={17} /></span>
                                 <div>
                                     <div className="stat-label">{t("profile.stats.successRate")}</div>
                                     <div className="stat-value profile-stat-small">{Number(profile.success_rate || 0).toFixed(0)}%</div>
                                 </div>
                             </div>
                             <div className="profile-stat card">
-                                <span className="profile-stat-icon">05</span>
+                                <span className="profile-stat-icon" aria-hidden="true"><Icon name="clock" size={17} /></span>
                                 <div>
                                     <div className="stat-label">{t("profile.stats.onFinJob")}</div>
                                     <div className="stat-value profile-stat-small">{getMembershipDuration(profile.created_at)}</div>
@@ -161,7 +163,6 @@ export default function PublicProfile() {
                             <section className="card">
                                 <div className="profile-section-head">
                                     <div>
-                                        <span className="profile-eyebrow">{t("profile.info.eyebrow")}</span>
                                         <h3 className="section-title">{t("profile.info.title")}</h3>
                                     </div>
                                     <span className="profile-status">{t("profile.viewOnly")}</span>
@@ -210,7 +211,6 @@ export default function PublicProfile() {
                                 <section className="card">
                                     <div className="profile-section-head">
                                         <div>
-                                            <span className="profile-eyebrow">{t("profile.skills.eyebrow")}</span>
                                             <h3 className="section-title">{t("profile.skills.title")}</h3>
                                         </div>
                                         <span className="profile-count">{skills.length}</span>
@@ -231,7 +231,7 @@ export default function PublicProfile() {
                                 </section>
 
                                 <section className="card profile-info-card">
-                                    <span className="profile-eyebrow">{t("profile.account.eyebrow")}</span>
+                                    <h3 className="section-title">{t("profile.account.eyebrow")}</h3>
                                     <div className="profile-info-row">
                                         <span>{t("profile.account.status")}</span>
                                         <strong><i className="profile-online-dot" /> {t("profile.account.active")}</strong>
@@ -251,7 +251,6 @@ export default function PublicProfile() {
                     <section className="card" style={{ marginTop: 18 }}>
                         <div className="profile-section-head">
                             <div>
-                                <span className="profile-eyebrow">{t("profile.portfolio.eyebrow")}</span>
                                 <h3 className="section-title">{t("profile.portfolio.title")}</h3>
                             </div>
                             <span className="profile-count">{Array.isArray(profile.portfolio) ? profile.portfolio.length : 0}</span>
@@ -272,12 +271,12 @@ export default function PublicProfile() {
                                         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 8 }}>
                                             {item.url && (
                                                 <a href={item.url} target="_blank" rel="noreferrer">
-                                                    {t("profile.portfolio.viewProject")} →
+                                                    {t("profile.portfolio.viewProject")}<Icon name="external" size={13} />
                                                 </a>
                                             )}
                                             {item.file_url && (
                                                 <a href={(import.meta.env.VITE_API_URL || "http://localhost:5000") + item.file_url} target="_blank" rel="noreferrer">
-                                                    {item.file_name || t("profile.portfolio.openFile")} →
+                                                    {item.file_name || t("profile.portfolio.openFile")}<Icon name="external" size={13} />
                                                 </a>
                                             )}
                                         </div>

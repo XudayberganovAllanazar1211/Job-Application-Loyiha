@@ -104,7 +104,7 @@ export default {
     "profile.skills.notFound": "Такой услуги нет",
     "profile.skills.other": "Другой навык...",
 
-    "profile.account.eyebrow": "СТАТУС АККАУНТА",
+    "profile.account.eyebrow": "Статус аккаунта",
     "profile.account.status": "Статус",
     "profile.account.active": "Активен",
     "profile.account.joined": "Регистрация",

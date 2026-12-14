@@ -230,7 +230,7 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
                             {unreadNotifications > 0 && (
                                 <button type="button" className="notification-mark-all" onClick={markAllNotificationsRead}>{t("layout.notifications.markAllRead")}</button>
                             )}
-                            <button type="button" aria-label={t("layout.close")} onClick={() => setShowNotifications(false)}>×</button>
+                            <button type="button" aria-label={t("layout.close")} onClick={() => setShowNotifications(false)}><Icon name="x" size={16} /></button>
                         </div>
                     </div>
                     <div className="notification-list">
@@ -299,7 +299,7 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
                                             {theme === "dark" ? t("layout.theme.light") : t("layout.theme.dark")}
                                         </button>
                                         <button type="button" role="menuitemcheckbox" aria-checked={newYear} className="account-menu-item" onClick={toggleNewYear}>
-                                            <span aria-hidden="true">🎄</span>
+                                            <Icon name="tree" size={16} />
                                             {newYear ? t("common.newYear.turnOff") : t("common.newYear.turnOn")}
                                         </button>
                                         <div className="account-menu-item account-menu-lang">
@@ -342,11 +342,8 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
                 <div className="mobile-menu-backdrop" onClick={() => setShowMobileMenu(false)}>
                     <div id="finjob-mobile-menu" className="mobile-menu-sheet" role="dialog" aria-modal="true" aria-label={t("layout.mobile.sheetLabel")} onClick={(event) => event.stopPropagation()}>
                         <div className="mobile-menu-head">
-                            <div>
-                                <span className="profile-eyebrow">FINJOB</span>
-                                <h2>{t("layout.mobile.title")}</h2>
-                            </div>
-                            <button type="button" className="mobile-menu-close" onClick={() => setShowMobileMenu(false)} aria-label={t("layout.mobile.close")}>×</button>
+                            <h2>{t("layout.mobile.title")}</h2>
+                            <button type="button" className="mobile-menu-close" onClick={() => setShowMobileMenu(false)} aria-label={t("layout.mobile.close")}><Icon name="x" size={18} /></button>
                         </div>
                         <div className="mobile-menu-grid">
                             <NavLink to="/conversations" className="mobile-menu-link"><Icon name="chat" /> <span>{t("layout.nav.chats")}{unreadMessages > 0 ? ` (${unreadMessages})` : ""}</span></NavLink>
@@ -363,7 +360,7 @@ export default function AppLayout({ title, subtitle, children, fullBleed = false
                             {theme === "dark" ? t("layout.theme.light") : t("layout.theme.dark")}
                         </button>
                         <button type="button" className="btn btn-secondary mobile-menu-theme" aria-pressed={newYear} onClick={toggleNewYear}>
-                            <span aria-hidden="true">🎄</span> {newYear ? t("common.newYear.turnOff") : t("common.newYear.turnOn")}
+                            <Icon name="tree" size={16} />{newYear ? t("common.newYear.turnOff") : t("common.newYear.turnOn")}
                         </button>
                         <LanguageSwitcher className="mobile-menu-lang" />
                         <button type="button" className="btn btn-danger mobile-menu-logout" onClick={logout}>{t("layout.account.signOut")}</button>

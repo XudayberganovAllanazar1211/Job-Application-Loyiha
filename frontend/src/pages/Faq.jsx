@@ -62,7 +62,6 @@ export default function Faq() {
                     <Link className="link" to="/">{t("legal.backHome")}</Link>
                 </div>
                 <article className="legal-card faq-card">
-                    <span className="legal-eyebrow">{t("legal.faq.eyebrow")}</span>
                     <h1>{t("legal.faq.title")}</h1>
                     <p className="faq-intro">{t("legal.faq.intro")}</p>
 

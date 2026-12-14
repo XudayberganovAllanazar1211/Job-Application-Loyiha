@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
+import Icon from "../components/Icon"
 import { api } from "../api"
 import { JobImageGallery } from "../components/JobImages"
 import JobCard from "../jobs/JobCard"
@@ -86,7 +87,7 @@ function PersonRow({ role, name, username, isYou, onOpen }) {
                 <small>{isYou ? t("jobs.detail.roleYou", { role }) : role}</small>
                 <strong>{name}</strong>
             </span>
-            {username && <span className="jd-person-go" aria-hidden="true">›</span>}
+            {username && <span className="jd-person-go" aria-hidden="true"><Icon name="chevronRight" size={18} /></span>}
         </button>
     )
 }
@@ -545,7 +546,7 @@ export default function Jobs() {
                 : minPrice !== "" ? t("jobs.filter.price.from", { min: formatAmount(minPrice) }) : t("jobs.filter.price.upTo", { max: formatAmount(maxPrice) }),
             clear: () => setPriceRange("", "")
         },
-        locationFilter.trim() && { key: "location", label: `📍 ${locationFilter.trim()}`, clear: () => setLocationFilter("") },
+        locationFilter.trim() && { key: "location", label: locationFilter.trim(), clear: () => setLocationFilter("") },
         timeFilter !== "all" && { key: "time", label: t(TIME_LABELS[timeFilter]), clear: () => setTimeFilter("all") },
         deadlineFilter !== "all" && { key: "deadline", label: t(DEADLINE_LABELS[deadlineFilter]), clear: () => setDeadlineFilter("all") },
         ownerFilter !== "all" && { key: "owner", label: t(OWNER_LABELS[ownerFilter]), clear: () => setOwnerFilter("all") },
@@ -560,7 +561,7 @@ export default function Jobs() {
 
     // Always-visible one-click toggles for the most common filters.
     const quickFilters = [
-        { key: "saved", label: t("jobs.filter.savedChip"), active: savedOnly, toggle: () => setSavedOnly(!savedOnly) },
+        { key: "saved", icon: "star", label: t("jobs.filter.savedChip"), active: savedOnly, toggle: () => setSavedOnly(!savedOnly) },
         { key: "today", label: t("jobs.filter.time.todayChip"), active: timeFilter === "today", toggle: () => setTimeFilter(timeFilter === "today" ? "all" : "today") },
         { key: "urgent", label: t("jobs.filter.deadline.threeDays"), active: deadlineFilter === "three_days", toggle: () => setDeadlineFilter(deadlineFilter === "three_days" ? "all" : "three_days") },
         { key: "noproposals", label: t("jobs.filter.proposals.noneChip"), active: proposalFilter === "none", toggle: () => setProposalFilter(proposalFilter === "none" ? "all" : "none") },
@@ -836,7 +837,7 @@ export default function Jobs() {
                                     {selectedServices.length > 0 && (
                                         <div className="jobs-selected-services">
                                             {selectedServices.map((service) => (
-                                                <button type="button" className="jobs-selected-chip" key={service} onClick={() => removeServiceFilter(service)}>{service} ×</button>
+                                                <button type="button" className="jobs-selected-chip" key={service} onClick={() => removeServiceFilter(service)}>{service}<Icon name="x" size={13} /></button>
                                             ))}
                                             <button type="button" className="jobs-clear-services" onClick={clearServiceFilters}>{t("jobs.filter.clear")}</button>
                                         </div>
@@ -990,6 +991,7 @@ export default function Jobs() {
                             aria-pressed={item.active}
                             onClick={item.toggle}
                         >
+                            {item.icon && <Icon name={item.icon} size={13} filled={item.active} />}
                             {item.label}
                         </button>
                     ))}
@@ -998,7 +1000,7 @@ export default function Jobs() {
                     <span>{withBold(t("jobs.filter.count", { count: jobs.length }), "shown", filtered.length)}</span>
                     {activeFilters.map((item) => (
                         <button type="button" key={item.key} className="jobs-active-chip" onClick={item.clear} aria-label={t("jobs.filter.removeChip", { label: item.label })}>
-                            {item.label} <span aria-hidden="true">×</span>
+                            {item.label}<Icon name="x" size={13} />
                         </button>
                     ))}
                     {hasSearchOrFilters && <button type="button" className="jobs-clear-inline" onClick={() => { clearAllFilters(); setSearch("") }}>{t("jobs.filter.clearAll")}</button>}
@@ -1035,7 +1037,6 @@ export default function Jobs() {
                                 <section className="jobs-for-you">
                                     <div className="jobs-section-head">
                                         <div>
-                                            <span className="jobs-kicker">{t("jobs.forYou.kicker")}</span>
                                             <h2>{t("jobs.forYou.title")}</h2>
                                         </div>
                                         <span className="jobs-count-pill">{t("jobs.forYou.count", { count: recommendationData.recommended.length })}</span>
@@ -1098,7 +1099,7 @@ export default function Jobs() {
                                 </div>
                                 {!pagedRanked.length && (
                                     <div className="jobs-empty">
-                                        <span className="jobs-empty-icon" aria-hidden="true">🔎</span>
+                                        <span className="jobs-empty-icon" aria-hidden="true"><Icon name="search" size={22} /></span>
                                         <strong>{hasSearchOrFilters ? t("jobs.empty.filteredTitle") : t("jobs.empty.title")}</strong>
                                         <span>{hasSearchOrFilters ? t("jobs.empty.filteredText") : t("jobs.empty.text")}</span>
                                         {hasSearchOrFilters
@@ -1119,10 +1120,10 @@ export default function Jobs() {
                                         </div>
                                         <div className="jobs-page-summary">{t("jobs.pagination.summary", { page, total: totalPages })}</div>
                                         <div className="jobs-page-controls">
-                                            <button className="btn btn-secondary" disabled={page === 1} onClick={() => setCurrentPage(Math.max(1, page - 1))} aria-label={t("jobs.pagination.prev")}>‹</button>
+                                            <button className="btn btn-secondary" disabled={page === 1} onClick={() => setCurrentPage(Math.max(1, page - 1))} aria-label={t("jobs.pagination.prev")}><Icon name="chevronLeft" size={16} /></button>
                                             <input className="input jobs-page-number" type="number" min="1" max={totalPages} value={page} aria-label={t("jobs.pagination.number")} onChange={(e) => { const next = Number(e.target.value); if (Number.isFinite(next)) setCurrentPage(Math.min(totalPages, Math.max(1, next))) }} />
                                             <span className="jobs-page-total">/ {totalPages}</span>
-                                            <button className="btn btn-secondary" disabled={page === totalPages} onClick={() => setCurrentPage(Math.min(totalPages, page + 1))} aria-label={t("jobs.pagination.next")}>›</button>
+                                            <button className="btn btn-secondary" disabled={page === totalPages} onClick={() => setCurrentPage(Math.min(totalPages, page + 1))} aria-label={t("jobs.pagination.next")}><Icon name="chevronRight" size={16} /></button>
                                         </div>
                                     </div>
                                 )}
@@ -1134,7 +1135,7 @@ export default function Jobs() {
                 <aside className="card jobs-detail-panel jd" aria-label={t("jobs.detail.label")}>
                     {!activeJobDetails ? (
                         <div className="jd-empty">
-                            <span className="jobs-empty-icon" aria-hidden="true">📋</span>
+                            <span className="jobs-empty-icon" aria-hidden="true"><Icon name="clipboard" size={22} /></span>
                             <strong>{t("jobs.detail.emptyTitle")}</strong>
                             <span>{t("jobs.detail.emptyText")}</span>
                         </div>
@@ -1155,9 +1156,9 @@ export default function Jobs() {
                                         <EditedChip editedAt={activeJobDetails.edited_at} />
                                     </div>
                                     <div className="jd-meta">
-                                        {activeJobDetails.location && <span>📍 {activeJobDetails.location}</span>}
-                                        <span title={activeJobDetails.created_at || ""}>🕒 {formatTimeAgo(activeJobDetails.created_at)}</span>
-                                        {detailStatus === "active" && <span>💬 {t("jobs.proposalCount", { count: Number(activeJobDetails.proposal_count ?? proposals.filter((item) => item.status === "pending").length) || 0 })}</span>}
+                                        {activeJobDetails.location && <span><Icon name="pin" size={14} />{activeJobDetails.location}</span>}
+                                        <span title={activeJobDetails.created_at || ""}><Icon name="clock" size={14} />{formatTimeAgo(activeJobDetails.created_at)}</span>
+                                        {detailStatus === "active" && <span><Icon name="chat" size={14} />{t("jobs.proposalCount", { count: Number(activeJobDetails.proposal_count ?? proposals.filter((item) => item.status === "pending").length) || 0 })}</span>}
                                     </div>
                                     <div className="jd-tools">
                                         <button
@@ -1166,9 +1167,11 @@ export default function Jobs() {
                                             onClick={() => toggleFavoriteJob(activeJobDetails.id)}
                                             aria-pressed={favoriteJobIds.includes(Number(activeJobDetails.id))}
                                         >
+                                            <Icon name="star" size={14} filled={favoriteJobIds.includes(Number(activeJobDetails.id))} />
                                             {favoriteJobIds.includes(Number(activeJobDetails.id)) ? t("jobs.detail.saved") : t("jobs.detail.save")}
                                         </button>
                                         <button type="button" className="jd-tool" onClick={() => shareJob(activeJobDetails)}>
+                                            <Icon name={typeof navigator !== "undefined" && navigator.share ? "share" : "link"} size={14} />
                                             {typeof navigator !== "undefined" && navigator.share ? t("jobs.detail.share") : t("jobs.detail.copyLink")}
                                         </button>
                                     </div>
@@ -1214,8 +1217,8 @@ export default function Jobs() {
                                     </div>
                                     {detailStatus === "accepted" && (
                                         <div className="jd-progress">
-                                            <span className={activeJobDetails.owner_finished ? "done" : ""}>{activeJobDetails.owner_finished ? "✓" : "○"} {t("jobs.detail.clientFinished")}</span>
-                                            <span className={activeJobDetails.worker_finished ? "done" : ""}>{activeJobDetails.worker_finished ? "✓" : "○"} {t("jobs.detail.workerFinished")}</span>
+                                            <span className={activeJobDetails.owner_finished ? "done" : ""}><Icon name={activeJobDetails.owner_finished ? "check" : "circle"} size={14} />{t("jobs.detail.clientFinished")}</span>
+                                            <span className={activeJobDetails.worker_finished ? "done" : ""}><Icon name={activeJobDetails.worker_finished ? "check" : "circle"} size={14} />{t("jobs.detail.workerFinished")}</span>
                                         </div>
                                     )}
                                 </section>
@@ -1245,14 +1248,14 @@ export default function Jobs() {
                                                             <span className="jd-avatar" aria-hidden="true">{initials(personName(proposal.first_name, proposal.last_name, proposal.username))}</span>
                                                             <span className="jd-person-text">
                                                                 <strong>{personName(proposal.first_name, proposal.last_name, proposal.username)}</strong>
-                                                                <small>@{proposal.username} · {Number(proposal.average_rating || 0).toFixed(1)} ★</small>
+                                                                <small>@{proposal.username} · <span className="jd-rating">{Number(proposal.average_rating || 0).toFixed(1)}<Icon name="star" size={11} filled /></span></small>
                                                             </span>
                                                             <strong className="jd-proposal-price">{formatMoney(proposal.price)}</strong>
                                                         </div>
                                                         <div className="jd-proposal-tags">
                                                             {proposalBadges.cheapestId === proposal.id && <span className="jd-flag cheap">{t("jobs.proposals.cheapest")}</span>}
                                                             {proposalBadges.topRatedId === proposal.id && <span className="jd-flag rated">{t("jobs.proposals.topRated")}</span>}
-                                                            <span>⏳ {proposal.deadline ? formatDate(proposal.deadline) : "—"}</span>
+                                                            <span><Icon name="hourglass" size={12} />{proposal.deadline ? formatDate(proposal.deadline) : "—"}</span>
                                                             {proposal.status !== "pending" && <span>{PROPOSAL_STATUS_LABELS[proposal.status] ? t(PROPOSAL_STATUS_LABELS[proposal.status]) : proposal.status}</span>}
                                                         </div>
                                                         {proposal.message && <p className="jd-proposal-msg">{proposal.message}</p>}
@@ -1308,11 +1311,11 @@ export default function Jobs() {
                                 {detailCanPropose && <button className="btn btn-primary" onClick={() => openProposalModal(activeJobDetails)}>{myProposal?.status === "pending" ? t("jobs.actions.editProposal") : t("jobs.actions.sendProposal")}</button>}
                                 {detailIsMyJob && detailStatus === "payment_pending" && <button className="btn btn-primary" onClick={() => navigate(`/payments/job/${activeJobDetails.id}`)}>{t("jobs.actions.pay")}</button>}
                                 {detailCanFinish && detailIsParticipant && <button className="btn btn-success" disabled={actionJobId === activeJobDetails.id} onClick={() => detailIsWorker ? finishJobWorker(activeJobDetails.id) : finishJobSeeker(activeJobDetails)}>{actionJobId === activeJobDetails.id ? t("jobs.actions.finishing") : t("jobs.actions.finish")}</button>}
-                                {detailIsParticipant && <button className="btn btn-secondary" onClick={() => navigate(`/chat/${activeJobDetails.id}`, { state: { job: activeJobDetails } })}>{t("jobs.actions.chat")}</button>}
-                                {detailIsParticipant && detailStatus === "finished" && <button className="btn btn-secondary" onClick={() => navigate(`/rating/${activeJobDetails.id}`, { state: { job: activeJobDetails } })}>{t("jobs.actions.rate")}</button>}
-                                {detailIsMyJob && detailStatus === "active" && <button className="btn btn-secondary" onClick={() => navigate(`/jobs/${activeJobDetails.id}/edit`)}>{t("jobs.actions.edit")}</button>}
+                                {detailIsParticipant && <button className="btn btn-secondary" onClick={() => navigate(`/chat/${activeJobDetails.id}`, { state: { job: activeJobDetails } })}><Icon name="chat" size={16} />{t("jobs.actions.chat")}</button>}
+                                {detailIsParticipant && detailStatus === "finished" && <button className="btn btn-secondary" onClick={() => navigate(`/rating/${activeJobDetails.id}`, { state: { job: activeJobDetails } })}><Icon name="star" size={16} />{t("jobs.actions.rate")}</button>}
+                                {detailIsMyJob && detailStatus === "active" && <button className="btn btn-secondary" onClick={() => navigate(`/jobs/${activeJobDetails.id}/edit`)}><Icon name="pencil" size={16} />{t("jobs.actions.edit")}</button>}
                                 {detailIsMyJob && detailCanFinish && <button className="btn btn-warn" onClick={() => cancelWorker(activeJobDetails)}>{t("jobs.actions.replaceWorker")}</button>}
-                                {detailCanReport && <button className="btn btn-secondary" onClick={() => setReportJobId(reportJobId === activeJobDetails.id ? null : activeJobDetails.id)}>{t("jobs.actions.report")}</button>}
+                                {detailCanReport && <button className="btn btn-secondary" onClick={() => setReportJobId(reportJobId === activeJobDetails.id ? null : activeJobDetails.id)}><Icon name="flag" size={16} />{t("jobs.actions.report")}</button>}
                                 {detailIsWorker && detailStatus === "payment_pending" && <span className="jd-note">{t("jobs.actions.waitingPayment")}</span>}
                                 {detailIsParticipant && detailStatus === "accepted" && Boolean(activeJobDetails.owner_finished || activeJobDetails.worker_finished) && <span className="jd-note">{t("jobs.actions.waitingOtherSide")}</span>}
                             </div>
@@ -1339,11 +1342,10 @@ export default function Jobs() {
                     <div className="card" style={{ width: "min(560px, 100%)", margin: 0, maxHeight: "90vh", overflow: "auto" }}>
                         <div className="section-toolbar">
                             <div className="page-head">
-                                <span className="profile-eyebrow">{proposalModalExisting ? t("jobs.proposalForm.editEyebrow") : t("jobs.proposalForm.sendEyebrow")}</span>
                                 <h2>{proposalModalJob.title}</h2>
                                 <p className="muted">{proposalModalExisting ? t("jobs.proposalForm.editHint") : t("jobs.proposalForm.sendHint")}</p>
                             </div>
-                            <button className="btn btn-secondary" type="button" aria-label={t("jobs.proposalForm.close")} onClick={() => setProposalModalJob(null)}>×</button>
+                            <button className="btn btn-secondary" type="button" aria-label={t("jobs.proposalForm.close")} onClick={() => setProposalModalJob(null)}><Icon name="x" size={16} /></button>
                         </div>
                         <form onSubmit={submitProposal} className="form">
                             <label className="field">

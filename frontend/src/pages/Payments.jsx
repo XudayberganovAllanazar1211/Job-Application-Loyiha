@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
+import Icon from "../components/Icon"
 import { api } from "../api"
 import { formatDate, formatMoney, formatTimeAgo } from "../jobs/jobFormat"
 import { describeTransaction } from "../dashboard/dashboardData"
@@ -39,7 +40,7 @@ function PaymentSteps({ status }) {
         <ol className="pay-steps" aria-label={t("payments.steps.label")}>
             {PAYMENT_STEPS.map((labelKey, index) => (
                 <li key={labelKey} className={index < reached ? "done" : index === reached ? "current" : ""}>
-                    <span className="pay-step-dot" aria-hidden="true">{index < reached ? "✓" : index + 1}</span>
+                    <span className="pay-step-dot" aria-hidden="true">{index < reached ? <Icon name="check" size={13} strokeWidth={3} /> : index + 1}</span>
                     <span>{t(labelKey)}</span>
                 </li>
             ))}
@@ -218,7 +219,7 @@ export default function Payments() {
 
                         {status === "released" ? (
                             <div className="pay-result done">
-                                <span aria-hidden="true">✓</span>
+                                <span aria-hidden="true"><Icon name="check" size={20} /></span>
                                 <div>
                                     <strong>{t("payments.result.released.title")}</strong>
                                     <p>{t("payments.result.released.text")}</p>
@@ -226,7 +227,7 @@ export default function Payments() {
                             </div>
                         ) : status === "refunded" ? (
                             <div className="pay-result refund">
-                                <span aria-hidden="true">↩</span>
+                                <span aria-hidden="true"><Icon name="undo" size={20} /></span>
                                 <div>
                                     <strong>{t("payments.result.refunded.title")}</strong>
                                     <p>{t("payments.result.refunded.text")}</p>
@@ -234,7 +235,7 @@ export default function Payments() {
                             </div>
                         ) : status === "held" || status === "paid" ? (
                             <div className="pay-result held">
-                                <span aria-hidden="true">🔒</span>
+                                <span aria-hidden="true"><Icon name="lock" size={20} /></span>
                                 <div>
                                     <strong>{t("payments.result.held.title", { amount: formatMoney(amount) })}</strong>
                                     <p>{t("payments.result.held.text")}</p>
@@ -279,7 +280,7 @@ export default function Payments() {
                     <aside className="pay-card pay-side">
                         <span className="pay-kicker">{isTest ? t("payments.balance.test") : t("payments.balance.real")}</span>
                         <strong className="pay-balance">{formatMoney(balance)}</strong>
-                        <Link to="/profile" className="pay-link">{t("payments.topUp")} →</Link>
+                        <Link to="/profile" className="pay-link">{t("payments.topUp")}<Icon name="arrowRight" size={14} /></Link>
                         <div className="pay-how">
                             <h3>{t("payments.how.title")}</h3>
                             <ol>
@@ -305,7 +306,7 @@ export default function Payments() {
                 <div>
                     <span className="pay-hero-kicker">{t("payments.overview.balance")}</span>
                     <strong className="pay-hero-balance">{formatMoney(wallet.balance || 0)}</strong>
-                    <Link to="/profile" className="pay-hero-btn">＋ {t("payments.topUp")}</Link>
+                    <Link to="/profile" className="btn btn-primary pay-hero-btn"><Icon name="plus" size={16} />{t("payments.topUp")}</Link>
                 </div>
                 <div className="pay-hero-stats">
                     <div><span>{t("payments.overview.held")}</span><strong>{formatMoney(totals.held)}</strong></div>
@@ -333,7 +334,7 @@ export default function Payments() {
                                     <li key={item.payment_uuid}>
                                         <button type="button" className="pay-row" onClick={() => navigate("/payments/job/" + item.job_id)}>
                                             <span className={`pay-row-icon tone-${info.tone}`} aria-hidden="true">
-                                                {info.tone === "done" ? "✓" : info.tone === "refund" ? "↩" : info.tone === "held" ? "🔒" : "•"}
+                                                <Icon name={info.tone === "done" ? "check" : info.tone === "refund" ? "undo" : info.tone === "held" ? "lock" : "dot"} size={16} />
                                             </span>
                                             <span className="pay-row-main">
                                                 <strong>{item.title || t("payments.job.number", { id: item.job_id })}</strong>
@@ -354,7 +355,7 @@ export default function Payments() {
                         </ul>
                     ) : (
                         <div className="db-mini-empty pay-empty">
-                            <span aria-hidden="true">🧾</span>
+                            <span aria-hidden="true"><Icon name="receipt" size={20} /></span>
                             <p>{t("payments.empty.payments")}</p>
                         </div>
                     )
@@ -364,7 +365,7 @@ export default function Payments() {
                             const txInfo = describeTransaction(tx)
                             return (
                                 <li key={`${tx.created_at}-${index}`}>
-                                    <span className={`db-tx-icon ${txInfo.incoming ? "in" : "out"}`} aria-hidden="true">{txInfo.icon}</span>
+                                    <span className={`db-tx-icon ${txInfo.incoming ? "in" : "out"}`} aria-hidden="true"><Icon name={txInfo.icon} size={16} /></span>
                                     <span className="db-tx-text">
                                         <strong>{txInfo.label}</strong>
                                         <small>{tx.description || "—"} · {formatTimeAgo(tx.created_at)}</small>
@@ -379,9 +380,9 @@ export default function Payments() {
                     </ul>
                 ) : (
                     <div className="db-mini-empty pay-empty">
-                        <span aria-hidden="true">👛</span>
+                        <span aria-hidden="true"><Icon name="wallet" size={20} /></span>
                         <p>{t("payments.empty.wallet")}</p>
-                        <Link to="/profile" className="db-link">{t("payments.topUp")} →</Link>
+                        <Link to="/profile" className="db-link">{t("payments.topUp")}<Icon name="arrowRight" size={14} /></Link>
                     </div>
                 )}
             </section>

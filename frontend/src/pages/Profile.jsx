@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react"
 import AppLayout from "../components/AppLayout"
+import Icon from "../components/Icon"
 import { api } from "../api"
 import { getLanguage, getLocale, t } from "../i18n/index.js"
 import { formatMoney } from "../jobs/jobFormat"
@@ -624,7 +625,7 @@ export default function Profile() {
                                     {avatarUrl ? <img src={(import.meta.env.VITE_API_URL || "http://localhost:5000") + avatarUrl} alt={t("profile.avatar.alt")} /> : initials}
                                     {isEditing && (
                                         <span className="profile-avatar-edit" aria-label={t("profile.avatar.upload")}>
-                                            {avatarLoading ? "..." : "✎"}
+                                            {avatarLoading ? "..." : <Icon name="pencil" size={15} />}
                                         </span>
                                     )}
                                 </div>
@@ -653,28 +654,28 @@ export default function Profile() {
 
                     <section className="profile-stat-grid">
                         <div className="profile-stat card">
-                            <span className="profile-stat-icon">01</span>
+                            <span className="profile-stat-icon" aria-hidden="true"><Icon name="briefcase" size={17} /></span>
                             <div>
                                 <div className="stat-label">{t("profile.stats.posted")}</div>
                                 <div className="stat-value">{form.created_jobs_count}</div>
                             </div>
                         </div>
                         <div className="profile-stat card">
-                            <span className="profile-stat-icon">02</span>
+                            <span className="profile-stat-icon" aria-hidden="true"><Icon name="check" size={17} /></span>
                             <div>
                                 <div className="stat-label">{t("profile.stats.completed")}</div>
                                 <div className="stat-value">{form.completed_jobs_count}</div>
                             </div>
                         </div>
                         <div className="profile-stat card">
-                            <span className="profile-stat-icon">03</span>
+                            <span className="profile-stat-icon" aria-hidden="true"><Icon name="star" size={17} /></span>
                             <div>
                                 <div className="stat-label">{t("profile.stats.rating")}</div>
-                                <div className="stat-value">{Number(form.avg_rating).toFixed(1)} <small>★</small></div>
+                                <div className="stat-value">{Number(form.avg_rating).toFixed(1)}</div>
                             </div>
                         </div>
                         <div className="profile-stat card">
-                            <span className="profile-stat-icon">04</span>
+                            <span className="profile-stat-icon" aria-hidden="true"><Icon name="clock" size={17} /></span>
                             <div>
                                 <div className="stat-label">{t("profile.stats.onFinJob")}</div>
                                 <div className="stat-value profile-stat-small">{getMembershipDuration(form.created_at)}</div>
@@ -685,7 +686,6 @@ export default function Profile() {
                     <section className="profile-wallet-card">
                         <div className="profile-wallet-top">
                             <div>
-                                <span className="profile-wallet-eyebrow">{t("profile.wallet.eyebrow")}</span>
                                 <h3>{t("profile.wallet.title")}</h3>
                                 <p>{t("profile.wallet.text")}</p>
                             </div>
@@ -710,14 +710,14 @@ export default function Profile() {
                         )}
                         <div className="profile-wallet-controls">
                             {depositConfig?.enabled && (
-                                <button type="button" className="profile-wallet-deposit-btn" onClick={() => { setDepositOpen((current) => !current); setDepositError("") }}>
+                                <button type="button" className="btn btn-primary profile-wallet-deposit-btn" onClick={() => { setDepositOpen((current) => !current); setDepositError("") }}>
                                     {depositOpen ? t("profile.close") : t("profile.wallet.topUp")}
                                 </button>
                             )}
                             {depositConfig && !depositConfig.enabled && (
                                 <span className="profile-deposit-disabled">{t("profile.wallet.topUpUnavailable")}</span>
                             )}
-                            <button type="button" className="profile-wallet-withdraw-btn" onClick={() => setWithdrawOpen((current) => !current)} disabled={walletLoading || Number(form.balance) <= 0}>
+                            <button type="button" className="btn btn-secondary profile-wallet-withdraw-btn" onClick={() => setWithdrawOpen((current) => !current)} disabled={walletLoading || Number(form.balance) <= 0}>
                                 {withdrawOpen ? t("profile.close") : t("profile.wallet.withdraw")}
                             </button>
                             <span>{t("profile.wallet.testNote")}</span>
@@ -763,7 +763,6 @@ export default function Profile() {
                         <div className="profile-wallet-history">
                             <div className="profile-wallet-history-head">
                                 <div>
-                                    <span className="profile-wallet-eyebrow">{t("profile.wallet.historyEyebrow")}</span>
                                     <h4>{t("profile.wallet.historyTitle")}</h4>
                                 </div>
                                 <span>{t("profile.wallet.historyCount", { count: walletTransactions.length })}</span>
@@ -798,7 +797,6 @@ export default function Profile() {
                         <section className="card">
                             <div className="profile-section-head">
                                 <div>
-                                    <span className="profile-eyebrow">{t("profile.info.eyebrow")}</span>
                                     <h3 className="section-title">{t("profile.info.title")}</h3>
                                 </div>
                                 {!isEditing && <span className="profile-status">{t("profile.viewOnly")}</span>}
@@ -892,7 +890,6 @@ export default function Profile() {
                             <section className="card">
                                 <div className="profile-section-head">
                                     <div>
-                                        <span className="profile-eyebrow">{t("profile.skills.eyebrow")}</span>
                                         <h3 className="section-title">{t("profile.skills.title")}</h3>
                                     </div>
                                     <span className="profile-count">{skills.length}</span>
@@ -905,7 +902,7 @@ export default function Profile() {
                                                 {skill}
                                                 {isEditing && (
                                                     <button type="button" onClick={() => removeSkill(index)} aria-label={t("profile.skills.remove", { skill })}>
-                                                        ×
+                                                        <Icon name="x" size={12} strokeWidth={2.5} />
                                                     </button>
                                                 )}
                                             </span>
@@ -991,7 +988,7 @@ export default function Profile() {
                             </section>
 
                             <section className="card profile-info-card">
-                                <span className="profile-eyebrow">{t("profile.account.eyebrow")}</span>
+                                <h3 className="section-title">{t("profile.account.eyebrow")}</h3>
                                 <div className="profile-info-row">
                                     <span>{t("profile.account.status")}</span>
                                     <strong><i className="profile-online-dot" /> {t("profile.account.active")}</strong>
@@ -1011,7 +1008,6 @@ export default function Profile() {
                 <section className="card" style={{ marginTop: 18 }}>
                     <div className="profile-section-head">
                         <div>
-                            <span className="profile-eyebrow">{t("profile.portfolio.eyebrow")}</span>
                             <h3 className="section-title">{t("profile.portfolio.title")}</h3>
                             <p className="muted">{t("profile.portfolio.hint")}</p>
                         </div>
@@ -1036,12 +1032,12 @@ export default function Profile() {
                                             <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 8 }}>
                                                 {item.url && (
                                                     <a href={item.url} target="_blank" rel="noreferrer">
-                                                        {t("profile.portfolio.viewProject")} →
+                                                        {t("profile.portfolio.viewProject")}<Icon name="external" size={13} />
                                                     </a>
                                                 )}
                                                 {item.file_url && (
                                                     <a href={(import.meta.env.VITE_API_URL || "http://localhost:5000") + item.file_url} target="_blank" rel="noreferrer">
-                                                        {item.file_name || t("profile.portfolio.openFile")} →
+                                                        {item.file_name || t("profile.portfolio.openFile")}<Icon name="external" size={13} />
                                                     </a>
                                                 )}
                                             </div>
@@ -1185,11 +1181,10 @@ export default function Profile() {
                     <div className="avatar-crop-modal">
                         <div className="avatar-crop-head">
                             <div>
-                                <span className="profile-eyebrow">{t("profile.crop.eyebrow")}</span>
                                 <h3 className="section-title">{t("profile.crop.title")}</h3>
                                 <p>{t("profile.crop.hint")}</p>
                             </div>
-                            <button type="button" className="avatar-crop-close" onClick={closeCropModal} disabled={avatarLoading}>×</button>
+                            <button type="button" className="avatar-crop-close" onClick={closeCropModal} disabled={avatarLoading} aria-label={t("profile.close")}><Icon name="x" size={18} /></button>
                         </div>
 
                         <div

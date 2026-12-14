@@ -144,7 +144,7 @@ export function isGroupedWith(previous, current) {
 
 export function attachmentLabel(item) {
     if (!item?.attachment_type && !item?.attachment_name) return ""
-    return item.attachment_type === "image" ? `🖼 ${t("chat.attachment.image")}` : `📎 ${item.attachment_name || t("chat.attachment.file")}`
+    return item.attachment_type === "image" ? t("chat.attachment.image") : item.attachment_name || t("chat.attachment.file")
 }
 
 // One-line preview of a message (conversation list, reply quotes).

@@ -49,39 +49,39 @@ export function buildTodos(jobs, userId, conversations = []) {
         const state = status(job)
 
         if (isOwner && state === "payment_pending") {
-            todos.push({ key: `pay-${job.id}`, tone: "urgent", icon: "💳", text: t("dashboard.todo.pay.text", { title }), hint: t("dashboard.todo.pay.hint"), action: t("dashboard.todo.pay.action"), to: `/payments/job/${job.id}` })
+            todos.push({ key: `pay-${job.id}`, tone: "urgent", icon: "card", text: t("dashboard.todo.pay.text", { title }), hint: t("dashboard.todo.pay.hint"), action: t("dashboard.todo.pay.action"), to: `/payments/job/${job.id}` })
         }
         if ((isOwner || isWorker) && state === "accepted") {
             const mineDone = isOwner ? job.owner_finished : job.worker_finished
             const otherDone = isOwner ? job.worker_finished : job.owner_finished
             if (!mineDone && otherDone) {
-                todos.push({ key: `confirm-${job.id}`, tone: "urgent", icon: "✅", text: t("dashboard.todo.confirm.text", { title }), hint: t("dashboard.todo.confirm.hint"), action: t("dashboard.todo.confirm.action"), to: `/jobs?job=${job.id}` })
+                todos.push({ key: `confirm-${job.id}`, tone: "urgent", icon: "check", text: t("dashboard.todo.confirm.text", { title }), hint: t("dashboard.todo.confirm.hint"), action: t("dashboard.todo.confirm.action"), to: `/jobs?job=${job.id}` })
             } else if (!mineDone) {
-                todos.push({ key: `finish-${job.id}`, tone: "normal", icon: "🛠", text: t("dashboard.todo.finish.text", { title }), hint: t("dashboard.todo.finish.hint"), action: t("dashboard.todo.finish.action"), to: `/jobs?job=${job.id}` })
+                todos.push({ key: `finish-${job.id}`, tone: "normal", icon: "tool", text: t("dashboard.todo.finish.text", { title }), hint: t("dashboard.todo.finish.hint"), action: t("dashboard.todo.finish.action"), to: `/jobs?job=${job.id}` })
             }
         }
         if (isOwner && state === "active") {
             const proposals = Number(job.proposal_count || 0)
             if (proposals > 0) {
-                todos.push({ key: `props-${job.id}`, tone: "attention", icon: "📨", text: t("dashboard.todo.offers.text", { title, count: proposals }), hint: t("dashboard.todo.offers.hint"), action: t("dashboard.todo.offers.action"), to: `/jobs?job=${job.id}` })
+                todos.push({ key: `props-${job.id}`, tone: "attention", icon: "inbox", text: t("dashboard.todo.offers.text", { title, count: proposals }), hint: t("dashboard.todo.offers.hint"), action: t("dashboard.todo.offers.action"), to: `/jobs?job=${job.id}` })
             }
             const days = daysUntil(job.deadline)
             if (job.is_expired || (days !== null && days < 0)) {
-                todos.push({ key: `expired-${job.id}`, tone: "urgent", icon: "⏳", text: t("dashboard.todo.expired.text", { title }), hint: t("dashboard.todo.expired.hint"), action: t("dashboard.todo.expired.action"), to: `/jobs/${job.id}/edit` })
+                todos.push({ key: `expired-${job.id}`, tone: "urgent", icon: "hourglass", text: t("dashboard.todo.expired.text", { title }), hint: t("dashboard.todo.expired.hint"), action: t("dashboard.todo.expired.action"), to: `/jobs/${job.id}/edit` })
             } else if (days !== null && days <= 2 && proposals === 0) {
                 const text = days === 0 ? t("dashboard.todo.soon.today", { title }) : t("dashboard.todo.soon.days", { title, count: days })
-                todos.push({ key: `soon-${job.id}`, tone: "attention", icon: "⏳", text, hint: t("dashboard.todo.soon.hint"), action: t("dashboard.todo.soon.action"), to: `/jobs/${job.id}/edit` })
+                todos.push({ key: `soon-${job.id}`, tone: "attention", icon: "hourglass", text, hint: t("dashboard.todo.soon.hint"), action: t("dashboard.todo.soon.action"), to: `/jobs/${job.id}/edit` })
             }
         }
         if ((isOwner || isWorker) && state === "finished" && job.rated_by_me === false) {
-            todos.push({ key: `rate-${job.id}`, tone: "normal", icon: "★", text: t("dashboard.todo.rate.text", { title }), hint: t(isOwner ? "dashboard.todo.rate.hintWorker" : "dashboard.todo.rate.hintClient"), action: t("dashboard.todo.rate.action"), to: `/rating/${job.id}` })
+            todos.push({ key: `rate-${job.id}`, tone: "normal", icon: "star", text: t("dashboard.todo.rate.text", { title }), hint: t(isOwner ? "dashboard.todo.rate.hintWorker" : "dashboard.todo.rate.hintClient"), action: t("dashboard.todo.rate.action"), to: `/rating/${job.id}` })
         }
     })
     conversations.forEach((item) => {
         const unread = Number(item.unread || 0)
         if (!unread) return
         const name = item.other_name || (item.other_username ? `@${item.other_username}` : t("dashboard.someone"))
-        todos.push({ key: `chat-${item.job_id}`, tone: "attention", icon: "💬", text: t("dashboard.todo.chat.text", { name, count: unread }), hint: item.title || "", action: t("dashboard.todo.chat.action"), to: `/chat/${item.job_id}` })
+        todos.push({ key: `chat-${item.job_id}`, tone: "attention", icon: "chat", text: t("dashboard.todo.chat.text", { name, count: unread }), hint: item.title || "", action: t("dashboard.todo.chat.action"), to: `/chat/${item.job_id}` })
     })
     const order = { urgent: 0, attention: 1, normal: 2 }
     return todos.sort((a, b) => order[a.tone] - order[b.tone])
@@ -130,17 +130,17 @@ export function gettingStarted(jobs, userId, profilePercent) {
 }
 
 const TX_TYPES = {
-    payme_deposit: { labelKey: "dashboard.tx.deposit", icon: "⬇" },
-    admin_topup: { labelKey: "dashboard.tx.adminTopup", icon: "⬇" },
-    payment_hold: { labelKey: "dashboard.tx.hold", icon: "🔒" },
-    payment_release: { labelKey: "dashboard.tx.release", icon: "✓" },
-    payment_refund: { labelKey: "dashboard.tx.refund", icon: "↩" },
-    withdrawal: { labelKey: "dashboard.tx.withdrawal", icon: "⬆" }
+    payme_deposit: { labelKey: "dashboard.tx.deposit", icon: "arrowDown" },
+    admin_topup: { labelKey: "dashboard.tx.adminTopup", icon: "arrowDown" },
+    payment_hold: { labelKey: "dashboard.tx.hold", icon: "lock" },
+    payment_release: { labelKey: "dashboard.tx.release", icon: "check" },
+    payment_refund: { labelKey: "dashboard.tx.refund", icon: "undo" },
+    withdrawal: { labelKey: "dashboard.tx.withdrawal", icon: "arrowUp" }
 }
 
-// Label, icon and direction for a wallet transaction row.
+// Label, icon name (see components/Icon.jsx) and direction for a wallet transaction row.
 export function describeTransaction(tx) {
-    const known = TX_TYPES[tx?.type] || { labelKey: "dashboard.tx.other", icon: "•" }
+    const known = TX_TYPES[tx?.type] || { labelKey: "dashboard.tx.other", icon: "dot" }
     const amount = Number(tx?.amount || 0)
     return { label: t(known.labelKey), icon: known.icon, amount, incoming: amount > 0 }
 }

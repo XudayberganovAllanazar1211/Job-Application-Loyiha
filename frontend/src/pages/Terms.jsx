@@ -10,7 +10,6 @@ export default function Terms() {
                     <Link className="link" to="/">{t("legal.backHome")}</Link>
                 </div>
                 <article className="legal-card">
-                    <span className="legal-eyebrow">{t("legal.terms.eyebrow")}</span>
                     <h1>{t("legal.terms.title")}</h1>
                     <p className="legal-updated">{t("legal.effectiveDate")}</p>
                     <p>{t("legal.terms.intro")}</p>

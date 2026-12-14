@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { Link } from "react-router-dom"
 import BrandLogo from "../components/BrandLogo"
+import Icon from "../components/Icon"
 import LanguageSwitcher from "../components/LanguageSwitcher"
 import { t } from "../i18n/index.js"
 import { toggleNewYear, useNewYear } from "../newYear"
@@ -41,14 +42,15 @@ export default function Landing() {
                         aria-label={newYear ? t("common.newYear.turnOff") : t("common.newYear.turnOn")}
                         onClick={toggleNewYear}
                     >
-                        🎄
+                        <Icon name="tree" size={17} />
                     </button>
                     <button
                         type="button"
                         className="landing-theme-toggle"
                         onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
                     >
-                        {theme === "dark" ? t("landing.theme.light") : t("landing.theme.dark")}
+                        <Icon name={theme === "dark" ? "sun" : "moon"} size={16} />
+                        <span className="landing-theme-label">{theme === "dark" ? t("landing.theme.light") : t("landing.theme.dark")}</span>
                     </button>
                     <Link to="/login" className="landing-login-link">{t("landing.signIn")}</Link>
                     <Link to="/register" className="landing-register-link">{t("landing.createAccount")}</Link>
@@ -58,7 +60,6 @@ export default function Landing() {
             <main className="landing-main">
                 <section className="landing-hero">
                     <div className="landing-hero-copy">
-                        <span className="landing-eyebrow">{t("landing.hero.eyebrow")}</span>
                         <h1>{t("landing.hero.title")}</h1>
                         <p>
                             {t("landing.hero.text")}
@@ -79,24 +80,20 @@ export default function Landing() {
                             <span className="landing-preview-status">{t("landing.preview.status")}</span>
                         </div>
                         <div className="landing-preview-heading">
-                            <span className="landing-preview-label">{t("landing.preview.label")}</span>
                             <strong>{t("landing.preview.title")}</strong>
                             <small>{t("landing.preview.subtitle")}</small>
                         </div>
                         <div className="landing-preview-step">
                             <span className="landing-preview-number">01</span>
                             <span><strong>{t("landing.preview.step1.title")}</strong><small>{t("landing.preview.step1.text")}</small></span>
-                            <b>01</b>
                         </div>
                         <div className="landing-preview-step">
                             <span className="landing-preview-number">02</span>
                             <span><strong>{t("landing.preview.step2.title")}</strong><small>{t("landing.preview.step2.text")}</small></span>
-                            <b>02</b>
                         </div>
                         <div className="landing-preview-step">
                             <span className="landing-preview-number">03</span>
                             <span><strong>{t("landing.preview.step3.title")}</strong><small>{t("landing.preview.step3.text")}</small></span>
-                            <b>03</b>
                         </div>
                         <div className="landing-preview-footer">
                             <span>FinJob</span>
@@ -107,29 +104,25 @@ export default function Landing() {
 
                 <section className="landing-section" id="for-everyone">
                     <div className="landing-section-heading">
-                        <span className="landing-eyebrow">{t("landing.audience.eyebrow")}</span>
                         <h2>{t("landing.audience.title")}</h2>
                         <p>{t("landing.audience.text")}</p>
                     </div>
                     <div className="landing-audience-grid">
                         <article className="landing-audience-card">
-                            <span className="landing-card-index">{t("landing.audience.client.index")}</span>
                             <h3>{t("landing.audience.client.title")}</h3>
                             <p>{t("landing.audience.client.text")}</p>
-                            <Link to="/create">{t("landing.audience.client.link")} <span aria-hidden="true">→</span></Link>
+                            <Link to="/create">{t("landing.audience.client.link")}<Icon name="arrowRight" size={16} /></Link>
                         </article>
                         <article className="landing-audience-card landing-audience-card-blue">
-                            <span className="landing-card-index">{t("landing.audience.pro.index")}</span>
                             <h3>{t("landing.audience.pro.title")}</h3>
                             <p>{t("landing.audience.pro.text")}</p>
-                            <Link to="/jobs">{t("landing.audience.pro.link")} <span aria-hidden="true">→</span></Link>
+                            <Link to="/jobs">{t("landing.audience.pro.link")}<Icon name="arrowRight" size={16} /></Link>
                         </article>
                     </div>
                 </section>
 
                 <section className="landing-section landing-process" id="how-it-works">
                     <div className="landing-section-heading">
-                        <span className="landing-eyebrow">{t("landing.process.eyebrow")}</span>
                         <h2>{t("landing.process.title")}</h2>
                     </div>
                     <div className="landing-process-grid">
@@ -141,28 +134,23 @@ export default function Landing() {
 
                 <section className="landing-section" id="community-rules">
                     <div className="landing-section-heading">
-                        <span className="landing-eyebrow">{t("landing.rules.eyebrow")}</span>
                         <h2>{t("landing.rules.title")}</h2>
                         <p>{t("landing.rules.text")}</p>
                     </div>
                     <div className="landing-audience-grid">
                         <article className="landing-audience-card">
-                            <span className="landing-card-index">{t("landing.rules.honesty.index")}</span>
                             <h3>{t("landing.rules.honesty.title")}</h3>
                             <p>{t("landing.rules.honesty.text")}</p>
                         </article>
                         <article className="landing-audience-card">
-                            <span className="landing-card-index">{t("landing.rules.respect.index")}</span>
                             <h3>{t("landing.rules.respect.title")}</h3>
                             <p>{t("landing.rules.respect.text")}</p>
                         </article>
                         <article className="landing-audience-card">
-                            <span className="landing-card-index">{t("landing.rules.safety.index")}</span>
                             <h3>{t("landing.rules.safety.title")}</h3>
                             <p>{t("landing.rules.safety.text")}</p>
                         </article>
                         <article className="landing-audience-card">
-                            <span className="landing-card-index">{t("landing.rules.fairness.index")}</span>
                             <h3>{t("landing.rules.fairness.title")}</h3>
                             <p>{t("landing.rules.fairness.text")}</p>
                         </article>
@@ -171,7 +159,6 @@ export default function Landing() {
 
                 <section className="landing-final-cta">
                     <div>
-                        <span className="landing-eyebrow">{t("landing.cta.eyebrow")}</span>
                         <h2>{t("landing.cta.title")}</h2>
                         <p>{t("landing.cta.text")}</p>
                     </div>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import AppLayout from "../components/AppLayout"
+import Icon from "../components/Icon"
 import { api } from "../api"
 import { ImageViewer } from "../components/JobImages"
 import { useNow } from "../useNow"
@@ -705,7 +706,7 @@ export default function Chat() {
                     onDrop={handleDrop}
                 >
                     <header className="msgr-header">
-                        <button type="button" className="msgr-icon-btn msgr-back" onClick={() => navigate("/conversations")} aria-label={t("chat.header.back")}>←</button>
+                        <button type="button" className="msgr-icon-btn msgr-back" onClick={() => navigate("/conversations")} aria-label={t("chat.header.back")}><Icon name="arrowLeft" size={18} /></button>
                         <button
                             type="button"
                             className="msgr-peer"
@@ -734,7 +735,7 @@ export default function Chat() {
                     </header>
 
                     <div className="msgr-jobbar">
-                        <span className="msgr-jobbar-title" title={job?.title || ""}>{jobLabel}</span>
+                        <span className="msgr-jobbar-title" title={job?.title || ""}><Icon name="briefcase" size={15} />{jobLabel}</span>
                         {job?.price != null && (
                             <span className="msgr-jobbar-price">{formatMoney(job.price, job.currency || "UZS")}</span>
                         )}
@@ -760,9 +761,9 @@ export default function Chat() {
                             <span className="msgr-search-count">
                                 {query ? (matchIds.length ? `${matchPosition + 1} / ${matchIds.length}` : t("chat.search.noMatches")) : ""}
                             </span>
-                            <button type="button" className="msgr-icon-btn" onClick={() => stepSearch(1)} disabled={!matchIds.length} aria-label={t("chat.search.older")}>↑</button>
-                            <button type="button" className="msgr-icon-btn" onClick={() => stepSearch(-1)} disabled={!matchIds.length} aria-label={t("chat.search.newer")}>↓</button>
-                            <button type="button" className="msgr-icon-btn" onClick={closeSearch} aria-label={t("chat.search.close")}>×</button>
+                            <button type="button" className="msgr-icon-btn" onClick={() => stepSearch(1)} disabled={!matchIds.length} aria-label={t("chat.search.older")}><Icon name="chevronUp" size={17} /></button>
+                            <button type="button" className="msgr-icon-btn" onClick={() => stepSearch(-1)} disabled={!matchIds.length} aria-label={t("chat.search.newer")}><Icon name="chevronDown" size={17} /></button>
+                            <button type="button" className="msgr-icon-btn" onClick={closeSearch} aria-label={t("chat.search.close")}><Icon name="x" size={17} /></button>
                         </div>
                     )}
 
@@ -777,7 +778,7 @@ export default function Chat() {
 
                         {messageState.loaded && !messages.length && (
                             <div className="msgr-empty">
-                                <span className="msgr-placeholder-icon">👋</span>
+                                <span className="msgr-placeholder-icon" aria-hidden="true"><Icon name="chat" size={24} /></span>
                                 <h3>{t("chat.empty.title")}</h3>
                                 <p>{t("chat.empty.text", { name: otherName })}</p>
                                 <div className="msgr-quick">
@@ -824,7 +825,7 @@ export default function Chat() {
                                             }}
                                         >
                                             {message.deleted ? (
-                                                <span className="msgr-deleted-text">🚫 {t("chat.message.deleted")}</span>
+                                                <span className="msgr-deleted-text"><Icon name="ban" size={14} />{t("chat.message.deleted")}</span>
                                             ) : (
                                                 <>
                                                     {message.reply_to && (
@@ -852,22 +853,22 @@ export default function Chat() {
                                                 <time dateTime={message.sent_at}>{formatMessageTime(message.sent_at)}</time>
                                                 {mine && !message.deleted && (
                                                     <span className={`msgr-ticks ${message.read_at ? "read" : ""}`} title={message.read_at ? t("chat.message.read") : t("chat.message.sent")}>
-                                                        {message.read_at ? "✓✓" : "✓"}
+                                                        <Icon name={message.read_at ? "checks" : "check"} size={15} />
                                                     </span>
                                                 )}
                                             </span>
                                         </div>
                                         {!message.deleted && (
                                             <div className="msgr-actions" role="toolbar" aria-label={t("chat.actions.label")}>
-                                                <button type="button" onClick={() => startReply(message)} title={t("chat.actions.reply")} aria-label={t("chat.actions.reply")}>↩</button>
-                                                {message.message && <button type="button" onClick={() => copyMessage(message)} title={t("chat.actions.copy")} aria-label={t("chat.actions.copy")}>⧉</button>}
+                                                <button type="button" onClick={() => startReply(message)} title={t("chat.actions.reply")} aria-label={t("chat.actions.reply")}><Icon name="reply" size={16} /></button>
+                                                {message.message && <button type="button" onClick={() => copyMessage(message)} title={t("chat.actions.copy")} aria-label={t("chat.actions.copy")}><Icon name="file" size={16} /></button>}
                                                 {mine ? (
                                                     <>
-                                                        {(message.message || message.attachment_url) && <button type="button" onClick={() => startEdit(message)} title={t("chat.actions.edit")} aria-label={t("chat.actions.edit")}>✎</button>}
-                                                        <button type="button" className="danger" onClick={() => { setMenuFor(null); setDeleteTarget(message) }} title={t("chat.actions.delete")} aria-label={t("chat.actions.delete")}>🗑</button>
+                                                        {(message.message || message.attachment_url) && <button type="button" onClick={() => startEdit(message)} title={t("chat.actions.edit")} aria-label={t("chat.actions.edit")}><Icon name="pencil" size={16} /></button>}
+                                                        <button type="button" className="danger" onClick={() => { setMenuFor(null); setDeleteTarget(message) }} title={t("chat.actions.delete")} aria-label={t("chat.actions.delete")}><Icon name="trash" size={16} /></button>
                                                     </>
                                                 ) : (
-                                                    <button type="button" className="danger" onClick={() => openReport(message)} title={t("chat.actions.report")} aria-label={t("chat.actions.report")}>⚑</button>
+                                                    <button type="button" className="danger" onClick={() => openReport(message)} title={t("chat.actions.report")} aria-label={t("chat.actions.report")}><Icon name="flag" size={16} /></button>
                                                 )}
                                             </div>
                                         )}
@@ -888,7 +889,7 @@ export default function Chat() {
 
                     {(!atBottom || newCount > 0) && messages.length > 0 && (
                         <button type="button" className="msgr-jump" onClick={jumpToBottom} aria-label={t("chat.jumpToLatest")}>
-                            ↓{newCount > 0 && <b>{newCount}</b>}
+                            <Icon name="arrowDown" size={18} />{newCount > 0 && <b>{newCount}</b>}
                         </button>
                     )}
 
@@ -897,7 +898,7 @@ export default function Chat() {
                     <form className="msgr-composer" onSubmit={send}>
                         {(replyTo || editing) && (
                             <div className="msgr-context">
-                                <span className="msgr-context-icon">{editing ? "✎" : "↩"}</span>
+                                <span className="msgr-context-icon" aria-hidden="true"><Icon name={editing ? "pencil" : "reply"} size={16} /></span>
                                 <span className="msgr-context-body">
                                     <strong>
                                         {editing
@@ -906,7 +907,7 @@ export default function Chat() {
                                     </strong>
                                     <span>{messagePreview(editing || replyTo)}</span>
                                 </span>
-                                <button type="button" className="msgr-icon-btn" onClick={cancelComposerMode} aria-label={t("chat.common.cancel")}>×</button>
+                                <button type="button" className="msgr-icon-btn" onClick={cancelComposerMode} aria-label={t("chat.common.cancel")}><Icon name="x" size={17} /></button>
                             </div>
                         )}
                         {pendingFile && (
@@ -918,7 +919,7 @@ export default function Chat() {
                                     <strong>{pendingFile.file.name}</strong>
                                     <span>{formatSize(pendingFile.file.size)}</span>
                                 </span>
-                                <button type="button" className="msgr-icon-btn" onClick={clearPendingFile} aria-label={t("chat.composer.removeFile")}>×</button>
+                                <button type="button" className="msgr-icon-btn" onClick={clearPendingFile} aria-label={t("chat.composer.removeFile")}><Icon name="x" size={17} /></button>
                             </div>
                         )}
                         <div className="msgr-input-row">
@@ -933,7 +934,7 @@ export default function Chat() {
                                 <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5 5 0 01-7.1-7.1l8.6-8.6a3.4 3.4 0 014.8 4.8l-8.6 8.6a1.7 1.7 0 01-2.4-2.4l7.9-7.9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
                             </button>
                             <div className="msgr-emoji-wrap">
-                                <button type="button" className={`msgr-icon-btn ${emojiOpen ? "active" : ""}`} onClick={() => setEmojiOpen((open) => !open)} aria-label={t("chat.composer.emoji")} aria-expanded={emojiOpen}>☺</button>
+                                <button type="button" className={`msgr-icon-btn ${emojiOpen ? "active" : ""}`} onClick={() => setEmojiOpen((open) => !open)} aria-label={t("chat.composer.emoji")} aria-expanded={emojiOpen}><Icon name="smile" size={19} /></button>
                                 {emojiOpen && (
                                     <div className="msgr-emoji-panel">
                                         {EMOJIS.map((emoji) => <button type="button" key={emoji} onClick={() => insertEmoji(emoji)}>{emoji}</button>)}
@@ -953,7 +954,7 @@ export default function Chat() {
                                 aria-label={t("chat.composer.textLabel")}
                             />
                             <button type="submit" className="msgr-send" disabled={!canSend} aria-label={editing ? t("chat.composer.save") : t("chat.composer.send")}>
-                                {sending ? <span className="msgr-spinner" /> : editing ? "✓" : (
+                                {sending ? <span className="msgr-spinner" /> : editing ? <Icon name="check" size={18} strokeWidth={2.5} /> : (
                                     <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5L4 12z" fill="currentColor" /></svg>
                                 )}
                             </button>
